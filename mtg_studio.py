@@ -16,6 +16,7 @@ import webbrowser
 from pathlib import Path
 import tkinter as tk
 from test_window import TestWindow
+from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
 APP = "MTG Deck Studio"
@@ -35,7 +36,7 @@ def compact(c):
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),
                 url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
-                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")])
+                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], **preview_metadata(c))
 
 class DB:
     def __init__(self, path):
@@ -193,7 +194,7 @@ class Studio(tk.Tk):
         super().__init__()
         self.db=db;self.api=api;self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0
         self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
-        self.style();self.build();self.refresh_decks();self.after(100,self.poll)
+        self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
     def style(self):
         s=ttk.Style(self);s.theme_use("clam")
         s.configure(".",background=PANEL,foreground=TEXT,font=("Segoe UI",10),bordercolor=LINE,fieldbackground=FIELD,lightcolor=LINE,darkcolor=LINE)
@@ -213,7 +214,7 @@ class Studio(tk.Tk):
         frame=self.frame(parent);frame.pack(fill="both",expand=True)
         t=ttk.Treeview(frame,columns=cols,show="headings",selectmode="browse")
         v=ttk.Scrollbar(frame,orient="vertical",command=t.yview);t.configure(yscrollcommand=v.set)
-        v.pack(side="right",fill="y");t.pack(fill="both",expand=True)
+        v.pack(side="right",fill="y");h=ttk.Scrollbar(frame,orient="horizontal",command=t.xview);t.configure(xscrollcommand=h.set);h.pack(side="bottom",fill="x");t.pack(fill="both",expand=True)
         for col,w in zip(cols,widths):t.heading(col,text=col,command=lambda c=col:self.sort_tree(t,c));t.column(col,width=w,minwidth=38,stretch=col in ("Nome","Tipo","Mazzo"))
         return t
     def sort_tree(self,t,col):
@@ -259,7 +260,9 @@ class Studio(tk.Tk):
         self.filter.trace_add("write",lambda *_:self.refresh_entries())
         ttk.Label(row,text=" Filtra mazzo",style="Muted.TLabel").pack(side="right")
         self.deck_cards=self.tree(mid,("Q.tà","Nome","Mana","Zona"),(45,215,95,90))
+        self.icons.tree_column(self.deck_cards,"Mana",122)
         self.deck_cards.bind("<<TreeviewSelect>>",lambda e:self.detail_from_deck())
+        self.hover.bind(self.deck_cards,lambda row:self.entries[row][0] if row in self.entries else None)
         edits=self.frame(mid);edits.pack(fill="x",pady=(8,0))
         for label,cmd in [("+1",lambda:self.change_qty(1)),("−1",lambda:self.change_qty(-1)),("Rimuovi",lambda:self.change_qty(None)),("Sposta in…",self.move_zone)]:self.button(edits,label,cmd).pack(side="left",padx=2)
         ttk.Label(right,text="Catalogo carte",style="Head.TLabel").pack(anchor="w")
@@ -272,17 +275,15 @@ class Studio(tk.Tk):
         self.more=self.button(options,"Altri risultati",self.next_search);self.more.pack(side="right");self.more.state(["disabled"])
         self.result_label=ttk.Label(right,text="Cerca per nome o usa la sintassi Scryfall.",style="Muted.TLabel");self.result_label.pack(anchor="w",pady=(0,6))
         self.catalog=self.tree(right,("Nome","Mana","Tipo"),(178,80,150))
+        self.icons.tree_column(self.catalog,"Mana",122)
+        self.hover.bind(self.catalog,lambda row:self.results.get(row))
         self.catalog.bind("<<TreeviewSelect>>",lambda e:self.detail_from_catalog());self.catalog.bind("<Double-1>",lambda e:self.add_selected())
         add=self.frame(right);add.pack(fill="x",pady=(8,7))
         self.qty=tk.StringVar(value="1");ttk.Spinbox(add,from_=1,to=9999,textvariable=self.qty,width=4).pack(side="left")
         self.zone=tk.StringVar(value="Mazzo");ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=12).pack(side="left",padx=5)
         self.button(add,"+ Aggiungi al mazzo",self.add_selected,True).pack(side="left",fill="x",expand=True)
         detail=self.frame(self.editor,padding=12);detail.pack(fill="x",padx=4,pady=4)
-        head=self.frame(detail);head.pack(fill="x")
-        self.detail_title=ttk.Label(head,text="Dettagli carta",style="Head.TLabel");self.detail_title.pack(side="left")
-        self.current_card=None;self.link=self.button(head,"Apri su Scryfall",lambda:webbrowser.open(self.current_card["url"]) if self.current_card and self.current_card["url"] else None);self.link.pack(side="right");self.link.state(["disabled"])
-        self.detail_text=tk.Text(detail,height=4,bg=FIELD,fg=TEXT,insertbackground=TEXT,relief="flat",wrap="word",font=("Segoe UI",10),padx=10,pady=7)
-        self.detail_text.pack(fill="x",pady=(6,0));self.detail_text.configure(state="disabled")
+        self.preview=PreviewPanel(detail,self.preview_service,self.icons);self.preview.pack(fill="both",expand=True)
         self.status=ttk.Label(self,text="Pronto",background=BG,foreground=MUTED);self.status.pack(fill="x",padx=16,pady=(3,9))
         self.update_count()
     def build_dashboard(self):
@@ -373,7 +374,7 @@ class Studio(tk.Tk):
     def close(self):
         if self.busy:
             messagebox.showinfo(APP,"Attendi il completamento delle operazioni in corso.",parent=self);return
-        self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
+        self.preview_service.shutdown();self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
     def refresh_decks(self,select=None):
         existing=select if select is not None else self.deck
         self.deck_tree.delete(*self.deck_tree.get_children());self.deck_map={}
@@ -429,7 +430,7 @@ class Studio(tk.Tk):
         self.stats["text"]=f"{total}{target} carte  •  {cmd} comandante/i  •  {lands} terre  •  MV {avg:.2f}  •  Side {side}"
         for i,(card,zone,qty) in enumerate(cards):
             if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
-            k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,values=(qty,card["name"],card["mana"],zone))
+            k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,image=self.icons.strip(card["mana"]),values=(qty,card["name"],card["mana"],zone))
     def selected_entry(self):
         sel=self.deck_cards.selection()
         return self.entries.get(sel[0]) if sel else None
@@ -466,7 +467,7 @@ class Studio(tk.Tk):
             items,self.next_page=result
             for card in items:
                 i=card["id"]
-                if i not in self.results:self.results[i]=card;self.catalog.insert("","end",iid=i,values=(card["name"],card["mana"],card["type"]))
+                if i not in self.results:self.results[i]=card;self.catalog.insert("","end",iid=i,image=self.icons.strip(card["mana"]),values=(card["name"],card["mana"],card["type"]))
             self.result_label["text"]=f"{len(self.results)} risultati caricati" if self.results else "Nessuna carta trovata"
             if self.next_page is not None:self.more.state(["!disabled"])
             self.update_count()
@@ -492,10 +493,7 @@ class Studio(tk.Tk):
         entry=self.selected_entry()
         if entry:self.show_card(entry[0])
     def show_card(self,c):
-        self.current_card=c;self.detail_title["text"]=c["name"]+"  "+c["mana"]
-        self.link.state(["!disabled"] if c["url"] else ["disabled"])
-        self.detail_text.configure(state="normal");self.detail_text.delete("1.0","end")
-        self.detail_text.insert("1.0",f"{c['type']}  |  Identità: {c['colors'] or 'C'}  |  MV {c['cmc']:g}  |  {c['rarity']}\n{c['oracle']}");self.detail_text.configure(state="disabled")
+        self.preview.show(c)
     def list_text(self):
         d=self.get_deck()
         if not d:return None

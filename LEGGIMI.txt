@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.1
+MTG DECK STUDIO — versione 1.2
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -139,3 +139,33 @@ AGGIORNAMENTO DA 1.0
 Chiudi l'app, estrai lo ZIP 1.1 e avvia Avvia.bat nella nuova cartella.
 Il database è nello stesso percorso della versione 1.0, pertanto i
 mazzi esistenti vengono riutilizzati automaticamente.
+
+NOVITÀ VERSIONE 1.2
+===================
+- Passando il mouse su una carta del catalogo, mazzo o test, dopo circa
+  420 ms appare un'anteprima con immagine, testo Oracle e ruling.
+  Puoi spostare il mouse sul popup per consultare i ruling o cambiare
+  faccia. Spostando il puntatore fuori dal popup, questo si chiude.
+- Selezionando una carta, il pannello persistente in basso mostra l'immagine
+  e due schede: Carta (testo Oracle) e Ruling. I ruling mostrano data,
+  fonte e testo originale in inglese. Scryfall apre la relativa pagina.
+- Le carte a doppia faccia, se Scryfall fornisce immagini separate,
+  hanno il pulsante Altra faccia.
+- Simboli grafici originali: W bianco, U blu, B nero scuro, R rosso,
+  G verde, C incolore/grigio; generici numerati, X, ibridi, Phyrexian,
+  T (TAP), Q (STAP), E (energia), S (neve) e altri simboli con abbreviazioni.
+  Nelle liste i costi compaiono sotto Mana come icone; per i costi lunghi
+  si può allargare la colonna oppure consultare il dettaglio.
+- Anche il testo Oracle e i ruling sostituiscono le notazioni tra graffe
+  con icone quando possibile. La riserva di mana usa gli stessi colori.
+- Immagini PNG, metadati e ruling vengono scaricati quando necessario
+  e salvati in preview_cache nella cartella dati dell'app.
+  I primi caricamenti richiedono Internet. Le anteprime già scaricate
+  sono utilizzabili offline. I ruling vengono rinfrescati dopo 14 giorni,
+  con riutilizzo della cache se la connessione non è disponibile.
+- Le carte già presenti in database senza metadati anteprima vengono
+  risolte per nome senza alterare la decklist. Pedine personalizzate
+  non hanno immagine/ruling ufficiali.
+- Non sono richiesti pacchetti pip: Python/Tkinter supporta PNG nativamente.
+- Per aggiornare, chiudi l'app, estrai lo ZIP 1.2 e avvia Avvia.bat.
+  Si riutilizza il database esistente delle versioni 1.0 e 1.1.

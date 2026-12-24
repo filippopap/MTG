@@ -1,12 +1,13 @@
 """Tk window for open-ended manual deck rehearsal."""
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
+from card_preview import PreviewPanel, HoverPreview
 from deck_test import Rehearsal, LIBRARY, HAND, FIELD, GRAVE, EXILE, COMMAND, ZONES
 
 class TestWindow(tk.Toplevel):
     def __init__(self,app,name,fmt,entries):
         super().__init__(app)
-        self.app=app;self.game=Rehearsal(entries,fmt);self.title("Test mazzo · "+name);self.geometry("1340x860");self.minsize(1000,690)
+        self.app=app;self.icons=app.icons;self.hover=HoverPreview(self,app.preview_service,self.icons);self.game=Rehearsal(entries,fmt);self.title("Test mazzo · "+name);self.geometry("1340x860");self.minsize(1000,690)
         self.configure(bg="#10151e");self.selected_tree=None;self.reveal=False
         self.protocol("WM_DELETE_WINDOW",self.destroy)
         self.draw_first=tk.BooleanVar(value=False);self.auto_draw=tk.BooleanVar(value=True);self.free_mulligan=tk.BooleanVar(value=False)
@@ -20,7 +21,7 @@ class TestWindow(tk.Toplevel):
     def tree(self,parent,cols,widths):
         f=self.frame(parent);f.pack(fill="both",expand=True)
         t=ttk.Treeview(f,columns=cols,show="headings",selectmode="extended")
-        bar=ttk.Scrollbar(f,orient="vertical",command=t.yview);t.configure(yscrollcommand=bar.set);bar.pack(side="right",fill="y");t.pack(fill="both",expand=True)
+        bar=ttk.Scrollbar(f,orient="vertical",command=t.yview);t.configure(yscrollcommand=bar.set);bar.pack(side="right",fill="y");h=ttk.Scrollbar(f,orient="horizontal",command=t.xview);t.configure(xscrollcommand=h.set);h.pack(side="bottom",fill="x");t.pack(fill="both",expand=True)
         for c,w in zip(cols,widths):t.heading(c,text=c);t.column(c,width=w,minwidth=38,stretch=c in ("Carta","Tipo"))
         t.tag_configure("tapped",foreground="#f2bf75",background="#302f32")
         t.tag_configure("token",foreground="#80dcca")
@@ -54,10 +55,13 @@ class TestWindow(tk.Toplevel):
         left=self.frame(board,9);center=self.frame(board,9);right=self.frame(board,9);board.add(left,weight=2);board.add(center,weight=4);board.add(right,weight=2)
         self.hand_title=ttk.Label(left,text="Mano",style="Head.TLabel");self.hand_title.pack(anchor="w",pady=(0,6))
         self.hand=self.tree(left,("Carta","Mana"),(180,75))
+        self.icons.tree_column(self.hand,"Mana",105)
+        self.hover.bind(self.hand,self.hover_card)
         self.hand.bind("<Double-1>",lambda e:self.play())
         self.btn(left,"Gioca / risolvi carta selezionata",self.play,True).pack(fill="x",pady=(6,0))
         self.field_title=ttk.Label(center,text="Campo",style="Head.TLabel");self.field_title.pack(anchor="w",pady=(0,6))
         self.field=self.tree(center,("Carta","Tipo","Stato","Segnalini"),(180,150,76,108))
+        self.hover.bind(self.field,self.hover_card)
         self.field.bind("<Double-1>",lambda e:self.tap())
         field_actions=self.frame(center);field_actions.pack(fill="x",pady=(6,4))
         self.add_buttons(field_actions,[("TAP / STAP",self.tap),("Crea pedina",self.token),("Segnalini",self.counter),("Attacca Ghost",self.attack)])
@@ -69,6 +73,8 @@ class TestWindow(tk.Toplevel):
         self.zone_select.pack(fill="x",pady=(0,5));self.zone_select.bind("<<ComboboxSelected>>",lambda e:self.change_zone())
         self.zone_count=ttk.Label(right,text="",style="Muted.TLabel");self.zone_count.pack(anchor="w",pady=(0,5))
         self.other=self.tree(right,("Carta","Info"),(170,105))
+        self.icons.tree_column(self.other,None,105)
+        self.hover.bind(self.other,self.hover_card)
         self.other.bind("<Double-1>",lambda e:self.play() if self.zone.get()==COMMAND else None)
         rr=self.frame(right);rr.pack(fill="x",pady=(6,4))
         self.btn(rr,"Rivela / nascondi",self.toggle_reveal).pack(side="left",padx=(0,4))
@@ -80,14 +86,13 @@ class TestWindow(tk.Toplevel):
         for color,label in zip("WUBRGC",("W","U","B","R","G","C")):
             fr=self.frame(mana);fr.pack(side="left",padx=5)
             self.btn(fr,"−",lambda c=color:self.mana(c,-1)).pack(side="left")
-            self.mana_labels[color]=ttk.Label(fr,text=label+" 0",width=5,anchor="center");self.mana_labels[color].pack(side="left")
+            self.mana_labels[color]=ttk.Label(fr,text="0",image=self.icons.icon(color),compound="left",anchor="center");self.mana_labels[color].pack(side="left")
             self.btn(fr,"+",lambda c=color:self.mana(c,1)).pack(side="left")
         bottom=ttk.Panedwindow(self,orient="horizontal");bottom.pack(fill="x",padx=10,pady=(3,10))
         details=self.frame(bottom,8);log=self.frame(bottom,8);bottom.add(details,weight=2);bottom.add(log,weight=2)
-        self.card_label=ttk.Label(details,text="Dettagli carta",style="Head.TLabel");self.card_label.pack(anchor="w")
-        self.card_text=self.text(details,4)
+        self.preview=PreviewPanel(details,self.app.preview_service,self.icons);self.preview.pack(fill="both",expand=True)
         ttk.Label(log,text="Registro del test",style="Head.TLabel").pack(anchor="w")
-        self.log_text=self.text(log,4)
+        self.log_text=self.text(log,8)
     def text(self,parent,height):
         f=self.frame(parent);f.pack(fill="both",expand=True,pady=(5,0))
         t=tk.Text(f,height=height,bg="#222f40",fg="#edf3fb",font=("Segoe UI",10),relief="flat",wrap="word",padx=6,pady=5,state="disabled")
@@ -105,10 +110,14 @@ class TestWindow(tk.Toplevel):
             if other is not t and other.selection():other.selection_remove(*other.selection())
         try:z,p=self.game.locate(int(t.selection()[0]))
         except ValueError:return
-        self.card_label["text"]=p.name+"  "+p.card.get("mana","")
-        info=p.card.get("type","")+(("  "+p.card["pt"]) if p.card.get("pt") else "")
-        if p.commander:info+=f" · tassa prossimo lancio: +{2*p.casts} · danni comandante al Ghost: {self.game.commander_damage.get(p.uid,0)}"
-        self.set_text(self.card_text,info+"\n"+p.card.get("oracle",""))
+        info=""
+        if p.commander:info=f"Tassa prossimo lancio: +{2*p.casts} · danni comandante al Ghost: {self.game.commander_damage.get(p.uid,0)}"
+        self.preview.show(self.piece_card(p),info)
+    def piece_card(self,p):
+        return {**p.card,"is_token":True} if p.token else p.card
+    def hover_card(self,row):
+        try:return self.piece_card(self.game.locate(int(row))[1])
+        except ValueError:return None
     def fill(self,t,items,zone):
         keep=set(t.selection());t.delete(*t.get_children())
         for p in items:
@@ -118,8 +127,8 @@ class TestWindow(tk.Toplevel):
                 tags=", ".join(f"{n}: {v}" for n,v in p.counters.items())
                 cardtype=p.card.get("type","")+(" "+p.card["pt"] if p.card.get("pt") else "")
                 values=(p.name,cardtype,flags,tags)
-            else:values=(p.name,f"Tassa +{2*p.casts}" if p.commander else p.card.get("mana",""))
-            t.insert("","end",iid=str(p.uid),values=values,tags=("tapped",) if p.tapped else ("token",) if p.token else ())
+            else:values=(p.name,f"Tassa +{2*p.casts}" if p.commander else "")
+            t.insert("","end",iid=str(p.uid),image=self.icons.strip(p.card.get("mana","")) if zone!=FIELD else "",values=values,tags=("tapped",) if p.tapped else ("token",) if p.token else ())
         surviving=[i for i in keep if t.exists(i)]
         if surviving:t.selection_set(surviving)
     def render(self):
@@ -131,7 +140,7 @@ class TestWindow(tk.Toplevel):
         self.fill(self.hand,g.zones[HAND],HAND);self.fill(self.field,g.zones[FIELD],FIELD)
         z=self.zone.get();self.zone_count["text"]=f"{z}: {len(g.zones[z])} carte"+(" · nascosta" if z==LIBRARY and not self.reveal else "")
         self.fill(self.other,g.zones[z] if z!=LIBRARY or self.reveal else [],z)
-        for c,label in self.mana_labels.items():label["text"]=f"{c} {g.mana[c]}"
+        for c,label in self.mana_labels.items():label["text"]=str(g.mana[c])
         self.opening["text"]=(f"Seleziona {g.bottom_due} carte da mettere in fondo" if g.bottom_due else f"Mulligan: {g.mulligans}") if not g.turn else "Ghost passivo · effetti manuali"
         self.mull_btn.state(["disabled"] if g.turn else ["!disabled"]);self.keep_btn.state(["disabled"] if g.turn else ["!disabled"])
         self.free_check.state(["disabled"] if g.turn or g.mulligans else ["!disabled"])
@@ -215,4 +224,4 @@ class TestWindow(tk.Toplevel):
         self.do(run)
     def restart(self):
         if messagebox.askyesno("Test mazzo","Ricominciare da una nuova mano iniziale?",parent=self):
-            self.game.reset();self.reveal=False;self.selected_tree=None;self.zone.set(COMMAND);self.card_label["text"]="Dettagli carta";self.set_text(self.card_text,"");self.render()
+            self.game.reset();self.reveal=False;self.selected_tree=None;self.zone.set(COMMAND);self.preview.clear();self.render()
