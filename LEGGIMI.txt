@@ -1,0 +1,93 @@
+MTG DECK STUDIO — versione 1.0
+============================
+
+Applicazione desktop indipendente per la gestione dei mazzi Magic.
+
+AVVIO SU WINDOWS
+1. Estrai tutti i file dello ZIP in una cartella a piacere.
+2. Installa Python 3.10 o successivo da https://www.python.org/downloads/
+   se non è già installato. Il normale installer Windows include Tkinter.
+3. Doppio clic su Avvia.bat.
+   In alternativa, apri il terminale nella cartella e digita:
+       py -3 mtg_studio.py
+Non è necessario installare librerie aggiuntive tramite pip.
+
+Su macOS/Linux: esegui python3 mtg_studio.py. Se Tkinter manca, installa
+il pacchetto Tkinter della tua distribuzione.
+
+PRIMI PASSI
+- Crea un mazzo e scegli il formato (es. Commander).
+- Nel pannello Catalogo, cerca una carta per nome o con sintassi Scryfall.
+- Seleziona un risultato, quantità, zona e Aggiungi al mazzo.
+  Il doppio clic aggiunge la carta con quantità e zona selezionate.
+- Incolla lista apre una finestra di verifica. Le carte non riconosciute
+  vengono elencate e NON vengono aggiunte.
+- Conferma per aggiungere alla lista esistente oppure per sostituirla.
+- Le modifiche sono salvate automaticamente nel database locale.
+- Puoi filtrare le carte del mazzo, modificare quantità, spostare zone,
+  ordinare le colonne, copiare il testo o esportare un file TXT.
+
+ESEMPIO DI LISTA
+Commander
+1 Kozilek, the Great Distortion
+
+Deck
+1 Sol Ring
+1 Mind Stone
+15 Wastes
+
+Sideboard
+1 All Is Dust
+
+Il parser gestisce inoltre le righe come:
+    1 Sol Ring (CMM) 396
+    1 Sol Ring|CMM|1
+    1x Sol Ring
+Le informazioni della stampa vengono ignorate: viene archiviata la carta
+Oracle, non l'edizione specifica. Non è un gestore della collezione fisica.
+Se non è presente una sezione Commander, le carte vanno nel mazzo principale;
+puoi poi selezionare il comandante e scegliere Sposta in...
+
+RICERCA
+Online (impostazione iniziale): utilizza l'API di Scryfall e rispetta la sua
+sintassi. Esempi:
+    Sol Ring
+    t:artifact id:c mv<=3
+    t:creature id:gr o:trample
+    f:commander t:land o:draw
+I risultati vengono salvati in un unico catalogo condiviso tra i mazzi.
+Il pulsante Altri risultati carica le pagine successive.
+
+Offline: disattiva Ricerca online Scryfall. Cerca tra le carte già memorizzate.
+Per rendere disponibile l'intero catalogo, usa Scarica / aggiorna catalogo
+quando sei connesso a Internet. Il catalogo Oracle è grande: download e
+indicizzazione possono richiedere diversi minuti e memoria disponibile.
+La sintassi offline comprende nome, t:/type:, o:/oracle:, r:/rarity:,
+name:, mv/cmc con confronti, id:/ci:/identity: (compatibilità identità colore)
+e negazione con -. Non replica tutta la sintassi Scryfall.
+Esempio offline: t:artifact id:c mv<=3.
+L'importazione online risolve nomi esatti tramite richieste in blocchi.
+
+DATI E BACKUP
+Windows: %LOCALAPPDATA%\MTGDeckStudio\studio.sqlite3
+macOS/Linux: ~/.local/share/MTGDeckStudio/studio.sqlite3
+Per un backup, chiudi l'app e copia l'intera cartella MTGDeckStudio dei dati.
+Lo ZIP del programma non contiene i dati personali.
+I dati delle carte arrivano da Scryfall (https://scryfall.com).
+Non sono presenti carte precaricate: occorre cercare online o scaricare
+il catalogo per la prima volta.
+
+NOTE
+- Il contatore Commander mostra target 100, comprese le carte nella zona
+  Comandante. Non controlla le regole del formato, banned list o singleton.
+- La ricerca locale è un sottoinsieme della sintassi Scryfall.
+- L'interfaccia è in italiano, i nomi e i testi Oracle sono in inglese;
+  l'app linka la scheda su Scryfall per la carta selezionata.
+- Non è richiesto un account Scryfall.
+- L'applicazione non è affiliata con Wizards of the Coast o Scryfall.
+
+VERIFICA
+Dalla cartella dell'app, esegui:
+    python -m unittest -v
+I test controllano persistenza, import, quantità, ricerca locale, zone,
+condivisione del database e richieste di raccolta in blocchi.

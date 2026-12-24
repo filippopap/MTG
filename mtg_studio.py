@@ -1,0 +1,512 @@
+"""MTG Deck Studio: desktop deck manager in Italian. Python 3.10+."""
+from __future__ import annotations
+import concurrent.futures
+import json
+import os
+import queue
+import re
+import sqlite3
+import time
+import threading
+import unicodedata
+import urllib.request
+import urllib.parse
+import urllib.error
+import webbrowser
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog, filedialog
+
+APP = "MTG Deck Studio"
+ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "MTGDeckStudio"
+API = "https://api.scryfall.com"
+ZONES = ("Mazzo", "Comandante", "Sideboard", "Maybeboard")
+FORMATS = ("Commander", "Modern", "Standard", "Pioneer", "Pauper", "Legacy", "Vintage", "Brawl", "Casual")
+BG, PANEL, FIELD, TEXT, MUTED, ACCENT, LINE = "#10151e", "#192230", "#222f40", "#edf3fb", "#9aa9bd", "#6edbc0", "#344359"
+def norm(s):
+    return "".join(c for c in unicodedata.normalize("NFKD", s.casefold()) if not unicodedata.combining(c)).strip()
+
+def compact(c):
+    faces = c.get("card_faces") or []
+    return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
+                type=c.get("type_line", ""), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
+                cmc=c.get("cmc",0), colors="".join(c.get("color_identity",[])),
+                oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
+                rarity=c.get("rarity",""), set=c.get("set","").upper(),
+                url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
+                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")])
+
+class DB:
+    def __init__(self, path):
+        self.path=path
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with self.connect() as c:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.executescript("""
+            CREATE TABLE IF NOT EXISTS decks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL, type TEXT, oracle TEXT, colors TEXT, cmc REAL, rarity TEXT, data TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS card_key ON cards(key);
+            CREATE TABLE IF NOT EXISTS aliases(key TEXT, card_id TEXT REFERENCES cards(id), PRIMARY KEY(key,card_id));
+            CREATE TABLE IF NOT EXISTS entries(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE, card_id TEXT REFERENCES cards(id), zone TEXT, qty INTEGER CHECK(qty>0), PRIMARY KEY(deck_id,card_id,zone));
+            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+            """)
+    def connect(self):
+        c=sqlite3.connect(self.path,timeout=60)
+        c.row_factory=sqlite3.Row
+        c.execute("PRAGMA foreign_keys=ON")
+        return c
+    def rows(self,sql,args=()):
+        with self.connect() as c:return c.execute(sql,args).fetchall()
+    def write(self,sql,args=()):
+        with self.connect() as c:return c.execute(sql,args).lastrowid
+    def upsert(self,cards, progress=None):
+        with self.connect() as c:
+            for i, card in enumerate(cards):
+                data=json.dumps(card,ensure_ascii=False)
+                c.execute("""INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,key=excluded.key,type=excluded.type,oracle=excluded.oracle,colors=excluded.colors,cmc=excluded.cmc,rarity=excluded.rarity,data=excluded.data""",
+                    (card["id"],card["name"],norm(card["name"]),card["type"],card["oracle"],card["colors"],card["cmc"],card["rarity"],data))
+                c.executemany("INSERT OR IGNORE INTO aliases VALUES(?,?)",[(norm(a),card["id"]) for a in [card["name"]]+card["aliases"] if a])
+                if progress and i%5000==0:progress(f"Indicizzazione: {i:,} carte")
+    def find(self,name):
+        rows=self.rows("SELECT data FROM cards WHERE key=?",(norm(name),))
+        if not rows:rows=self.rows("SELECT c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key=?",(norm(name),))
+        return json.loads(rows[0]["data"]) if len(rows)==1 else None
+    def catalog_count(self):return self.rows("SELECT COUNT(*) AS n FROM cards")[0]["n"]
+    def offline(self,q,offset=0):
+        # A deliberately limited local syntax; full syntax is delegated to Scryfall.
+        tokens=re.findall(r'(?:[^\s"]|"[^"]*")+',q)
+        clauses=[]; args=[]
+        for t in tokens:
+            neg=t.startswith("-")
+            if neg:t=t[1:]
+            m=re.fullmatch(r'(cmc|mv)(:|<=|>=|=|<|>)(\d+(?:\.\d+)?)',t,re.I)
+            if m:
+                clause=f"cmc {m[2].replace(':','=')} ?"; val=[float(m[3])]
+            else:
+                field,sep,value=t.partition(":")
+                if sep:
+                    value=value.strip('"')
+                    column={"t":"type","type":"type","o":"oracle","oracle":"oracle","r":"rarity","rarity":"rarity","name":"key"}.get(field.lower())
+                    if field.lower() in ("id","ci","identity"):
+                        colors=value.upper()
+                        if not colors or any(c not in "WUBRGC" for c in colors) or ("C" in colors and len(colors)>1):raise ValueError("Identità colore non valida.")
+                        forbidden=[c for c in "WUBRG" if c not in colors]
+                        clause=" AND ".join("instr(colors,?)=0" for _ in forbidden) or "1"; val=forbidden
+                    elif column:
+                        clause=f"instr(lower({column}),?)>0"; val=[norm(value) if column=="key" else value.lower()]
+                    else:raise ValueError(f"Operatore locale non supportato: {field}. Usa la ricerca online.")
+                else:
+                    if t.upper() in ("OR","AND") or any(x in t for x in "()"):raise ValueError("Sintassi avanzata: usa la ricerca online.")
+                    clause="instr(key,?)>0"; val=[norm(t.strip('"'))]
+            clauses.append(("NOT (" if neg else "(")+clause+")"); args+=val
+        where=" AND ".join(clauses) or "1"
+        rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name LIMIT 101 OFFSET ?",(*args,offset))
+        return [json.loads(r["data"]) for r in rows[:100]],offset+100 if len(rows)>100 else None
+    def add_many(self,deck,entries):
+        with self.connect() as c:
+            c.executemany("""INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty""",[(deck,card,zone,qty) for card,zone,qty in entries])
+            c.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(deck,))
+    def deck_entries(self,deck):
+        return [(json.loads(r["data"]),r["zone"],r["qty"]) for r in self.rows("SELECT c.data,e.zone,e.qty FROM entries e JOIN cards c ON c.id=e.card_id WHERE e.deck_id=? ORDER BY CASE e.zone WHEN 'Comandante' THEN 0 WHEN 'Mazzo' THEN 1 ELSE 2 END,c.name",(deck,))]
+    def move(self,deck,card,source,target,qty):
+        if source==target:return
+        with self.connect() as c:
+            c.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(deck,card,source))
+            c.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(deck,card,target,qty))
+
+class Scryfall:
+    def __init__(self):self.lock=threading.Lock();self.last=0
+    def request(self,url,body=None):
+        headers={"User-Agent":"MTGDeckStudio/1.0 (desktop deck manager)","Accept":"application/json;q=0.9,*/*;q=0.8"}
+        if body is not None:headers["Content-Type"]="application/json"
+        req=urllib.request.Request(url,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+        if urllib.parse.urlsplit(url).hostname=="api.scryfall.com":
+            with self.lock:
+                time.sleep(max(0,.12-(time.monotonic()-self.last)))
+                self.last=time.monotonic()
+                return self._get(req)
+        return self._get(req)
+    def _get(self,req):
+        try:
+            with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code==404:return {"data":[]}
+            raise RuntimeError(f"Scryfall: errore HTTP {e.code}. Riprova più tardi.") from e
+        except urllib.error.URLError as e:raise RuntimeError(f"Connessione a Scryfall non riuscita: {e.reason}") from e
+    def search(self,q,next_url=None):
+        result=self.request(next_url or API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":"name"}))
+        return [compact(c) for c in result.get("data",[])],result.get("next_page") if result.get("has_more") else None
+    def resolve(self,names):
+        # Collection endpoint: max 75 identifiers per request.
+        found=[]
+        for i in range(0,len(names),75):
+            result=self.request(API+"/cards/collection",{"identifiers":[{"name":n} for n in names[i:i+75]]})
+            found.extend(compact(c) for c in result.get("data",[]))
+        return found
+    def bulk(self,progress):
+        progress("Lettura del catalogo Scryfall…")
+        meta=self.request(API+"/bulk-data")
+        item=next(x for x in meta["data"] if x["type"]=="oracle_cards")
+        progress("Download del catalogo completo (può richiedere alcuni minuti)…")
+        raw=self.request(item["download_uri"])
+        return [compact(c) for c in raw],item["updated_at"]
+
+def parse_list(text):
+    """Supports plain lists, Arena, Forge and common section headings."""
+    rows=[]; invalid=[]; zone="Mazzo"
+    headings={"deck":"Mazzo","main":"Mazzo","mainboard":"Mazzo","mazzo":"Mazzo","commander":"Comandante","commanders":"Comandante","comandante":"Comandante","sideboard":"Sideboard","maybeboard":"Maybeboard","considering":"Maybeboard"}
+    for raw in text.splitlines():
+        s=raw.strip().lstrip("\ufeff")
+        if not s:continue
+        h=s.strip("[]:#/ ").lower()
+        if h in headings:zone=headings[h];continue
+        if s.startswith(("#","//",";")):continue
+        z=zone
+        if s.upper().startswith("SB:"):z="Sideboard";s=s[3:].strip()
+        m=re.match(r"^(\d+)\s*[xX]?\s+(.+)$",s)
+        qty=int(m[1]) if m else 1
+        name=m[2] if m else s
+        name=name.split("|")[0].strip()
+        name=re.sub(r"\s+\([A-Za-z0-9]{2,8}\)\s+\S+(?:\s+\*F\*)?$","",name).strip()
+        name=re.sub(r"\s+\[([A-Za-z0-9]{2,8})\]\s*$","",name).strip()
+        if not name or qty<1 or qty>9999:invalid.append(raw);continue
+        rows.append((qty,name,z))
+    return rows,invalid
+
+def make_import(db,api,text,online):
+    rows,invalid=parse_list(text)
+    missing=list(dict.fromkeys(name for _,name,_ in rows if not db.find(name)))
+    error=None
+    if missing and online:
+        try:db.upsert(api.resolve(missing))
+        except Exception as e:error=str(e)
+    resolved=[]; unresolved=list(invalid)
+    for qty,name,zone in rows:
+        card=db.find(name)
+        if card:resolved.append((card["id"],zone,qty,card["name"]))
+        else:unresolved.append(f"{qty} {name} [{zone}]")
+    return resolved,unresolved,error
+
+class Studio(tk.Tk):
+    def __init__(self,db,api):
+        super().__init__()
+        self.db=db;self.api=api;self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0
+        self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
+        self.style();self.build();self.refresh_decks();self.after(100,self.poll)
+    def style(self):
+        s=ttk.Style(self);s.theme_use("clam")
+        s.configure(".",background=PANEL,foreground=TEXT,font=("Segoe UI",10),bordercolor=LINE,fieldbackground=FIELD,lightcolor=LINE,darkcolor=LINE)
+        s.configure("TFrame",background=PANEL);s.configure("Root.TFrame",background=BG)
+        s.configure("TLabel",background=PANEL,foreground=TEXT);s.configure("Muted.TLabel",foreground=MUTED);s.configure("Hero.TLabel",font=("Segoe UI",21,"bold"),foreground=ACCENT);s.configure("Head.TLabel",font=("Segoe UI",13,"bold"));s.configure("Metric.TLabel",font=("Segoe UI",12,"bold"),foreground=ACCENT)
+        s.configure("TButton",background=FIELD,padding=(10,7),borderwidth=0);s.map("TButton",background=[("active",LINE),("disabled",PANEL)],foreground=[("disabled",MUTED)])
+        s.configure("Accent.TButton",background=ACCENT,foreground=BG,font=("Segoe UI",10,"bold"));s.map("Accent.TButton",background=[("active","#9debd8"),("disabled",LINE)],foreground=[("disabled",MUTED)])
+        s.configure("TEntry",padding=7,insertcolor=TEXT);s.configure("TCombobox",padding=5,arrowsize=15);s.map("TCombobox",fieldbackground=[("readonly",FIELD)],foreground=[("readonly",TEXT)])
+        s.configure("Treeview",rowheight=30,background=PANEL,fieldbackground=PANEL,foreground=TEXT,borderwidth=0)
+        s.map("Treeview",background=[("selected","#365769")],foreground=[("selected",TEXT)])
+        s.configure("Treeview.Heading",background=FIELD,foreground=MUTED,font=("Segoe UI",9,"bold"),padding=5)
+        s.configure("TCheckbutton",background=PANEL,foreground=TEXT)
+    def frame(self,parent,**kw):return ttk.Frame(parent,padding=kw.pop("padding",0),**kw)
+    def button(self,parent,text,command,accent=False):return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
+    def tree(self,parent,cols,widths):
+        frame=self.frame(parent);frame.pack(fill="both",expand=True)
+        t=ttk.Treeview(frame,columns=cols,show="headings",selectmode="browse")
+        v=ttk.Scrollbar(frame,orient="vertical",command=t.yview);t.configure(yscrollcommand=v.set)
+        v.pack(side="right",fill="y");t.pack(fill="both",expand=True)
+        for col,w in zip(cols,widths):t.heading(col,text=col,command=lambda c=col:self.sort_tree(t,c));t.column(col,width=w,minwidth=38,stretch=col in ("Nome","Tipo","Mazzo"))
+        return t
+    def sort_tree(self,t,col):
+        def key(i):
+            v=t.set(i,col)
+            try:return (0,float(v))
+            except ValueError:return (1,v.casefold())
+        reverse=getattr(t,"sort_col",None)==col and not getattr(t,"sort_reverse",False)
+        for n,i in enumerate(sorted(t.get_children(),key=key,reverse=reverse)):t.move(i,"",n)
+        t.sort_col=col;t.sort_reverse=reverse
+    def build(self):
+        header=self.frame(self,padding=(18,13));header.pack(fill="x",padx=12,pady=(12,7))
+        ttk.Label(header,text=APP,style="Hero.TLabel").pack(side="left")
+        ttk.Label(header,text="  •  Gestione mazzi",style="Muted.TLabel").pack(side="left")
+        self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
+        self.button(header,"Scarica / aggiorna catalogo",self.sync).pack(side="right")
+        body=ttk.Panedwindow(self,orient="horizontal");body.pack(fill="both",expand=True,padx=12,pady=4)
+        left=self.frame(body,padding=12);mid=self.frame(body,padding=12);right=self.frame(body,padding=12)
+        body.add(left,weight=1);body.add(mid,weight=3);body.add(right,weight=3)
+        ttk.Label(left,text="I miei mazzi",style="Head.TLabel").pack(anchor="w",pady=(0,12))
+        self.button(left,"+ Nuovo mazzo",self.new_deck,True).pack(fill="x",pady=(0,12))
+        self.deck_tree=self.tree(left,("Mazzo","Formato"),(160,88))
+        self.deck_tree.bind("<<TreeviewSelect>>",self.select_deck)
+        self.button(left,"Rinomina / formato",self.rename).pack(fill="x",pady=(8,3))
+        self.button(left,"Duplica mazzo",self.duplicate).pack(fill="x",pady=3)
+        self.button(left,"Elimina mazzo",self.delete_deck).pack(fill="x",pady=3)
+        ttk.Label(left,text="I dati restano sul tuo PC.",style="Muted.TLabel",wraplength=180).pack(anchor="w",pady=(12,0))
+        self.deck_title=ttk.Label(mid,text="Nessun mazzo selezionato",style="Head.TLabel");self.deck_title.pack(anchor="w")
+        self.stats=ttk.Label(mid,text="Crea un mazzo per iniziare.",style="Metric.TLabel",wraplength=445);self.stats.pack(anchor="w",pady=(6,12))
+        actions=self.frame(mid);actions.pack(fill="x",pady=(0,8))
+        self.button(actions,"Incolla lista",self.import_dialog,True).pack(side="left",padx=(0,5))
+        self.button(actions,"Copia lista",self.copy_list).pack(side="left",padx=3)
+        self.button(actions,"Esporta TXT",self.export).pack(side="left",padx=3)
+        self.filter=tk.StringVar()
+        row=self.frame(mid);row.pack(fill="x",pady=(0,8))
+        ttk.Entry(row,textvariable=self.filter).pack(fill="x",expand=True,side="left")
+        self.filter.trace_add("write",lambda *_:self.refresh_entries())
+        ttk.Label(row,text=" Filtra mazzo",style="Muted.TLabel").pack(side="right")
+        self.deck_cards=self.tree(mid,("Q.tà","Nome","Mana","Zona"),(45,215,95,90))
+        self.deck_cards.bind("<<TreeviewSelect>>",lambda e:self.detail_from_deck())
+        edits=self.frame(mid);edits.pack(fill="x",pady=(8,0))
+        for label,cmd in [("+1",lambda:self.change_qty(1)),("−1",lambda:self.change_qty(-1)),("Rimuovi",lambda:self.change_qty(None)),("Sposta in…",self.move_zone)]:self.button(edits,label,cmd).pack(side="left",padx=2)
+        ttk.Label(right,text="Catalogo carte",style="Head.TLabel").pack(anchor="w")
+        self.query=tk.StringVar();search=self.frame(right);search.pack(fill="x",pady=(10,6))
+        inp=ttk.Entry(search,textvariable=self.query);inp.pack(side="left",fill="x",expand=True);inp.bind("<Return>",lambda e:self.search())
+        self.button(search,"Cerca",self.search,True).pack(side="left",padx=(6,0))
+        ttk.Label(right,text='Es. t:creature id:gr o:trample  •  Sol Ring',style="Muted.TLabel",wraplength=400).pack(anchor="w")
+        options=self.frame(right);options.pack(fill="x",pady=7)
+        self.online=tk.BooleanVar(value=True);ttk.Checkbutton(options,text="Ricerca online Scryfall",variable=self.online).pack(side="left")
+        self.more=self.button(options,"Altri risultati",self.next_search);self.more.pack(side="right");self.more.state(["disabled"])
+        self.result_label=ttk.Label(right,text="Cerca per nome o usa la sintassi Scryfall.",style="Muted.TLabel");self.result_label.pack(anchor="w",pady=(0,6))
+        self.catalog=self.tree(right,("Nome","Mana","Tipo"),(178,80,150))
+        self.catalog.bind("<<TreeviewSelect>>",lambda e:self.detail_from_catalog());self.catalog.bind("<Double-1>",lambda e:self.add_selected())
+        add=self.frame(right);add.pack(fill="x",pady=(8,7))
+        self.qty=tk.StringVar(value="1");ttk.Spinbox(add,from_=1,to=9999,textvariable=self.qty,width=4).pack(side="left")
+        self.zone=tk.StringVar(value="Mazzo");ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=12).pack(side="left",padx=5)
+        self.button(add,"+ Aggiungi al mazzo",self.add_selected,True).pack(side="left",fill="x",expand=True)
+        detail=self.frame(self,padding=12);detail.pack(fill="x",padx=12,pady=4)
+        head=self.frame(detail);head.pack(fill="x")
+        self.detail_title=ttk.Label(head,text="Dettagli carta",style="Head.TLabel");self.detail_title.pack(side="left")
+        self.current_card=None;self.link=self.button(head,"Apri su Scryfall",lambda:webbrowser.open(self.current_card["url"]) if self.current_card and self.current_card["url"] else None);self.link.pack(side="right");self.link.state(["disabled"])
+        self.detail_text=tk.Text(detail,height=4,bg=FIELD,fg=TEXT,insertbackground=TEXT,relief="flat",wrap="word",font=("Segoe UI",10),padx=10,pady=7)
+        self.detail_text.pack(fill="x",pady=(6,0));self.detail_text.configure(state="disabled")
+        self.status=ttk.Label(self,text="Pronto",background=BG,foreground=MUTED);self.status.pack(fill="x",padx=16,pady=(3,9))
+        self.update_count()
+    def update_count(self):self.countlabel["text"]=f"{self.db.catalog_count():,} carte nel catalogo locale".replace(",",".")
+    def run_job(self,description,fn,done,fail=None):
+        self.busy+=1;self.status["text"]=description
+        future=self.pool.submit(fn)
+        future.add_done_callback(lambda f:self.events.put(("done",f,done,fail)))
+    def poll(self):
+        while True:
+            try:ev=self.events.get_nowait()
+            except queue.Empty:break
+            if ev[0]=="status":self.status["text"]=ev[1];continue
+            _,future,done,fail=ev;self.busy-=1
+            try:
+                result=future.result()
+            except Exception as e:
+                self.status["text"]="Operazione non riuscita"
+                if fail:fail(e)
+                else:messagebox.showerror(APP,str(e),parent=self)
+            else:
+                self.status["text"]="Pronto" if not self.busy else "Operazione in corso…"
+                done(result)
+        self.after(100,self.poll)
+    def close(self):
+        if self.busy:
+            messagebox.showinfo(APP,"Attendi il completamento delle operazioni in corso.",parent=self);return
+        self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
+    def refresh_decks(self,select=None):
+        existing=select if select is not None else self.deck
+        self.deck_tree.delete(*self.deck_tree.get_children());self.deck_map={}
+        for d in self.db.rows("SELECT * FROM decks ORDER BY name COLLATE NOCASE"):
+            i=str(d["id"]);self.deck_map[i]=d;self.deck_tree.insert("","end",iid=i,values=(d["name"],d["format"]))
+        if existing and str(existing) in self.deck_map:
+            self.deck_tree.selection_set(str(existing));self.deck_tree.focus(str(existing));self.deck=int(existing)
+        else:self.deck=None
+        self.refresh_entries()
+    def select_deck(self,event=None):
+        sel=self.deck_tree.selection()
+        if sel:self.deck=int(sel[0]);self.refresh_entries()
+    def get_deck(self):
+        if self.deck is None:messagebox.showinfo(APP,"Crea o seleziona un mazzo.",parent=self);return None
+        return self.deck
+    def deck_form(self,title,name="",fmt="Commander"):
+        win=tk.Toplevel(self);win.title(title);win.transient(self);win.configure(bg=PANEL);win.resizable(False,False);win.grab_set()
+        f=self.frame(win,padding=20);f.pack(fill="both",expand=True)
+        n=tk.StringVar(value=name);v=tk.StringVar(value=fmt);result=[]
+        ttk.Label(f,text="Nome del mazzo").pack(anchor="w");e=ttk.Entry(f,textvariable=n,width=42);e.pack(fill="x",pady=(6,12));e.focus_set()
+        ttk.Label(f,text="Formato").pack(anchor="w");ttk.Combobox(f,textvariable=v,values=FORMATS,state="readonly").pack(fill="x",pady=(6,15))
+        def save():
+            if not n.get().strip():return
+            result.append((n.get().strip(),v.get()));win.destroy()
+        self.button(f,"Salva",save,True).pack(fill="x");win.bind("<Return>",lambda e:save());win.bind("<Escape>",lambda e:win.destroy())
+        self.wait_window(win);return result[0] if result else None
+    def new_deck(self):
+        data=self.deck_form("Nuovo mazzo")
+        if data:self.refresh_decks(self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",data))
+    def rename(self):
+        if not self.get_deck():return
+        old=self.deck_map[str(self.deck)];data=self.deck_form("Modifica mazzo",old["name"],old["format"])
+        if data:self.db.write("UPDATE decks SET name=?,format=? WHERE id=?",(*data,self.deck));self.refresh_decks()
+    def duplicate(self):
+        if not self.get_deck():return
+        old=self.deck_map[str(self.deck)]
+        with self.db.connect() as c:
+            new=c.execute("INSERT INTO decks(name,format) VALUES(?,?)",(old["name"]+" (copia)",old["format"])).lastrowid
+            c.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,self.deck))
+        self.refresh_decks(new)
+    def delete_deck(self):
+        if self.get_deck() and messagebox.askyesno(APP,f"Eliminare il mazzo «{self.deck_map[str(self.deck)]['name']}»? Le carte del catalogo resteranno disponibili.",parent=self):
+            self.db.write("DELETE FROM decks WHERE id=?",(self.deck,));self.deck=None;self.refresh_decks()
+    def refresh_entries(self):
+        self.deck_cards.delete(*self.deck_cards.get_children());self.entries={}
+        if not self.deck:
+            self.deck_title["text"]="Nessun mazzo selezionato";self.stats["text"]="Crea un mazzo per iniziare.";return
+        d=self.deck_map[str(self.deck)];self.deck_title["text"]=d["name"]+"  ·  "+d["format"]
+        cards=self.db.deck_entries(self.deck);main=sum(q for c,z,q in cards if z=="Mazzo");cmd=sum(q for c,z,q in cards if z=="Comandante");lands=sum(q for c,z,q in cards if z=="Mazzo" and "Land" in c["type"].split(" // ")[0]);side=sum(q for c,z,q in cards if z=="Sideboard")
+        avgcards=[(c,q) for c,z,q in cards if z in ("Mazzo","Comandante") and "Land" not in c["type"].split(" // ")[0]]
+        avg=sum(c["cmc"]*q for c,q in avgcards)/max(1,sum(q for c,q in avgcards))
+        total=main+cmd;target=f"/100" if d["format"]=="Commander" else ""
+        self.stats["text"]=f"{total}{target} carte  •  {cmd} comandante/i  •  {lands} terre  •  MV {avg:.2f}  •  Side {side}"
+        for i,(card,zone,qty) in enumerate(cards):
+            if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
+            k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,values=(qty,card["name"],card["mana"],zone))
+    def selected_entry(self):
+        sel=self.deck_cards.selection()
+        return self.entries.get(sel[0]) if sel else None
+    def change_qty(self,delta):
+        entry=self.selected_entry()
+        if not entry:return
+        c,z,q=entry;n=q+delta if delta is not None else 0
+        if delta is None and not messagebox.askyesno(APP,f"Rimuovere {c['name']} dal mazzo?",parent=self):return
+        if n>0:self.db.write("UPDATE entries SET qty=? WHERE deck_id=? AND card_id=? AND zone=?",(n,self.deck,c["id"],z))
+        else:self.db.write("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(self.deck,c["id"],z))
+        self.refresh_entries()
+    def move_zone(self):
+        entry=self.selected_entry()
+        if not entry:return
+        card,zone,qty=entry;win=tk.Toplevel(self);win.title("Sposta carta");win.transient(self);win.grab_set();f=self.frame(win,padding=15);f.pack()
+        v=tk.StringVar(value=zone);ttk.Label(f,text=card["name"]).pack(pady=5);ttk.Combobox(f,textvariable=v,values=ZONES,state="readonly").pack(pady=5)
+        def move():self.db.move(self.deck,card["id"],zone,v.get(),qty);win.destroy();self.refresh_entries()
+        self.button(f,"Sposta",move,True).pack(fill="x",pady=5)
+    def search(self):
+        q=self.query.get().strip();online=self.online.get()
+        if not q and online:messagebox.showinfo(APP,"Inserisci un nome o una query.",parent=self);return
+        self.current_query=q;self.current_online=online;self.next_page=None;self.search_seq+=1
+        self.results={};self.catalog.delete(*self.catalog.get_children());self.result_label["text"]="Ricerca in corso…";self.more.state(["disabled"])
+        self.run_search(q,online,None,self.search_seq)
+    def next_search(self):
+        if self.next_page is not None:self.more.state(["disabled"]);self.run_search(self.current_query,self.current_online,self.next_page,self.search_seq)
+    def run_search(self,q,online,page,seq):
+        def work():
+            if online:
+                items,nextpage=self.api.search(q,page);self.db.upsert(items);return items,nextpage
+            return self.db.offline(q,page or 0)
+        def done(result):
+            if seq!=self.search_seq:return
+            items,self.next_page=result
+            for card in items:
+                i=card["id"]
+                if i not in self.results:self.results[i]=card;self.catalog.insert("","end",iid=i,values=(card["name"],card["mana"],card["type"]))
+            self.result_label["text"]=f"{len(self.results)} risultati caricati" if self.results else "Nessuna carta trovata"
+            if self.next_page is not None:self.more.state(["!disabled"])
+            self.update_count()
+        def fail(e):
+            if seq!=self.search_seq:return
+            self.result_label["text"]="Ricerca non riuscita";messagebox.showerror(APP,str(e),parent=self)
+            if self.next_page is not None:self.more.state(["!disabled"])
+        self.run_job("Ricerca delle carte…",work,done,fail)
+    def catalog_card(self):
+        s=self.catalog.selection();return self.results.get(s[0]) if s else None
+    def add_selected(self):
+        card=self.catalog_card();deck=self.get_deck()
+        if not card or not deck:return
+        try:
+            qty=int(self.qty.get())
+            if not 1<=qty<=9999:raise ValueError
+        except ValueError:messagebox.showerror(APP,"Quantità da 1 a 9999.",parent=self);return
+        self.db.add_many(deck,[(card["id"],self.zone.get(),qty)]);self.refresh_entries();self.status["text"]=f"Aggiunta: {qty} × {card['name']}"
+    def detail_from_catalog(self):
+        card=self.catalog_card()
+        if card:self.show_card(card)
+    def detail_from_deck(self):
+        entry=self.selected_entry()
+        if entry:self.show_card(entry[0])
+    def show_card(self,c):
+        self.current_card=c;self.detail_title["text"]=c["name"]+"  "+c["mana"]
+        self.link.state(["!disabled"] if c["url"] else ["disabled"])
+        self.detail_text.configure(state="normal");self.detail_text.delete("1.0","end")
+        self.detail_text.insert("1.0",f"{c['type']}  |  Identità: {c['colors'] or 'C'}  |  MV {c['cmc']:g}  |  {c['rarity']}\n{c['oracle']}");self.detail_text.configure(state="disabled")
+    def list_text(self):
+        d=self.get_deck()
+        if not d:return None
+        entries=self.db.deck_entries(d);lines=[]
+        for zone,heading in [("Comandante","Commander"),("Mazzo","Deck"),("Sideboard","Sideboard"),("Maybeboard","Maybeboard")]:
+            part=[f"{q} {c['name']}" for c,z,q in entries if z==zone]
+            if part:lines.extend([heading,*part,""])
+        return "\n".join(lines).rstrip()+"\n"
+    def copy_list(self):
+        txt=self.list_text()
+        if txt is not None:self.clipboard_clear();self.clipboard_append(txt);self.status["text"]="Lista copiata negli appunti"
+    def export(self):
+        txt=self.list_text()
+        if txt is None:return
+        name=re.sub(r'[<>:"/\\|?*]',"_",self.deck_map[str(self.deck)]["name"])
+        path=filedialog.asksaveasfilename(parent=self,defaultextension=".txt",initialfile=name+".txt",filetypes=[("Lista di testo","*.txt")])
+        if path:
+            try:Path(path).write_text(txt,encoding="utf-8");self.status["text"]="Lista esportata"
+            except OSError as e:messagebox.showerror(APP,str(e),parent=self)
+    def import_dialog(self):
+        deck=self.get_deck()
+        if not deck:return
+        win=tk.Toplevel(self);win.title("Importa lista");win.geometry("690x540");win.transient(self);win.grab_set();win.configure(bg=PANEL)
+        f=self.frame(win,padding=16);f.pack(fill="both",expand=True)
+        ttk.Label(f,text="Incolla la lista in "+self.deck_map[str(deck)]["name"],style="Head.TLabel").pack(anchor="w")
+        ttk.Label(f,text="Una carta per riga: 1 Sol Ring. Supporta sezioni Commander, Deck e Sideboard.",style="Muted.TLabel",wraplength=620).pack(anchor="w",pady=7)
+        edit=tk.Text(f,bg=FIELD,fg=TEXT,insertbackground=TEXT,font=("Consolas",11),relief="flat",undo=True,wrap="none",padx=10,pady=10);edit.pack(fill="both",expand=True)
+        def paste():
+            try:edit.delete("1.0","end");edit.insert("1.0",self.clipboard_get())
+            except tk.TclError:pass
+        def file():
+            p=filedialog.askopenfilename(parent=win,filetypes=[("Testo","*.txt *.dec *.dck"),("Tutti","*.*")])
+            if p:
+                try:edit.delete("1.0","end");edit.insert("1.0",Path(p).read_text(encoding="utf-8-sig"))
+                except Exception as e:messagebox.showerror(APP,str(e),parent=win)
+        options=self.frame(f);options.pack(fill="x",pady=8)
+        self.button(options,"Incolla dagli appunti",paste).pack(side="left",padx=(0,5));self.button(options,"Apri file",file).pack(side="left")
+        online=tk.BooleanVar(value=self.online.get());ttk.Checkbutton(f,text="Cerca online le carte mancanti dal database",variable=online).pack(anchor="w")
+        def go():
+            value=edit.get("1.0","end").strip()
+            if not value:return
+            use_online=online.get();win.destroy()
+            self.run_job("Risoluzione della decklist…",lambda:make_import(self.db,self.api,value,use_online),lambda r:self.import_preview(deck,r))
+        self.button(f,"Verifica lista",go,True).pack(fill="x",pady=(10,0));edit.focus_set()
+        try:
+            clip=self.clipboard_get()
+            if clip.strip():edit.insert("1.0",clip)
+        except tk.TclError:pass
+    def import_preview(self,deck,result):
+        found,missing,error=result;self.update_count()
+        if str(deck) not in self.deck_map:messagebox.showinfo(APP,"Il mazzo di destinazione non esiste più.",parent=self);return
+        win=tk.Toplevel(self);win.title("Verifica importazione");win.geometry("640x490");win.transient(self);win.grab_set();win.configure(bg=PANEL)
+        f=self.frame(win,padding=16);f.pack(fill="both",expand=True)
+        ttk.Label(f,text=f"{sum(q for _,_,q,_ in found)} carte riconosciute • {len(missing)} righe non risolte",style="Head.TLabel").pack(anchor="w")
+        if error:ttk.Label(f,text=error,wraplength=580,foreground="#ffb38f").pack(anchor="w",pady=5)
+        t=tk.Text(f,bg=FIELD,fg=TEXT,font=("Consolas",10),relief="flat",wrap="word",padx=10,pady=10);t.pack(fill="both",expand=True,pady=10)
+        t.insert("end","DA IMPORTARE\n"+"\n".join(f"{q} {n} [{z}]" for _,z,q,n in found)+"\n\nNON RISOLTE (non saranno aggiunte)\n"+"\n".join(missing));t.configure(state="disabled")
+        mode=tk.StringVar(value="add")
+        ttk.Radiobutton(f,text="Aggiungi alla lista esistente",variable=mode,value="add").pack(anchor="w")
+        ttk.Radiobutton(f,text="Sostituisci tutto il contenuto del mazzo",variable=mode,value="replace").pack(anchor="w")
+        def confirm():
+            if not found:return
+            if mode.get()=="replace":
+                if not messagebox.askyesno(APP,"Sostituire il mazzo con le sole carte riconosciute?",parent=win):return
+                with self.db.connect() as c:
+                    c.execute("DELETE FROM entries WHERE deck_id=?",(deck,))
+                    c.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(deck,i,z,q) for i,z,q,_ in found])
+            else:self.db.add_many(deck,[(i,z,q) for i,z,q,_ in found])
+            win.destroy();self.refresh_decks(deck);self.status["text"]="Importazione completata"
+        b=self.button(f,"Importa carte riconosciute",confirm,True);b.pack(fill="x",pady=8)
+        if not found:b.state(["disabled"])
+    def sync(self):
+        if getattr(self,"syncing",False):return
+        if not messagebox.askyesno(APP,"Scaricare il catalogo Oracle di Scryfall? Il download può occupare centinaia di MB; i mazzi verranno conservati.",parent=self):return
+        self.syncing=True
+        def progress(msg):self.events.put(("status",msg))
+        def work():
+            cards,date=self.api.bulk(progress);self.db.upsert(cards,progress);self.db.write("INSERT OR REPLACE INTO meta VALUES('bulk_updated',?)",(date,));return len(cards)
+        def done(n):self.syncing=False;self.update_count();self.status["text"]=f"Catalogo aggiornato: {n:,} carte";messagebox.showinfo(APP,"Catalogo aggiornato. Puoi usare la ricerca locale.",parent=self)
+        def fail(e):self.syncing=False;messagebox.showerror(APP,str(e),parent=self)
+        self.run_job("Aggiornamento catalogo…",work,done,fail)
+
+def main():
+    db=DB(ROOT/"studio.sqlite3")
+    Studio(db,Scryfall()).mainloop()
+if __name__=="__main__":main()
