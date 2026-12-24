@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from image_render import render_photo, rotate_clockwise, HD_AVAILABLE
 from card_preview import PreviewPanel
+from loading_ui import LoadingBanner
 from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
 from test_window import TestWindow as TextTestWindow
 
@@ -23,15 +24,15 @@ def lane_layout(items,height,gap=10):
     return positions,max(1,x+2)
 
 class ArtCache:
-    def __init__(self,owner,service,changed):
-        self.owner=owner;self.service=service;self.changed=changed;self.waiting={};self.paths={};self.photos={};self.timer=owner.after(100,self.poll)
+    def __init__(self,owner,service,changed,progress=lambda:None):
+        self.owner=owner;self.service=service;self.changed=changed;self.progress=progress;self.waiting={};self.paths={};self.photos={};self.timer=owner.after(100,self.poll)
     def get(self,p,height,face=0):
         key=p.card.get("id")
         if p.token or not key:return None
         if key not in self.paths:
             if key not in self.waiting:
                 f=self.service.request_art(p.card)
-                if f:self.waiting[key]=f
+                if f:self.waiting[key]=f;self.progress()
             return None
         paths=self.paths[key];path=paths[face%len(paths)] if paths else None
         if not path:return None
@@ -50,13 +51,13 @@ class ArtCache:
                 try:self.paths[key]=f.result()
                 except Exception:self.paths[key]=[]
                 del self.waiting[key];changed=True
-        if changed:self.changed()
+        if changed:self.changed();self.progress()
         self.timer=self.owner.after(100,self.poll)
     def retry(self):
         failed=[key for key,paths in self.paths.items() if not any(paths)]
         for key in failed:
             self.paths.pop(key,None);self.service.art_jobs.pop(key,None)
-        self.changed()
+        self.changed();self.progress()
     def close(self):
         try:self.owner.after_cancel(self.timer)
         except tk.TclError:pass
@@ -68,6 +69,7 @@ class CardLane(ttk.Frame):
         header=ttk.Frame(self);header.pack(fill="x",pady=(0,2))
         self.title=ttk.Label(header,text=title,style="Head.TLabel");self.title.pack(side="left",padx=6)
         self.count=ttk.Label(header,text="0",style="Muted.TLabel");self.count.pack(side="left",padx=5)
+        self.load_label=ttk.Label(header,text="",style="LoadActive.TLabel");self.load_label.pack(side="left",padx=6)
         if zone in (FIELD,HAND):
             ttk.Button(header,text="+",width=3,command=lambda:self.board.adjust_zoom(zone,20)).pack(side="right",padx=2)
             ttk.Button(header,text="−",width=3,command=lambda:self.board.adjust_zoom(zone,-20)).pack(side="right",padx=2)
@@ -108,6 +110,7 @@ class CardLane(ttk.Frame):
         ch=max(c.winfo_height(),self.height+12);cw=max(c.winfo_width(),10)
         c.configure(scrollregion=(0,0,max(total,cw),ch))
         if not self.items:
+            self.load_label["text"]=""
             c.create_text(18,max(25,c.winfo_height()//2),text="Trascina qui le carte" if self.zone in (FIELD,HAND) else "Nessuna carta",anchor="w",fill=DIM,font=("Segoe UI",11))
             return
         for p,(uid,x,w,h) in zip(self.items,positions):
@@ -122,6 +125,9 @@ class CardLane(ttk.Frame):
                 c.create_text(x+w//2,y+9,text=p.name,anchor="n",width=w-12,fill=WHITE,font=("Segoe UI",9,"bold"),tags=(tag,))
                 mana=self.board.icons.strip(p.card.get("mana",""))
                 if mana and mana.width()<=w-8:c.create_image(x+w//2,y+h//2,image=mana,tags=(tag,))
+                if not p.token:
+                    state="Caricamento…" if p.card.get("id") in self.board.art.waiting else "Immagine non disponibile"
+                    c.create_text(x+w//2,y+h*0.72,text=state,width=max(20,w-12),fill=GOLD,font=("Segoe UI",8),tags=(tag,))
                 c.create_text(x+w//2,y+h-8,text=p.card.get("pt") or ("PEDINA" if p.token else p.card.get("type","").split(" — ")[0][:22]),width=w-8,anchor="s",fill=DIM,font=("Segoe UI",8),tags=(tag,))
             if p.tapped:
                 c.create_rectangle(x+3,y+3,x+43,y+23,fill="#704c23",outline="",tags=(tag,))
@@ -133,6 +139,8 @@ class CardLane(ttk.Frame):
             if p.commander:
                 c.create_oval(x+w-24,y-5,x+w+3,y+22,fill="#88633b",outline=GOLD,tags=(tag,))
                 c.create_text(x+w-10,y+8,text=f"+{2*p.casts}",fill=WHITE,font=("Segoe UI",8,"bold"),tags=(tag,))
+        pending=sum(1 for p in self.items if not p.token and p.card.get("id") in self.board.art.waiting)
+        self.load_label["text"]=f"Immagini in caricamento: {pending}" if pending else ""
     def hit(self,x,y):
         c=self.canvas
         for i in reversed(c.find_overlapping(c.canvasx(x),c.canvasy(y),c.canvasx(x),c.canvasy(y))):
@@ -209,7 +217,7 @@ class VisualTestWindow(TextTestWindow):
         try:self.state("zoomed")
         except tk.TclError:pass
     def build(self,name,fmt):
-        self.art=ArtCache(self,self.app.preview_service,self.art_updated)
+        self.art=ArtCache(self,self.app.preview_service,self.art_updated,self.art_progress)
         self.hand_size=tk.IntVar(value=DEFAULT_HAND);self.field_size=tk.IntVar(value=DEFAULT_FIELD)
         header=self.frame(self,10);header.pack(fill="x",padx=8,pady=(8,3))
         top=self.frame(header);top.pack(fill="x")
@@ -225,6 +233,7 @@ class VisualTestWindow(TextTestWindow):
         self.ghost_label=ttk.Label(metrics,text="",style="Head.TLabel");self.ghost_label.pack(side="left")
         self.btn(metrics,"±",lambda:self.life("Ghost")).pack(side="left",padx=(5,12))
         self.info_label=ttk.Label(metrics,text="",style="Muted.TLabel");self.info_label.pack(side="right")
+        self.loading=LoadingBanner(self,"Tavolo pronto");self.loading.pack(fill="x",padx=8,pady=(0,2))
         toolbar=self.frame(self,6);toolbar.pack(fill="x",padx=8,pady=3)
         self.mull_btn=self.btn(toolbar,"Mulligan",self.mulligan);self.mull_btn.pack(side="left",padx=3)
         self.keep_btn=self.btn(toolbar,"Tieni mano",self.keep,True);self.keep_btn.pack(side="left",padx=3)
@@ -318,6 +327,16 @@ class VisualTestWindow(TextTestWindow):
     def draw_lanes(self):
         for lane in self.lanes:lane.draw()
         if self.browser_lane and self.browser_lane.winfo_exists():self.browser_lane.draw()
+    def art_progress(self):
+        if not hasattr(self,"loading"):return
+        n=len(self.art.waiting);failed=sum(1 for paths in self.art.paths.values() if not any(paths))
+        if n:self.loading.show(f"Caricamento immagini delle carte… {n} in attesa")
+        else:self.loading.finish(f"Immagini disponibili · {failed} non disponibili (Ricarica immagini)" if failed else "Tavolo pronto")
+        if getattr(self,"browser_loading",None) and self.browser_loading.winfo_exists():
+            items=self.browser_lane.items if self.browser_lane else []
+            count=sum(1 for p in items if p.card.get("id") in self.art.waiting)
+            if count:self.browser_loading.show(f"Caricamento immagini della zona… {count} in attesa")
+            else:self.browser_loading.finish("Zona pronta")
     def art_updated(self):
         if not self.drag_window:
             self.draw_lanes()
@@ -512,6 +531,7 @@ class VisualTestWindow(TextTestWindow):
         self.browser_label=ttk.Label(row,text="");self.browser_label.pack(side="left",padx=5)
         self.btn(row,"←",lambda:self.page_browser(-1)).pack(side="left");self.btn(row,"→",lambda:self.page_browser(1)).pack(side="left")
         self.browser_search.trace_add("write",lambda *_:self.search_browser())
+        self.browser_loading=LoadingBanner(f,"Zona pronta");self.browser_loading.pack(fill="x")
         self.browser_lane=CardLane(f,self,zone,zone,HANDMAT,235);self.browser_lane.pack(fill="both",expand=True,pady=8)
         buttons=self.frame(f);buttons.pack(fill="x")
         self.add_buttons(buttons,[("In mano",lambda:self.move_selected(HAND)),("Sul campo",lambda:self.move_selected(FIELD)),("Non creatura",lambda:self.move_selected(FIELD,field_lane=SUPPORT_LANE)),("Cimitero",lambda:self.move_selected(GRAVE)),("Esilio",lambda:self.move_selected(EXILE)),("In cima",lambda:self.move_selected(LIBRARY)),("In fondo",lambda:self.move_selected(LIBRARY,True)),("Mescola",lambda:self.do(self.game.shuffle))])
@@ -523,7 +543,7 @@ class VisualTestWindow(TextTestWindow):
         query=self.browser_search.get().casefold();items=[p for p in self.game.zones[self.browser_zone] if query in p.name.casefold()]
         max_page=max(0,(len(items)-1)//12);self.browser_page=max(0,min(self.browser_page,max_page))
         self.browser_label["text"]=f"{self.browser_page+1}/{max_page+1} · {len(items)} carte"
-        self.browser_lane.set(items[self.browser_page*12:(self.browser_page+1)*12])
+        self.browser_lane.set(items[self.browser_page*12:(self.browser_page+1)*12]);self.art_progress()
     def show_log(self):
         win=tk.Toplevel(self);win.title("Registro del test");win.geometry("650x450");f=self.frame(win,10);f.pack(fill="both",expand=True)
         t=self.text(f,20);self.set_text(t,"\n".join(self.game.log),True)

@@ -18,6 +18,7 @@ import tkinter as tk
 from visual_table import VisualTestWindow
 from collection_data import CollectionStore, context_for, candidate_error, identity, commander_group_valid, FORMAT_KEYS
 from collection_ui import CollectionPanel
+from loading_ui import JobTracker, LoadingBanner
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
@@ -215,7 +216,7 @@ def make_import(db,api,text,online):
 class Studio(tk.Tk):
     def __init__(self,db,api):
         super().__init__()
-        self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0
+        self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0
         self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
         self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
     def style(self):
@@ -230,6 +231,10 @@ class Studio(tk.Tk):
         s.map("Treeview",background=[("selected","#365769")],foreground=[("selected",TEXT)])
         s.configure("Treeview.Heading",background=FIELD,foreground=MUTED,font=("Segoe UI",9,"bold"),padding=5)
         s.configure("TCheckbutton",background=PANEL,foreground=TEXT)
+        s.configure("LoadActive.TLabel",foreground="#fac77a",font=("Segoe UI",10,"bold"))
+        s.configure("LoadIdle.TLabel",foreground=MUTED)
+        s.configure("LoadError.TLabel",foreground="#ffb38f",font=("Segoe UI",10,"bold"))
+        s.configure("Loading.Horizontal.TProgressbar",background=ACCENT,troughcolor=FIELD,bordercolor=LINE,lightcolor=ACCENT,darkcolor=ACCENT)
         s.configure("TNotebook",background=BG,borderwidth=0);s.configure("TNotebook.Tab",background=FIELD,foreground=MUTED,padding=(24,10));s.map("TNotebook.Tab",background=[("selected",PANEL)],foreground=[("selected",ACCENT)])
     def frame(self,parent,**kw):return ttk.Frame(parent,padding=kw.pop("padding",0),**kw)
     def button(self,parent,text,command,accent=False):return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
@@ -254,12 +259,14 @@ class Studio(tk.Tk):
         ttk.Label(header,text="  •  Gestione mazzi",style="Muted.TLabel").pack(side="left")
         self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
         self.button(header,"Scarica / aggiorna catalogo",self.sync).pack(side="right")
+        self.loading=LoadingBanner(self,"Nessuna operazione in corso");self.loading.pack(fill="x",padx=12,pady=(0,5))
         self.nav=ttk.Notebook(self);self.nav.pack(fill="both",expand=True,padx=12,pady=4)
         self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)
         self.nav.add(self.dashboard,text="Dashboard");self.nav.add(self.editor,text="Editor mazzo")
         self.collection_tab=CollectionPanel(self.nav,self);self.nav.add(self.collection_tab,text="Collezione")
         self.build_dashboard()
         self.nav.bind("<<NotebookTabChanged>>",self.tab_changed)
+        self.editor_loading=LoadingBanner(self.editor,"Editor pronto");self.editor_loading.pack(fill="x",padx=4,pady=(3,0))
         body=ttk.Panedwindow(self.editor,orient="horizontal");body.pack(fill="both",expand=True,padx=4,pady=4)
         left=self.frame(body,padding=12);mid=self.frame(body,padding=12);right=self.frame(body,padding=12)
         body.add(left,weight=1);body.add(mid,weight=3);body.add(right,weight=3)
@@ -332,6 +339,7 @@ class Studio(tk.Tk):
         ttk.Label(filters,text="Cerca mazzo o comandante").pack(side="left",padx=(0,7))
         self.dash_query=tk.StringVar();ttk.Entry(filters,textvariable=self.dash_query).pack(side="left",fill="x",expand=True)
         self.dash_query.trace_add("write",lambda *_:self.refresh_dashboard())
+        self.dash_loading=LoadingBanner(self.dashboard,"Dashboard pronta");self.dash_loading.pack(fill="x",pady=(0,4))
         self.dash_tree=self.tree(self.dashboard,("Mazzo","Formato","Comandante","Carte","Terre","Sideboard"),(260,120,350,85,80,95))
         self.dash_tree.column("Comandante",stretch=True)
         self.dash_tree.bind("<Double-1>",lambda e:self.dashboard_open())
@@ -343,22 +351,28 @@ class Studio(tk.Tk):
         self.dashboard_selection()
     def refresh_dashboard(self):
         if not hasattr(self,"dash_tree"):return
-        selected=self.dash_tree.selection()
-        self.dash_tree.delete(*self.dash_tree.get_children())
-        rows=self.db.rows("""SELECT d.id,d.name,d.format,COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN e.qty ELSE 0 END),0) AS total,
-            COALESCE(SUM(CASE WHEN e.zone='Mazzo' AND instr(CASE WHEN instr(c.type,' // ')>0 THEN substr(c.type,1,instr(c.type,' // ')-1) ELSE c.type END,'Land')>0 THEN e.qty ELSE 0 END),0) AS lands,
-            COALESCE(SUM(CASE WHEN e.zone='Sideboard' THEN e.qty ELSE 0 END),0) AS side,
-            GROUP_CONCAT(CASE WHEN e.zone='Comandante' THEN c.name END,' / ') AS commanders
-            FROM decks d LEFT JOIN entries e ON d.id=e.deck_id LEFT JOIN cards c ON e.card_id=c.id GROUP BY d.id ORDER BY d.name COLLATE NOCASE""")
-        f=self.dash_format.get();query=norm(self.dash_query.get());shown=0
-        for row in rows:
-            if f!="Tutti" and row["format"]!=f:continue
-            if query not in norm(row["name"]+" "+(row["commanders"] or "")):continue
-            total=str(row["total"])+("/100" if row["format"]=="Commander" else "")
-            self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"]));shown+=1
-        for label,n in zip(self.dashboard_metrics,(len(rows),shown,sum(r["total"] for r in rows),len({r["format"] for r in rows}))):label["text"]=str(n)
-        if selected and self.dash_tree.exists(selected[0]):self.dash_tree.selection_set(selected[0])
-        self.dashboard_selection()
+        self.dash_seq+=1;seq=self.dash_seq
+        f=self.dash_format.get();query=norm(self.dash_query.get())
+        # Keep the existing results while the database is being read.
+        def work():
+            rows=self.db.rows("""SELECT d.id,d.name,d.format,COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN e.qty ELSE 0 END),0) AS total,
+                COALESCE(SUM(CASE WHEN e.zone='Mazzo' AND instr(CASE WHEN instr(c.type,' // ')>0 THEN substr(c.type,1,instr(c.type,' // ')-1) ELSE c.type END,'Land')>0 THEN e.qty ELSE 0 END),0) AS lands,
+                COALESCE(SUM(CASE WHEN e.zone='Sideboard' THEN e.qty ELSE 0 END),0) AS side,
+                GROUP_CONCAT(CASE WHEN e.zone='Comandante' THEN c.name END,' / ') AS commanders
+                FROM decks d LEFT JOIN entries e ON d.id=e.deck_id LEFT JOIN cards c ON e.card_id=c.id GROUP BY d.id ORDER BY d.name COLLATE NOCASE""")
+            return rows
+        def done(rows):
+            if seq!=self.dash_seq:return
+            selected=self.dash_tree.selection();self.dash_tree.delete(*self.dash_tree.get_children());shown=0
+            for row in rows:
+                if f!="Tutti" and row["format"]!=f:continue
+                if query not in norm(row["name"]+" "+(row["commanders"] or "")):continue
+                total=str(row["total"])+("/100" if row["format"]=="Commander" else "")
+                self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"]));shown+=1
+            for label,n in zip(self.dashboard_metrics,(len(rows),shown,sum(r["total"] for r in rows),len({r["format"] for r in rows}))):label["text"]=str(n)
+            if selected and self.dash_tree.exists(selected[0]):self.dash_tree.selection_set(selected[0])
+            self.dashboard_selection()
+        self.run_job("Caricamento dei mazzi salvati…",work,done,scope=self.dash_loading)
     def dashboard_selection(self):
         selected=self.dash_tree.selection()
         self.dash_selected["text"]=self.dash_tree.item(selected[0],"values")[0] if selected else "Seleziona un mazzo"
@@ -380,25 +394,51 @@ class Studio(tk.Tk):
             messagebox.showinfo(APP,"Aggiungi almeno una carta al mazzo principale per avviare il test.",parent=self);return
         VisualTestWindow(self,d["name"],d["format"],entries)
     def update_count(self):self.countlabel["text"]=f"{self.db.catalog_count():,} carte nel catalogo locale".replace(",",".")
-    def run_job(self,description,fn,done,fail=None):
-        self.busy+=1;self.status["text"]=description
-        future=self.pool.submit(fn)
-        future.add_done_callback(lambda f:self.events.put(("done",f,done,fail)))
+    def _render_loading(self,scope=None,result=None,error=False):
+        for banner in (self.loading,scope):
+            if banner is None or not banner.winfo_exists():continue
+            active=self.jobs.message(None if banner is self.loading else banner)
+            if active:banner.show(active)
+            else:banner.finish(result,error)
+    def report_progress(self,message):
+        # Called from a worker; never touch Tk outside the main thread.
+        job=getattr(self.job_thread,"job",None)
+        if job is not None:self.events.put(("progress",job,message))
+    def run_job(self,description,fn,done,fail=None,scope=None):
+        job=self.jobs.begin(description,scope);self.busy+=1;self.status["text"]=description
+        self._render_loading(scope)
+        def work():
+            self.job_thread.job=job
+            try:return fn()
+            finally:self.job_thread.job=None
+        future=self.pool.submit(work)
+        future.add_done_callback(lambda f:self.events.put(("done",job,f,done,fail)))
     def poll(self):
         while True:
             try:ev=self.events.get_nowait()
             except queue.Empty:break
-            if ev[0]=="status":self.status["text"]=ev[1];continue
-            _,future,done,fail=ev;self.busy-=1
+            if ev[0]=="progress":
+                _,job,message=ev
+                if job in self.jobs.jobs:
+                    self.jobs.update(job,message);self._render_loading(self.jobs.jobs[job][1])
+                    self.status["text"]=self.jobs.message()
+                continue
+            _,job,future,done,fail=ev;self.busy-=1
+            description,scope=self.jobs.finish(job)
             try:
                 result=future.result()
             except Exception as e:
-                self.status["text"]="Operazione non riuscita"
+                self._render_loading(scope,"Operazione non riuscita · riprova",True)
+                self.status["text"]=self.jobs.message() or "Operazione non riuscita"
                 if fail:fail(e)
                 else:messagebox.showerror(APP,str(e),parent=self)
             else:
-                self.status["text"]="Pronto" if not self.busy else "Operazione in corso…"
-                done(result)
+                self._render_loading(scope,"Operazione completata")
+                self.status["text"]=self.jobs.message() or "Pronto"
+                try:done(result)
+                except Exception as e:
+                    self._render_loading(scope,"Errore durante la visualizzazione del risultato",True)
+                    messagebox.showerror(APP,str(e),parent=self)
         self.after(100,self.poll)
     def close(self):
         if self.busy:
@@ -549,7 +589,7 @@ class Studio(tk.Tk):
             if seq!=self.search_seq:return
             self.result_label["text"]="Ricerca non riuscita";messagebox.showerror(APP,str(e),parent=self)
             if self.next_page is not None:self.more.state(["!disabled"])
-        self.run_job("Ricerca delle carte…",work,done,fail)
+        self.run_job("Ricerca carte su Scryfall…" if online else "Ricerca nel catalogo locale…",work,done,fail,scope=self.editor_loading)
     def catalog_card(self):
         s=self.catalog.selection();return self.results.get(s[0]) if s else None
     def add_selected(self):
@@ -618,9 +658,16 @@ class Studio(tk.Tk):
         def go():
             value=edit.get("1.0","end").strip()
             if not value:return
-            use_online=online.get();win.destroy()
-            self.run_job("Risoluzione della decklist…",lambda:make_import(self.db,self.api,value,use_online),lambda r:self.import_preview(deck,r))
-        self.button(f,"Verifica lista",go,True).pack(fill="x",pady=(10,0));edit.focus_set()
+            use_online=online.get();verify.state(["disabled"])
+            win.protocol("WM_DELETE_WINDOW",lambda:None)
+            def done(result):
+                win.destroy();self.import_preview(deck,result)
+            def fail(e):
+                verify.state(["!disabled"]);win.protocol("WM_DELETE_WINDOW",win.destroy)
+                messagebox.showerror(APP,str(e),parent=win)
+            self.run_job("Verifica della lista · riconoscimento delle carte…",lambda:make_import(self.db,self.api,value,use_online),done,fail,scope=loading)
+        loading=LoadingBanner(f,"Pronto per verificare la lista");loading.pack(fill="x",pady=(5,0))
+        verify=self.button(f,"Verifica lista",go,True);verify.pack(fill="x",pady=(10,0));edit.focus_set()
         try:
             clip=self.clipboard_get()
             if clip.strip():edit.insert("1.0",clip)
@@ -637,22 +684,31 @@ class Studio(tk.Tk):
         mode=tk.StringVar(value="add")
         ttk.Radiobutton(f,text="Aggiungi alla lista esistente",variable=mode,value="add").pack(anchor="w")
         ttk.Radiobutton(f,text="Sostituisci tutto il contenuto del mazzo",variable=mode,value="replace").pack(anchor="w")
+        loading=LoadingBanner(f,"Pronto per importare");loading.pack(fill="x")
         def confirm():
             if not found:return
-            if mode.get()=="replace":
-                if not messagebox.askyesno(APP,"Sostituire il mazzo con le sole carte riconosciute?",parent=win):return
-                with self.db.connect() as c:
-                    c.execute("DELETE FROM entries WHERE deck_id=?",(deck,))
-                    c.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(deck,i,z,q) for i,z,q,_ in found])
-            else:self.db.add_many(deck,[(i,z,q) for i,z,q,_ in found])
-            win.destroy();self.refresh_decks(deck);self.status["text"]="Importazione completata"
+            replace=mode.get()=="replace"
+            if replace and not messagebox.askyesno(APP,"Sostituire il mazzo con le sole carte riconosciute?",parent=win):return
+            b.state(["disabled"]);win.protocol("WM_DELETE_WINDOW",lambda:None)
+            def work():
+                if replace:
+                    with self.db.connect() as c:
+                        c.execute("DELETE FROM entries WHERE deck_id=?",(deck,))
+                        c.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(deck,i,z,q) for i,z,q,_ in found])
+                else:self.db.add_many(deck,[(i,z,q) for i,z,q,_ in found])
+            def done(_):
+                win.destroy();self.refresh_decks(deck);self.status["text"]="Importazione completata"
+            def fail(e):
+                b.state(["!disabled"]);win.protocol("WM_DELETE_WINDOW",win.destroy)
+                messagebox.showerror(APP,str(e),parent=win)
+            self.run_job("Salvataggio delle carte nel mazzo…",work,done,fail,scope=loading)
         b=self.button(f,"Importa carte riconosciute",confirm,True);b.pack(fill="x",pady=8)
         if not found:b.state(["disabled"])
     def sync(self):
         if getattr(self,"syncing",False):return
         if not messagebox.askyesno(APP,"Scaricare il catalogo Oracle di Scryfall? Il download può occupare centinaia di MB; i mazzi verranno conservati.",parent=self):return
         self.syncing=True
-        def progress(msg):self.events.put(("status",msg))
+        def progress(msg):self.report_progress(msg)
         def work():
             cards,date=self.api.bulk(progress);self.db.upsert(cards,progress);self.db.write("INSERT OR REPLACE INTO meta VALUES('bulk_updated',?)",(date,));return len(cards)
         def done(n):self.syncing=False;self.update_count();self.status["text"]=f"Catalogo aggiornato: {n:,} carte";messagebox.showinfo(APP,"Catalogo aggiornato. Puoi usare la ricerca locale.",parent=self)

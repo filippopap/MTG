@@ -5,6 +5,7 @@ from tkinter import ttk,messagebox,filedialog,simpledialog
 from collection_data import load_csv,resolve_import,printing_metadata,eligible_commander,commander_alone,compatible_pair,norm
 from commander_data import EDHREC,rankings_sort,inferred_tags
 from card_preview import PreviewPanel
+from loading_ui import LoadingBanner
 
 class CollectionPanel(ttk.Frame):
     def __init__(self,parent,app):
@@ -16,6 +17,7 @@ class CollectionPanel(ttk.Frame):
         self.metrics=ttk.Label(header,text="",style="Metric.TLabel");self.metrics.pack(side="left",padx=20)
         self.app.button(header,"Esplora comandanti",self.commanders,True).pack(side="right",padx=5)
         self.app.button(header,"Importa CSV ManaBox",self.import_csv,True).pack(side="right")
+        self.loading=LoadingBanner(self,"Collezione pronta");self.loading.pack(fill="x",pady=(0,5))
         body=ttk.Panedwindow(self,orient="horizontal");body.pack(fill="both",expand=True)
         left=app.frame(body,padding=10);right=app.frame(body,padding=10);body.add(left,weight=1);body.add(right,weight=1)
         ttk.Label(left,text="Le mie carte",style="Head.TLabel").pack(anchor="w")
@@ -56,16 +58,21 @@ class CollectionPanel(ttk.Frame):
         self.inv_current=self.inv_query.get().strip();self.inv_next=None;self.inv_more.state(["disabled"])
         self.inventory_page(0,self.inv_seq)
     def inventory_page(self,offset,seq):
-        try:items,self.inv_next=self.app.db.offline(self.inv_current,offset,collection_only=True)
-        except Exception as e:
-            self.inv_status["text"]=str(e);return
-        if seq!=self.inv_seq:return
-        counts=self.store.counts()
-        for card in items:
-            i=card["id"];self.inventory[i]=card
-            self.inv_tree.insert("","end",iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
-        self.inv_status["text"]=f"{len(self.inventory)} risultati · ricerca locale"
-        self.inv_more.state(["!disabled"] if self.inv_next is not None else ["disabled"])
+        query=self.inv_current;self.inv_more.state(["disabled"]);self.inv_status["text"]="Caricamento delle carte possedute…"
+        def work():
+            items,nextpage=self.app.db.offline(query,offset,collection_only=True)
+            return items,nextpage,self.store.counts()
+        def done(result):
+            if seq!=self.inv_seq:return
+            items,self.inv_next,counts=result
+            for card in items:
+                i=card["id"];self.inventory[i]=card
+                if not self.inv_tree.exists(i):self.inv_tree.insert("","end",iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
+            self.inv_status["text"]=f"{len(self.inventory)} risultati · ricerca locale"
+            self.inv_more.state(["!disabled"] if self.inv_next is not None else ["disabled"])
+        def fail(e):
+            if seq==self.inv_seq:self.inv_status["text"]=str(e)
+        self.app.run_job("Caricamento inventario personale…",work,done,fail,scope=self.loading)
     def more_inventory(self):
         if self.inv_next is not None:self.inventory_page(self.inv_next,self.inv_seq)
     def selected(self,tree,items):
@@ -99,7 +106,12 @@ class CollectionPanel(ttk.Frame):
             self.cat_status["text"]=f"{len(self.results)} risultati"
             self.cat_more.state(["!disabled"] if self.cat_next is not None else ["disabled"])
             self.app.update_count()
-        self.app.run_job("Ricerca catalogo collezione…",work,done,lambda e:messagebox.showerror("Collezione",str(e),parent=self))
+        def fail(e):
+            if seq!=self.cat_seq:return
+            self.cat_status["text"]="Ricerca non riuscita · riprova"
+            self.cat_more.state(["!disabled"] if self.cat_next is not None else ["disabled"])
+            messagebox.showerror("Collezione",str(e),parent=self)
+        self.app.run_job("Ricerca Scryfall per la collezione…" if online else "Ricerca catalogo locale…",work,done,fail,scope=self.loading)
     def add_dialog(self):
         card=self.selected(self.cat_tree,self.results)
         if not card:return
@@ -149,8 +161,8 @@ class CollectionPanel(ttk.Frame):
         online=self.online.get()
         def work():
             parsed=load_csv(path)
-            return resolve_import(self.app.db,self.app.api,parsed,online,lambda msg:self.app.events.put(("status",msg)))
-        self.app.run_job("Lettura CSV ManaBox…",work,self.import_preview)
+            return resolve_import(self.app.db,self.app.api,parsed,online,self.app.report_progress)
+        self.app.run_job("Importazione ManaBox · lettura e riconoscimento delle stampe…",work,self.import_preview,scope=self.loading)
     def import_preview(self,result):
         found,missing,unverified,errors=result
         win=tk.Toplevel(self);win.title("Verifica importazione della collezione");win.geometry("760x570");win.transient(self.app);win.grab_set()
@@ -165,10 +177,17 @@ class CollectionPanel(ttk.Frame):
         mode=tk.StringVar(value="add")
         ttk.Radiobutton(f,text="Aggiungi alla collezione esistente",variable=mode,value="add").pack(anchor="w")
         ttk.Radiobutton(f,text="Sostituisci la collezione (nuovo export completo)",variable=mode,value="replace").pack(anchor="w")
+        loading=LoadingBanner(f,"Pronto per importare");loading.pack(fill="x")
         def confirm():
             replace=mode.get()=="replace"
             if replace and not messagebox.askyesno("Collezione","Sostituire tutti i lotti con le sole righe riconosciute? I mazzi non saranno modificati.",parent=win):return
-            self.store.add(found,replace);win.destroy();self.collection_changed();self.app.update_count()
+            b.state(["disabled"]);win.protocol("WM_DELETE_WINDOW",lambda:None)
+            def done(_):
+                win.destroy();self.collection_changed();self.app.update_count()
+            def fail(e):
+                b.state(["!disabled"]);win.protocol("WM_DELETE_WINDOW",win.destroy)
+                messagebox.showerror("Collezione",str(e),parent=win)
+            self.app.run_job("Salvataggio della collezione nel database…",lambda:self.store.add(found,replace),done,fail,scope=loading)
         b=self.app.button(f,"Conferma importazione",confirm,True);b.pack(fill="x",pady=6)
         if not found:b.state(["disabled"])
     def commanders(self):CommanderExplorer(self.app,self.store,self.edhrec)
@@ -189,6 +208,7 @@ class CommanderExplorer(tk.Toplevel):
         self.query=tk.StringVar();inp=ttk.Entry(row,textvariable=self.query);inp.pack(side="left",fill="x",expand=True,padx=10);inp.bind("<Return>",lambda e:self.apply_filter())
         app.button(row,"Filtra nome / tag",self.apply_filter).pack(side="left")
         self.status=ttk.Label(f,text="",style="Muted.TLabel",wraplength=1150);self.status.pack(anchor="w",pady=(0,6))
+        self.loading=LoadingBanner(f,"Esplora comandanti");self.loading.pack(fill="x",pady=(0,4))
         self.tree=app.tree(f,("Rank","Comandante","Mana","Mazzi EDHREC","Copie","Tag più usati","Fonte tag"),(70,280,100,105,65,420,155));app.icons.tree_column(self.tree,"Mana",130)
         self.tree.column("Comandante",stretch=True);self.tree.column("Tag più usati",stretch=True)
         self.tree.bind("<<TreeviewSelect>>",lambda e:self.detail())
@@ -207,7 +227,7 @@ class CommanderExplorer(tk.Toplevel):
     def load(self,force=False):
         self.seq+=1;seq=self.seq;scope=self.scope.get();self.status["text"]="Ricerca comandanti e classifica…"
         self.tree.delete(*self.tree.get_children());self.cards={}
-        def progress(msg):self.app.events.put(("status",msg))
+        def progress(msg):self.app.report_progress(msg)
         def work():
             if scope=="Collezione":
                 cards=[c for c,q in self.store.cards() if eligible_commander(c)]
@@ -234,7 +254,7 @@ class CommanderExplorer(tk.Toplevel):
             self.apply_filter();self.app.update_count()
         def fail(e):
             if self.alive() and seq==self.seq:self.status["text"]=str(e)
-        self.app.run_job("Ricerca comandanti…",work,done,fail)
+        self.app.run_job("Caricamento dei comandanti e classifica EDHREC…",work,done,fail,scope=self.loading)
     def apply_filter(self):
         query=norm(self.query.get())
         def matches(card):
@@ -272,7 +292,8 @@ class CommanderExplorer(tk.Toplevel):
         for c in cards:self.tag_data[c["id"]]=([],"Caricamento…")
         def work():
             result=[]
-            for c in cards:
+            for i,c in enumerate(cards,1):
+                self.app.report_progress(f"Caricamento archetipi EDHREC · {i}/{len(cards)} · {c['name']}")
                 tags,source=self.edhrec.tags(c,ranks);result.append((c["id"],tags,source))
             return result
         def done(result):
@@ -281,7 +302,13 @@ class CommanderExplorer(tk.Toplevel):
                 self.tag_data[i]=(tags,src)
                 if self.tree.exists(i):
                     tag,source=self.tags_text(self.cards[i]);self.tree.set(i,"Tag più usati",tag);self.tree.set(i,"Fonte tag",source)
-        self.app.run_job("Caricamento tag dei comandanti visibili…",work,done,lambda e:None)
+        def fail(e):
+            if not self.alive() or self.seq!=seq:return
+            for c in cards:
+                i=c["id"];self.tag_data[i]=([],"Non disponibili")
+                if self.tree.exists(i):
+                    self.tree.set(i,"Tag più usati","—");self.tree.set(i,"Fonte tag","Non disponibili")
+        self.app.run_job("Caricamento tag dei comandanti visibili…",work,done,fail,scope=self.loading)
     def selected(self):
         sel=self.tree.selection();return self.cards.get(sel[0]) if sel else None
     def detail(self):

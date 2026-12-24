@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.6
+MTG DECK STUDIO — versione 1.7
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -304,3 +304,22 @@ NOVITÀ VERSIONE 1.6 — COLLEZIONE E COMANDANTI
 - Aggiornamento: chiudi la vecchia app, estrai lo ZIP 1.6 in una nuova
   cartella e avvia Avvia.bat. Database e cache rimangono nella stessa
   cartella dati dell'app; la nuova tabella viene creata automaticamente.
+
+NOVITÀ VERSIONE 1.7 — INDICATORI DI CARICAMENTO
+================================================
+- Barra di attività animata visibile in alto, indipendentemente
+  dalla scheda selezionata. Mostra l'operazione effettivamente in corso
+  ed eventuali altre operazioni simultanee.
+- Dashboard, Editor, Collezione ed Esplora comandanti mostrano anche
+  indicatori locali, con messaggi specifici per ricerche, lettura CSV,
+  verifica e salvataggio delle liste, classifica e tag EDHREC.
+- I messaggi di avanzamento numerico sono mostrati quando disponibili
+  (ad esempio le stampe CSV o i tag). Le altre operazioni usano una barra
+  animata senza una percentuale stimata.
+- Nel tavolo di prova e nella consultazione delle zone si vede quante
+  immagini sono ancora in attesa; le carte mostrano un messaggio se
+  l'immagine è in caricamento o non disponibile.
+- Anche le anteprime al passaggio del mouse o al clic indicano il
+  caricamento dell'immagine e dei ruling. Al termine o in caso di
+  errore la barra smette di animarsi.
+- I mazzi, la collezione e il database esistenti sono conservati.

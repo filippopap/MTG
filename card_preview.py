@@ -218,6 +218,8 @@ class PreviewService:
         return result
     def shutdown(self):self.pool.shutdown(wait=False,cancel_futures=True)
 
+from loading_ui import LoadingBanner
+
 class PreviewPanel(ttk.Frame):
     """Shared click panel and hover popup; always show local text immediately."""
     def __init__(self,parent,service,icons,large=False):
@@ -242,6 +244,7 @@ class PreviewPanel(ttk.Frame):
             self.oracle=self.make_text(oracle,6)
             self.rules=self.make_text(rules,6)
         self.status=ttk.Label(right,text="",style="Muted.TLabel",wraplength=430 if large else 490);self.status.pack(anchor="w",fill="x",pady=(4,0))
+        self.loading=LoadingBanner(right,"",compact=True);self.loading.pack(fill="x")
         self.bind("<Destroy>",self.on_destroy,add="+")
     def ruling_title(self,text):
         if self.nb:self.nb.tab(1,text=text)
@@ -252,19 +255,19 @@ class PreviewPanel(ttk.Frame):
     def replace(self,t,text):
         t.configure(state="normal");t.delete("1.0","end");self.icons.insert(t,text);t.configure(state="disabled");t.yview_moveto(0)
     def clear(self):
-        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling")
+        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
     def show(self,card,extra=""):
         if not card:self.clear();return
         if self.card==card and getattr(self,"extra","")==extra:return
         self.serial+=1;serial=self.serial;self.card=dict(card);self.extra=extra;self.result=None;self.face=0
         if self.nb:self.nb.select(0)
-        self.title["text"]=card["name"];self.photo=None;self.picture.configure(image="",text="Caricamento…");self.flip.state(["disabled"])
+        self.title["text"]=card["name"];self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
         self.link.state(["!disabled"] if card.get("url") else ["disabled"])
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
         self.replace(self.oracle,card.get("mana","")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
-        self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]=""
+        self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
         if card.get("is_token") or not card.get("id"):
             self.finish({"paths":[],"rules":[],"warnings":["Pedina personalizzata: nessun ruling ufficiale."],"url":""},serial);return
         future=self.service.request(card)
@@ -283,7 +286,7 @@ class PreviewPanel(ttk.Frame):
         elif not rules:self.replace(self.rules,"Nessun ruling registrato per questa carta.")
         else:self.replace(self.rules,"\n\n".join(f"{r['date']} · {r['source'].upper()}\n{r['text']}" for r in rules))
         self.ruling_title(f"Ruling ({len(rules)})" if rules is not None else "Ruling (—)")
-        self.status["text"]=" · ".join(res.get("warnings",[]))
+        self.status["text"]=" · ".join(res.get("warnings",[]));self.loading.finish("Anteprima disponibile" if not res.get("warnings") else "Caricamento terminato · vedi avvisi")
         self.link.state(["!disabled"] if res.get("url") or self.card.get("url") else ["disabled"])
         self.flip.state(["!disabled"] if len(res.get("paths",[]))>1 else ["disabled"])
         self.show_face()
