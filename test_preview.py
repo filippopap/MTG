@@ -49,6 +49,13 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(token["rules"],[])
     def test_bad_image_host(self):
         with self.assertRaises(ValueError):self.service.image("https://example.com/image.png")
+    def test_art_only_no_ruling_request(self):
+        c={"id":"oracle","name":"Demo"}
+        with patch.object(self.service,"image",return_value="/fake.png"):
+            a=self.service.request_art(c);b=self.service.request_art(c)
+            self.assertIs(a,b);self.assertEqual(a.result(timeout=3),["/fake.png"])
+            self.assertEqual(len(self.api.calls),1)
+            self.assertIn("named?",self.api.calls[0])
     def test_future_coalescing(self):
         c={"id":"oracle","name":"Demo"}
         with patch.object(self.service,"image",return_value="/fake.png"):

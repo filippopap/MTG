@@ -15,7 +15,7 @@ import urllib.error
 import webbrowser
 from pathlib import Path
 import tkinter as tk
-from test_window import TestWindow
+from visual_table import VisualTestWindow
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
@@ -349,7 +349,7 @@ class Studio(tk.Tk):
         entries=self.db.deck_entries(deck)
         if not any(z=="Mazzo" for _,z,_ in entries):
             messagebox.showinfo(APP,"Aggiungi almeno una carta al mazzo principale per avviare il test.",parent=self);return
-        TestWindow(self,d["name"],d["format"],entries)
+        VisualTestWindow(self,d["name"],d["format"],entries)
     def update_count(self):self.countlabel["text"]=f"{self.db.catalog_count():,} carte nel catalogo locale".replace(",",".")
     def run_job(self,description,fn,done,fail=None):
         self.busy+=1;self.status["text"]=description

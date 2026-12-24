@@ -6,6 +6,8 @@ import json
 import math
 import re
 import time
+import threading
+import uuid
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -131,13 +133,13 @@ class PreviewService:
     """Network/disk operations only. No Tk calls in worker threads."""
     def __init__(self,root,api):
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
-        self.api=api;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.jobs={}
+        self.api=api;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.jobs={};self.art_jobs={};self.meta_locks={};self.lock=threading.Lock()
     def cachepath(self,kind,key,suffix):return self.root/(kind+"_"+hashlib.sha256(key.encode()).hexdigest()+suffix)
     def read_json(self,path):
         try:return json.loads(path.read_text(encoding="utf-8"))
         except (OSError,ValueError):return None
     def write_json(self,path,data):
-        tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8");tmp.replace(path)
+        tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8");tmp.replace(path)
     def request(self,card):
         key=card.get("id") or card.get("name","")
         previous=self.jobs.get(key)
@@ -155,21 +157,44 @@ class PreviewService:
             req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/1.2 (desktop deck manager)","Accept":"image/png,*/*;q=0.8"})
             with urllib.request.urlopen(req,timeout=18) as r:data=r.read(8_000_001)
             if len(data)>8_000_000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("Immagine PNG non disponibile.")
-            tmp=path.with_suffix(".tmp");tmp.write_bytes(data);tmp.replace(path)
+            tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_bytes(data);tmp.replace(path)
         return str(path)
+    def metadata(self,card):
+        if "images" in card and "rulings_uri" in card:return card
+        key=card["id"];path=self.cachepath("meta",key,".json")
+        with self.lock:
+            guard=self.meta_locks.setdefault(key,threading.Lock())
+        with guard:
+            meta=self.read_json(path)
+            if meta:return meta
+            raw=self.api.request("https://api.scryfall.com/cards/named?"+urllib.parse.urlencode({"exact":card["name"]}))
+            if not raw.get("id"):raise ValueError("Carta non trovata.")
+            meta=preview_metadata(raw);meta["url"]=raw.get("scryfall_uri","");self.write_json(path,meta)
+            return meta
+    def request_art(self,card):
+        """Only images; no ruling requests while rendering the table."""
+        key=card.get("id")
+        if not key:return None
+        f=self.art_jobs.get(key)
+        if f is None:
+            f=self.pool.submit(self.load_art,dict(card));self.art_jobs[key]=f
+        return f
+    def load_art(self,card):
+        try:meta=self.metadata(card)
+        except Exception:return []
+        paths=[]
+        for url in meta.get("images",[]):
+            try:paths.append(self.image(url))
+            except Exception:paths.append(None)
+        return paths
     def load(self,card):
         result={"paths":[],"rules":None,"warnings":[],"face_names":[],"url":card.get("url","")}
         if card.get("is_token") or not card.get("id"):return {**result,"rules":[],"warnings":["Pedina personalizzata: nessuna immagine o ruling ufficiale."]}
-        key=card["id"];meta_path=self.cachepath("meta",key,".json")
-        meta=card if "images" in card and "rulings_uri" in card else self.read_json(meta_path)
-        if not meta:
-            try:
-                raw=self.api.request("https://api.scryfall.com/cards/named?"+urllib.parse.urlencode({"exact":card["name"]}))
-                if not raw.get("id"):raise ValueError("Carta non trovata.")
-                meta=preview_metadata(raw);meta["url"]=raw.get("scryfall_uri","");self.write_json(meta_path,meta)
-            except Exception:
-                result["warnings"].append("Metadati anteprima non disponibili: connessione necessaria per il primo caricamento.")
-                return result
+        key=card["id"]
+        try:meta=self.metadata(card)
+        except Exception:
+            result["warnings"].append("Metadati anteprima non disponibili: connessione necessaria per il primo caricamento.")
+            return result
         result["face_names"]=meta.get("face_names",[]);result["url"]=meta.get("url") or result["url"]
         # Rulings cached separately with stale fallback when offline.
         rules_path=self.cachepath("rules",key,".json");cached=self.read_json(rules_path)

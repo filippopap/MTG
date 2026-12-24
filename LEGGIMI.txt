@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.2
+MTG DECK STUDIO — versione 1.3
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -169,3 +169,44 @@ NOVITÀ VERSIONE 1.2
 - Non sono richiesti pacchetti pip: Python/Tkinter supporta PNG nativamente.
 - Per aggiornare, chiudi l'app, estrai lo ZIP 1.2 e avvia Avvia.bat.
   Si riutilizza il database esistente delle versioni 1.0 e 1.1.
+
+NOVITÀ VERSIONE 1.3 — TAVOLO VISUALE
+=====================================
+Il pulsante Test mazzo apre ora un tavolo grafico indipendente, con un
+layout originale ispirato all'idea di playtest visuale. Le altre sezioni
+dell'applicazione e il database rimangono invariati.
+
+- Mano, permanenti non terra, terre, comando: corsie di carte illustrate.
+  Le immagini vengono scaricate solo per le carte visualizzate e condividono
+  la cache precedente. Se non disponibili, compare una tessera leggibile.
+- Il TAP ruota la carta di 90 gradi; il prossimo turno la STAPpa.
+- Seleziona una carta con il clic; Ctrl / Shift selezionano più carte
+  nella stessa zona. Il pannello sulla destra mostra la carta e i ruling.
+  Il passaggio del mouse apre una grande anteprima.
+- Doppio clic sulla mano / sul comando: gioca o risolvi la carta;
+  doppio clic su un permanente: TAP / STAP.
+- Trascina da mano/comando verso il campo per giocare. Le altre zone
+  supportano lo spostamento manuale. Trascina verso le pile per spostare
+  in cimitero, esilio o in cima al grimorio; le carte da comandante
+  possono tornare nella zona di comando. Nella stessa corsia puoi
+  riordinare le carte trascinandole una sull'altra.
+- Clic destro su una carta: menu contestuale per gioco, TAP, segnalini,
+  attacco, cambio faccia, spostamento di zona. Le pedine personalizzate
+  vengono rappresentate da tessere con nome e F/C.
+- Il grimorio ha un dorso astratto e un contatore. Clic sul grimorio,
+  cimitero o esilio per consultare le carte in un'altra finestra con
+  ricerca e paginazione. Puoi poi spostarle con i pulsanti dedicati.
+- Opzioni: ingrandimento indipendente di mano e campo, regole del
+  mulligan/pescata. Se la manciata di carte non entra nella corsia, usa
+  la barra orizzontale o la rotellina. Registro apre la cronologia.
+- Scorciatoie (finestra principale del test, non durante la digitazione):
+  D pesca, N prossimo turno, T TAP/STAP, U STAP tutti, G cimitero,
+  X esilio, H mano, S mescola, F altra faccia, M mulligan, K tieni mano,
+  A attacca Ghost, P pedina, C segnalini, Spazio gioca.
+- Per ritentare il download di immagini non disponibili, premi
+  Ricarica immagini. Nessuna libreria aggiuntiva necessaria.
+- Il test resta manuale e il Ghost passivo. Non esegue automaticamente
+  costi, abilità, trigger o vincoli di gioco. Le corsie dispongono
+  automaticamente le carte per tipo e non replicano un tavolo libero.
+- Aggiornamento dalla 1.2: chiudi l'app, estrai lo ZIP 1.3 e avvia
+  Avvia.bat nella nuova cartella. I mazzi e la cache rimangono disponibili.
