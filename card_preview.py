@@ -4,6 +4,7 @@ import concurrent.futures
 import hashlib
 import json
 import math
+from image_render import render_photo
 import re
 import time
 import threading
@@ -292,11 +293,9 @@ class PreviewPanel(ttk.Frame):
         self.photo=None
         if path:
             try:
-                raw=tk.PhotoImage(master=self,file=path)
-                factor=max(1,math.ceil(raw.height()/(318 if self.large else 175)),math.ceil(raw.width()/(220 if self.large else 124)))
-                self.photo=raw.subsample(factor)
+                self.photo=render_photo(self,path,220 if self.large else 124,318 if self.large else 175)
                 self.picture.configure(image=self.photo,text="");return
-            except tk.TclError:pass
+            except (tk.TclError,OSError,ValueError):pass
         self.picture.configure(image="",text="Immagine\nnon disponibile")
     def flip_face(self):
         self.face=(self.face+1)%max(1,len(self.result.get("paths",[])));self.show_face()

@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.3
+MTG DECK STUDIO — versione 1.4
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -10,9 +10,12 @@ AVVIO SU WINDOWS
 3. Doppio clic su Avvia.bat.
    In alternativa, apri il terminale nella cartella e digita:
        py -3 mtg_studio.py
-Non è necessario installare librerie aggiuntive tramite pip.
+Avvia.bat installa Pillow automaticamente al primo avvio, se manca.
+Pillow abilita le anteprime ad alta qualità; senza di esso l'app funziona
+comunque, con ridimensionamento base.
 
-Su macOS/Linux: esegui python3 mtg_studio.py. Se Tkinter manca, installa
+Su macOS/Linux: esegui python3 -m pip install -r requirements.txt, poi
+python3 mtg_studio.py. Se Tkinter manca, installa
 il pacchetto Tkinter della tua distribuzione.
 
 PRIMI PASSI
@@ -210,3 +213,27 @@ dell'applicazione e il database rimangono invariati.
   automaticamente le carte per tipo e non replicano un tavolo libero.
 - Aggiornamento dalla 1.2: chiudi l'app, estrai lo ZIP 1.3 e avvia
   Avvia.bat nella nuova cartella. I mazzi e la cache rimangono disponibili.
+
+NOVITÀ VERSIONE 1.4 — ANTEPRIME PIÙ NITIDE
+===========================================
+- Ridimensionamento ad alta qualità tramite Pillow/Lanczos. Le immagini
+  PNG originali nella cache non vengono modificate né scaricate di nuovo.
+  Il nuovo filtro riduce la sgranatura rispetto al precedente subsample
+  di Tkinter e preserva meglio i bordi e il testo delle carte.
+- Dimensione campo/predefinita: 205 pixel di altezza (prima 133).
+  Mano: 245 pixel (prima 170). Comando: 140 pixel (prima 100).
+- Pulsanti + e − accanto alle corsie permanenti, terre e mano:
+  zoom indipendente di campo e mano, fino a 340 pixel.
+  In alternativa Ctrl+rotellina sopra una corsia, o Opzioni.
+- Il campo scorre verticalmente per non tagliare le carte quando si
+  aumenta lo zoom, la mano rimane ancorata in basso. La rotellina
+  scorre il campo; Shift+rotellina o scrollbar orizzontale scorrono
+  le carte. Sulla mano la rotellina scorre orizzontalmente.
+- Anche le immagini TAPpate vengono ruotate con Pillow senza degradare
+  ulteriormente l'immagine.
+- Il filtro migliora anche il pannello al clic e al passaggio del mouse.
+- Se Pillow non è installato, Avvia.bat tenta di installarlo una volta
+  tramite pip. In caso di connessione non disponibile resta utilizzabile
+  il rendering di base, indicato nella barra del tavolo.
+- Per aggiornare: chiudi la vecchia app, estrai lo ZIP 1.4 e avvia
+  Avvia.bat. Database e cache esistenti sono mantenuti.
