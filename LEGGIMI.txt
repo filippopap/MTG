@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.7
+MTG DECK STUDIO — versione 1.8
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -323,3 +323,42 @@ NOVITÀ VERSIONE 1.7 — INDICATORI DI CARICAMENTO
   caricamento dell'immagine e dei ruling. Al termine o in caso di
   errore la barra smette di animarsi.
 - I mazzi, la collezione e il database esistenti sono conservati.
+
+NOVITÀ VERSIONE 1.8 — EDITOR A SCHEDE E STATISTICHE
+====================================================
+- L'Editor mostra esclusivamente il mazzo attualmente selezionato.
+  Per cambiare mazzo, torna alla Dashboard e seleziona Apri editor
+  oppure fai doppio clic sul mazzo. Rinomina, Duplica ed Elimina
+  si trovano nel menu Gestisci mazzo.
+- Schede Main, Sideboard, Commander, Companion e Maybeboard con
+  il numero di copie per zona. Il filtro e le operazioni sulla lista
+  agiscono sulla scheda selezionata.
+- Aggiungi carta apre il catalogo in una finestra separata, nascosta
+  per impostazione iniziale. La zona di destinazione segue la scheda;
+  cerca online o soltanto tra le carte possedute. Se manca un
+  comandante, la ricerca Commander propone prima di sceglierlo.
+- Il pannello a destra della lista mostra anteprima e ruling senza
+  occupare l'intera larghezza della lista.
+- Companion è una nuova zona nel database e nelle liste TXT.
+  L'aggiunta manuale verifica il keyword Companion, quantità massima
+  1 e compatibilità di formato/colore; i requisiti specifici della
+  carta non vengono verificati automaticamente. Il test manuale
+  continua a usare Main e Commander, senza gestire Companion.
+- EDHREC e statistiche apre una fotografia della lista corrente:
+  curva di mana, valore medio senza terre, distribuzione per tipo,
+  colori, simboli di mana (un ibrido conta per entrambi i colori),
+  rarità, zone e copie mancanti nella collezione.
+  È possibile analizzare l'intero deck o una singola zona.
+- Nella scheda EDHREC si confrontano le carte del Main con le
+  raccomandazioni pubbliche del comandante: inclusione, lift
+  (quando disponibile), sinergia storica, numero di mazzi, presenza
+  nel mazzo e copie possedute. Il filtro distingue suggerimenti
+  assenti e carte già nel mazzo. — indica un dato non disponibile,
+  mai una percentuale stimata. Per i partner il confronto dipende
+  dalla disponibilità della relativa pagina EDHREC.
+- EDHREC utilizza il JSON pubblico non garantito del sito e la
+  cache locale; le statistiche del mazzo funzionano anche offline.
+  Il confronto copre le raccomandazioni esposte dalla pagina,
+  non un censimento integrale di tutte le possibili carte.
+- I dati esistenti vengono conservati. Estrai la nuova versione
+  in una cartella separata e avvia Avvia.bat.

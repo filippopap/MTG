@@ -130,7 +130,7 @@ class CollectionPanel(ttk.Frame):
             self.store.add([(card,meta)]);win.destroy();self.collection_changed()
         self.app.button(f,"Aggiungi",add,True).pack(fill="x")
     def collection_changed(self):
-        self.refresh_inventory();self.app.invalidate_search()
+        self.refresh_inventory();self.app.invalidate_search();self.app.refresh_entries()
         counts=self.store.counts()
         for i in self.results:
             if self.cat_tree.exists(i):self.cat_tree.set(i,"Possedute",counts.get(i,0))
@@ -332,4 +332,4 @@ class CommanderExplorer(tk.Toplevel):
         if fmt!="Commander":messagebox.showinfo("Comandanti","Scegli formato Commander.",parent=self);return
         d=self.app.db.write("INSERT INTO decks(name,format) VALUES(?,?)",(name,fmt))
         self.app.db.add_many(d,[(card["id"],"Comandante",1)])
-        self.app.refresh_decks(d);self.app.zone.set("Mazzo");self.app.only_collection.set(self.scope.get()=="Collezione");self.app.nav.select(self.app.editor);self.destroy()
+        self.app.refresh_decks(d);self.app.select_zone("Mazzo");self.app.only_collection.set(self.scope.get()=="Collezione");self.app.nav.select(self.app.editor);self.destroy()

@@ -53,8 +53,8 @@ def context_for(entries,fmt,zone,owned=None):
     cmd=[c for c,z,q in entries if z=="Comandante" for _ in range(q)]
     used=Counter()
     for c,z,q in entries:
-        if z in ("Mazzo","Comandante","Sideboard"):used[c["id"]]+=q
-    return {"fmt":fmt,"zone":zone,"commanders":cmd,"used":dict(used),"owned":owned}
+        if z in ("Mazzo","Comandante","Sideboard","Companion"):used[c["id"]]+=q
+    return {"fmt":fmt,"zone":zone,"commanders":cmd,"used":dict(used),"owned":owned,"companions":sum(q for _,z,q in entries if z=="Companion")}
 def candidate_error(card,ctx,qty=1,already=0):
     fmt=ctx["fmt"];zone=ctx["zone"];cmd=ctx["commanders"];key=FORMAT_KEYS.get(fmt);legality=card.get("legalities",{}).get(key)
     if key and legality!="legal" and not (fmt=="Vintage" and legality=="restricted"):
@@ -62,6 +62,9 @@ def candidate_error(card,ctx,qty=1,already=0):
     owned=ctx.get("owned")
     used=ctx["used"].get(card["id"],0)-already
     if owned is not None and used+qty>owned.get(card["id"],0):return "Non ci sono abbastanza copie disponibili nella collezione."
+    if zone=="Companion":
+        if not ability(card,"companion"):return "La carta non ha l’abilità Companion."
+        if qty!=1 or ctx.get("companions",0):return "È consentito un solo Companion."
     if zone=="Comandante" and fmt=="Commander":
         if qty!=1:return "Un comandante può avere una sola copia."
         if used>0:return "Carta già presente nel mazzo."

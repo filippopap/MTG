@@ -19,13 +19,15 @@ from visual_table import VisualTestWindow
 from collection_data import CollectionStore, context_for, candidate_error, identity, commander_group_valid, FORMAT_KEYS
 from collection_ui import CollectionPanel
 from loading_ui import JobTracker, LoadingBanner
+from deck_stats import DeckStatsWindow
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
 APP = "MTG Deck Studio"
 ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "MTGDeckStudio"
 API = "https://api.scryfall.com"
-ZONES = ("Mazzo", "Comandante", "Sideboard", "Maybeboard")
+ZONES = ("Mazzo", "Sideboard", "Comandante", "Companion", "Maybeboard")
+ZONE_LABELS = {"Mazzo":"Main","Sideboard":"Sideboard","Comandante":"Commander","Companion":"Companion","Maybeboard":"Maybeboard"}
 FORMATS = ("Commander", "Modern", "Standard", "Pioneer", "Pauper", "Legacy", "Vintage", "Brawl", "Casual")
 BG, PANEL, FIELD, TEXT, MUTED, ACCENT, LINE = "#10151e", "#192230", "#222f40", "#edf3fb", "#9aa9bd", "#6edbc0", "#344359"
 def norm(s):
@@ -180,7 +182,7 @@ class Scryfall:
 def parse_list(text):
     """Supports plain lists, Arena, Forge and common section headings."""
     rows=[]; invalid=[]; zone="Mazzo"
-    headings={"deck":"Mazzo","main":"Mazzo","mainboard":"Mazzo","mazzo":"Mazzo","commander":"Comandante","commanders":"Comandante","comandante":"Comandante","sideboard":"Sideboard","maybeboard":"Maybeboard","considering":"Maybeboard"}
+    headings={"deck":"Mazzo","main":"Mazzo","mainboard":"Mazzo","mazzo":"Mazzo","commander":"Comandante","commanders":"Comandante","comandante":"Comandante","sideboard":"Sideboard","maybeboard":"Maybeboard","considering":"Maybeboard","companion":"Companion"}
     for raw in text.splitlines():
         s=raw.strip().lstrip("\ufeff")
         if not s:continue
@@ -235,6 +237,7 @@ class Studio(tk.Tk):
         s.configure("LoadIdle.TLabel",foreground=MUTED)
         s.configure("LoadError.TLabel",foreground="#ffb38f",font=("Segoe UI",10,"bold"))
         s.configure("Loading.Horizontal.TProgressbar",background=ACCENT,troughcolor=FIELD,bordercolor=LINE,lightcolor=ACCENT,darkcolor=ACCENT)
+        s.configure("Zone.TNotebook",background=PANEL,borderwidth=0);s.configure("Zone.TNotebook.Tab",padding=(12,8));
         s.configure("TNotebook",background=BG,borderwidth=0);s.configure("TNotebook.Tab",background=FIELD,foreground=MUTED,padding=(24,10));s.map("TNotebook.Tab",background=[("selected",PANEL)],foreground=[("selected",ACCENT)])
     def frame(self,parent,**kw):return ttk.Frame(parent,padding=kw.pop("padding",0),**kw)
     def button(self,parent,text,command,accent=False):return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
@@ -267,38 +270,53 @@ class Studio(tk.Tk):
         self.build_dashboard()
         self.nav.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.editor_loading=LoadingBanner(self.editor,"Editor pronto");self.editor_loading.pack(fill="x",padx=4,pady=(3,0))
-        body=ttk.Panedwindow(self.editor,orient="horizontal");body.pack(fill="both",expand=True,padx=4,pady=4)
-        left=self.frame(body,padding=12);mid=self.frame(body,padding=12);right=self.frame(body,padding=12)
-        body.add(left,weight=1);body.add(mid,weight=3);body.add(right,weight=3)
-        ttk.Label(left,text="I miei mazzi",style="Head.TLabel").pack(anchor="w",pady=(0,12))
-        self.button(left,"+ Nuovo mazzo",self.new_deck,True).pack(fill="x",pady=(0,12))
-        self.deck_tree=self.tree(left,("Mazzo","Formato"),(160,88))
-        self.deck_tree.bind("<<TreeviewSelect>>",self.select_deck)
-        self.button(left,"Rinomina / formato",self.rename).pack(fill="x",pady=(8,3))
-        self.button(left,"Duplica mazzo",self.duplicate).pack(fill="x",pady=3)
-        self.button(left,"Elimina mazzo",self.delete_deck).pack(fill="x",pady=3)
-        ttk.Label(left,text="I dati restano sul tuo PC.",style="Muted.TLabel",wraplength=180).pack(anchor="w",pady=(12,0))
-        self.deck_title=ttk.Label(mid,text="Nessun mazzo selezionato",style="Head.TLabel");self.deck_title.pack(anchor="w")
-        self.stats=ttk.Label(mid,text="Crea un mazzo per iniziare.",style="Metric.TLabel",wraplength=445);self.stats.pack(anchor="w",pady=(6,12))
-        actions=self.frame(mid);actions.pack(fill="x",pady=(0,8))
-        self.button(actions,"Incolla lista",self.import_dialog,True).pack(side="left",padx=(0,5))
+        head=self.frame(self.editor,padding=(14,9));head.pack(fill="x")
+        title_row=self.frame(head);title_row.pack(fill="x")
+        self.deck_title=ttk.Label(title_row,text="Nessun mazzo selezionato",style="Hero.TLabel");self.deck_title.pack(side="left")
+        self.button(title_row,"Torna alla dashboard",lambda:self.nav.select(self.dashboard)).pack(side="right")
+        self.deck_menu=ttk.Menubutton(title_row,text="Gestisci mazzo  ▾");self.deck_menu.pack(side="right",padx=6)
+        menu=tk.Menu(self.deck_menu,tearoff=False)
+        for label,cmd in [("Rinomina / formato",self.rename),("Duplica mazzo",self.duplicate),("Elimina mazzo",self.delete_deck)]:menu.add_command(label=label,command=cmd)
+        self.deck_menu.configure(menu=menu)
+        self.stats=ttk.Label(head,text="Crea o apri un mazzo dalla dashboard.",style="Metric.TLabel");self.stats.pack(anchor="w",pady=(5,8))
+        actions=self.frame(head);actions.pack(fill="x")
+        self.add_card_btn=self.button(actions,"+ Aggiungi carta",self.open_catalog,True);self.add_card_btn.pack(side="left",padx=(0,5))
+        self.button(actions,"Incolla lista",self.import_dialog).pack(side="left",padx=3)
         self.button(actions,"Copia lista",self.copy_list).pack(side="left",padx=3)
         self.button(actions,"Esporta TXT",self.export).pack(side="left",padx=3)
-        self.button(actions,"Test mazzo",self.test_deck,True).pack(side="left",padx=3)
+        self.button(actions,"EDHREC e statistiche",self.open_statistics,True).pack(side="right",padx=3)
+        self.button(actions,"Test mazzo",self.test_deck,True).pack(side="right",padx=3)
+        body=ttk.Panedwindow(self.editor,orient="horizontal");body.pack(fill="both",expand=True,padx=12,pady=4)
+        mid=self.frame(body,padding=6);detail=self.frame(body,padding=8);body.add(mid,weight=4);body.add(detail,weight=2)
+        self.zone=tk.StringVar(value="Mazzo")
         self.filter=tk.StringVar()
-        row=self.frame(mid);row.pack(fill="x",pady=(0,8))
+        row=self.frame(mid);row.pack(fill="x",pady=(0,7))
+        ttk.Label(row,text="Filtra carte").pack(side="left",padx=(0,8))
         ttk.Entry(row,textvariable=self.filter).pack(fill="x",expand=True,side="left")
         self.filter.trace_add("write",lambda *_:self.refresh_entries())
-        ttk.Label(row,text=" Filtra mazzo",style="Muted.TLabel").pack(side="right")
-        self.deck_cards=self.tree(mid,("Q.tà","Nome","Mana","Zona"),(45,215,95,90))
-        self.icons.tree_column(self.deck_cards,"Mana",122)
-        self.deck_cards.bind("<<TreeviewSelect>>",lambda e:self.detail_from_deck())
-        self.hover.bind(self.deck_cards,lambda row:self.entries[row][0] if row in self.entries else None)
+        self.zone_tabs=ttk.Notebook(mid,style="Zone.TNotebook");self.zone_tabs.pack(fill="both",expand=True)
+        self.zone_pages={};self.zone_trees={};self.active_zone="Mazzo"
+        for zone in ZONES:
+            page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
+            tree=self.tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75));self.icons.tree_column(tree,"Mana",122)
+            tree.column("Nome",stretch=True);tree.column("Tipo",stretch=True)
+            tree.bind("<<TreeviewSelect>>",lambda e,t=tree:self.detail_from_deck() if t is self.deck_cards else None)
+            self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)
+            self.zone_trees[zone]=tree
+        self.deck_cards=self.zone_trees["Mazzo"]
+        self.zone_tabs.bind("<<NotebookTabChanged>>",self.zone_changed)
         edits=self.frame(mid);edits.pack(fill="x",pady=(8,0))
         for label,cmd in [("+1",lambda:self.change_qty(1)),("−1",lambda:self.change_qty(-1)),("Rimuovi",lambda:self.change_qty(None)),("Sposta in…",self.move_zone)]:self.button(edits,label,cmd).pack(side="left",padx=2)
+        ttk.Label(detail,text="Dettagli carta",style="Head.TLabel").pack(anchor="w",pady=(0,6))
+        self.preview=PreviewPanel(detail,self.preview_service,self.icons,large=True);self.preview.pack(fill="both",expand=True)
+        self.catalog_window=tk.Toplevel(self);self.catalog_window.withdraw();self.catalog_window.title("Aggiungi carta");self.catalog_window.geometry("1000x720");self.catalog_window.minsize(720,550);self.catalog_window.transient(self)
+        self.catalog_window.protocol("WM_DELETE_WINDOW",self.close_catalog)
+        self.catalog_window.bind("<Escape>",lambda e:self.close_catalog())
+        right=self.frame(self.catalog_window,padding=14);right.pack(fill="both",expand=True)
+        self.catalog_loading=LoadingBanner(right,"Catalogo pronto");self.catalog_loading.pack(fill="x",pady=(0,6))
         ttk.Label(right,text="Catalogo carte",style="Head.TLabel").pack(anchor="w")
         self.query=tk.StringVar();search=self.frame(right);search.pack(fill="x",pady=(10,6))
-        inp=ttk.Entry(search,textvariable=self.query);inp.pack(side="left",fill="x",expand=True);inp.bind("<Return>",lambda e:self.search())
+        inp=ttk.Entry(search,textvariable=self.query);self.catalog_input=inp;inp.pack(side="left",fill="x",expand=True);inp.bind("<Return>",lambda e:self.search())
         self.button(search,"Cerca",self.search,True).pack(side="left",padx=(6,0))
         ttk.Label(right,text='Es. t:creature id:gr o:trample  •  Sol Ring',style="Muted.TLabel",wraplength=400).pack(anchor="w")
         options=self.frame(right);options.pack(fill="x",pady=7)
@@ -312,14 +330,37 @@ class Studio(tk.Tk):
         self.catalog.bind("<<TreeviewSelect>>",lambda e:self.detail_from_catalog());self.catalog.bind("<Double-1>",lambda e:self.add_selected())
         add=self.frame(right);add.pack(fill="x",pady=(8,7))
         self.qty=tk.StringVar(value="1");ttk.Spinbox(add,from_=1,to=9999,textvariable=self.qty,width=4).pack(side="left")
-        self.zone=tk.StringVar(value="Mazzo");zone_box=ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=12);zone_box.pack(side="left",padx=5);zone_box.bind("<<ComboboxSelected>>",lambda e:self.invalidate_search())
+        zone_box=ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=14);zone_box.pack(side="left",padx=5);zone_box.bind("<<ComboboxSelected>>",lambda e:self.select_zone(self.zone.get()))
         self.button(add,"+ Aggiungi al mazzo",self.add_selected,True).pack(side="left",fill="x",expand=True)
-        detail=self.frame(self.editor,padding=12);detail.pack(fill="x",padx=4,pady=4)
-        self.preview=PreviewPanel(detail,self.preview_service,self.icons);self.preview.pack(fill="both",expand=True)
+        self.button(add,"Chiudi",self.close_catalog).pack(side="right",padx=(6,0))
+        self.catalog_preview=PreviewPanel(right,self.preview_service,self.icons);self.catalog_preview.pack(fill="x",pady=(4,0))
         self.status=ttk.Label(self,text="Pronto",background=BG,foreground=MUTED);self.status.pack(fill="x",padx=16,pady=(3,9))
         self.update_count()
+    def open_catalog(self):
+        if not self.get_deck():return
+        self.zone.set(self.active_zone);self.catalog_window.title("Aggiungi carta · "+ZONE_LABELS[self.active_zone])
+        self.catalog_window.deiconify();self.catalog_window.lift();self.catalog_input.focus_set()
+    def close_catalog(self):
+        self.hover.hide();self.catalog_window.withdraw()
+    def open_statistics(self):
+        if not self.get_deck():return
+        DeckStatsWindow(self,self.deck_map[str(self.deck)],self.db.deck_entries(self.deck),self.collection.counts())
+    def select_zone(self,zone):
+        if zone not in self.zone_pages:return
+        changed=zone!=self.active_zone
+        self.active_zone=zone;self.zone.set(zone);self.deck_cards=self.zone_trees[zone]
+        self.zone_tabs.select(self.zone_pages[zone])
+        self.catalog_window.title("Aggiungi carta · "+ZONE_LABELS[zone])
+        if changed:self.refresh_entries();self.invalidate_search();self.preview.clear()
+    def zone_changed(self,event=None):
+        if not hasattr(self,"catalog_window"):return
+        selected=self.zone_tabs.select()
+        for zone,page in self.zone_pages.items():
+            if str(page)==selected:
+                self.select_zone(zone);break
     def tab_changed(self,event=None):
         page=self.nav.select()
+        if page!=str(self.editor) and hasattr(self,"catalog_window"):self.close_catalog()
         if page==str(self.dashboard):self.refresh_dashboard()
         elif page==str(self.collection_tab):self.collection_tab.refresh_inventory()
     def build_dashboard(self):
@@ -446,19 +487,11 @@ class Studio(tk.Tk):
         self.preview_service.shutdown();self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
     def refresh_decks(self,select=None):
         existing=select if select is not None else self.deck
-        self.deck_tree.delete(*self.deck_tree.get_children());self.deck_map={}
-        for d in self.db.rows("SELECT * FROM decks ORDER BY name COLLATE NOCASE"):
-            i=str(d["id"]);self.deck_map[i]=d;self.deck_tree.insert("","end",iid=i,values=(d["name"],d["format"]))
-        if existing and str(existing) in self.deck_map:
-            self.deck_tree.selection_set(str(existing));self.deck_tree.focus(str(existing));self.deck=int(existing)
-        else:self.deck=None
+        self.deck_map={str(d["id"]):d for d in self.db.rows("SELECT * FROM decks ORDER BY name COLLATE NOCASE")}
+        old=self.deck;self.deck=int(existing) if existing and str(existing) in self.deck_map else None
+        if old!=self.deck:
+            self.select_zone("Mazzo");self.preview.clear();self.catalog_preview.clear()
         self.refresh_entries();self.refresh_dashboard();self.invalidate_search()
-    def select_deck(self,event=None):
-        sel=self.deck_tree.selection()
-        if sel:
-            new=int(sel[0])
-            if self.deck!=new:self.deck=new;self.invalidate_search()
-            self.refresh_entries()
     def get_deck(self):
         if self.deck is None:messagebox.showinfo(APP,"Crea o seleziona un mazzo.",parent=self);return None
         return self.deck
@@ -493,8 +526,10 @@ class Studio(tk.Tk):
     def refresh_entries(self):
         self.deck_cards.delete(*self.deck_cards.get_children());self.entries={}
         if not self.deck:
-            self.deck_title["text"]="Nessun mazzo selezionato";self.stats["text"]="Crea un mazzo per iniziare.";return
-        d=self.deck_map[str(self.deck)];self.deck_title["text"]=d["name"]+"  ·  "+d["format"]
+            self.deck_title["text"]="Nessun mazzo selezionato";self.stats["text"]="Crea o apri un mazzo dalla dashboard."
+            for zone,page in self.zone_pages.items():self.zone_tabs.tab(page,text=ZONE_LABELS[zone]+" (0)")
+            self.add_card_btn.state(["disabled"]);self.preview.clear();return
+        self.add_card_btn.state(["!disabled"]);d=self.deck_map[str(self.deck)];self.deck_title["text"]=d["name"]+"  ·  "+d["format"]
         cards=self.db.deck_entries(self.deck);main=sum(q for c,z,q in cards if z=="Mazzo");cmd=sum(q for c,z,q in cards if z=="Comandante");lands=sum(q for c,z,q in cards if z=="Mazzo" and "Land" in c["type"].split(" // ")[0]);side=sum(q for c,z,q in cards if z=="Sideboard")
         avgcards=[(c,q) for c,z,q in cards if z in ("Mazzo","Comandante") and "Land" not in c["type"].split(" // ")[0]]
         avg=sum(c["cmc"]*q for c,q in avgcards)/max(1,sum(q for c,q in avgcards))
@@ -503,9 +538,12 @@ class Studio(tk.Tk):
         if d["format"]=="Commander":
             ctx=context_for(cards,"Commander","Mazzo")
             self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
+        counts=self.collection.counts()
+        for zone,page in self.zone_pages.items():self.zone_tabs.tab(page,text=f"{ZONE_LABELS[zone]} ({sum(q for _,z,q in cards if z==zone)})")
         for i,(card,zone,qty) in enumerate(cards):
+            if zone!=self.active_zone:continue
             if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
-            k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,image=self.icons.strip(card["mana"]),values=(qty,card["name"],card["mana"],zone))
+            k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,image=self.icons.strip(card["mana"]),values=(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)))
     def selected_entry(self):
         sel=self.deck_cards.selection()
         return self.entries.get(sel[0]) if sel else None
@@ -531,12 +569,12 @@ class Studio(tk.Tk):
                 remaining=[(c,z,q) for c,z,q in self.db.deck_entries(self.deck) if not (c["id"]==card["id"] and z==zone)]
                 fmt=self.deck_map[str(self.deck)]["format"]
                 # Allow removal of a commander from the command zone while reworking a deck.
-                if zone!="Comandante" or target=="Comandante":
+                if zone!="Comandante" or target in ("Comandante","Companion"):
                     ctx=context_for(remaining,fmt,target,self.collection.counts() if self.only_collection.get() else None)
                     error=candidate_error(card,ctx,qty)
                     if error:messagebox.showinfo(APP,error,parent=win);return
                 self.db.move(self.deck,card["id"],zone,target,qty)
-            win.destroy();self.refresh_entries();self.invalidate_search()
+            win.destroy();self.select_zone(target);self.refresh_entries();self.invalidate_search()
         self.button(f,"Sposta",move,True).pack(fill="x",pady=5)
     def invalidate_search(self):
         if not hasattr(self,"catalog"):return
@@ -551,7 +589,7 @@ class Studio(tk.Tk):
         ctx=self.deck_context(own)
         if ctx and ctx["fmt"]=="Commander" and ctx["zone"]!="Comandante" and not commander_group_valid(ctx["commanders"]):
             if not ctx["commanders"]:
-                self.zone.set("Comandante");ctx=self.deck_context(own)
+                self.select_zone("Comandante");ctx=self.deck_context(own)
                 self.status["text"]="Scegli per primo un comandante."
             else:
                 messagebox.showinfo(APP,"Imposta prima uno o due comandanti compatibili.",parent=self);return
@@ -570,6 +608,7 @@ class Studio(tk.Tk):
                 base="("+q+")" if q else ""
                 if legal_format:base+=" f:"+legal_format
                 if ctx and ctx["fmt"]=="Commander" and ctx["zone"]=="Comandante":base+=" is:commander"
+                if ctx and ctx["zone"]=="Companion":base+=" keyword:companion"
                 if colors is not None:base+=" id:"+(colors.lower() or "c")
                 if not base.strip():base="game:paper"
                 items,nextpage=self.api.search(base.strip(),page);self.db.upsert(items);return [c for c in items if pred(c)],nextpage
@@ -587,9 +626,9 @@ class Studio(tk.Tk):
             self.update_count()
         def fail(e):
             if seq!=self.search_seq:return
-            self.result_label["text"]="Ricerca non riuscita";messagebox.showerror(APP,str(e),parent=self)
+            self.result_label["text"]="Ricerca non riuscita";messagebox.showerror(APP,str(e),parent=self.catalog_window if self.catalog_window.state()!="withdrawn" else self)
             if self.next_page is not None:self.more.state(["!disabled"])
-        self.run_job("Ricerca carte su Scryfall…" if online else "Ricerca nel catalogo locale…",work,done,fail,scope=self.editor_loading)
+        self.run_job("Ricerca carte su Scryfall…" if online else "Ricerca nel catalogo locale…",work,done,fail,scope=self.catalog_loading)
     def catalog_card(self):
         s=self.catalog.selection();return self.results.get(s[0]) if s else None
     def add_selected(self):
@@ -605,13 +644,13 @@ class Studio(tk.Tk):
         zone=self.zone.get()
         self.db.add_many(deck,[(card["id"],zone,qty)]);self.refresh_entries();self.status["text"]=f"Aggiunta: {qty} × {card['name']}"
         if zone=="Comandante":
-            self.zone.set("Mazzo");self.invalidate_search()
+            self.invalidate_search()
         elif candidate_error(card,self.deck_context(self.only_collection.get())):
             self.results.pop(card["id"],None)
             if self.catalog.exists(card["id"]):self.catalog.delete(card["id"])
     def detail_from_catalog(self):
         card=self.catalog_card()
-        if card:self.show_card(card)
+        if card:self.catalog_preview.show(card)
     def detail_from_deck(self):
         entry=self.selected_entry()
         if entry:self.show_card(entry[0])
@@ -621,7 +660,7 @@ class Studio(tk.Tk):
         d=self.get_deck()
         if not d:return None
         entries=self.db.deck_entries(d);lines=[]
-        for zone,heading in [("Comandante","Commander"),("Mazzo","Deck"),("Sideboard","Sideboard"),("Maybeboard","Maybeboard")]:
+        for zone,heading in [("Comandante","Commander"),("Mazzo","Deck"),("Sideboard","Sideboard"),("Companion","Companion"),("Maybeboard","Maybeboard")]:
             part=[f"{q} {c['name']}" for c,z,q in entries if z==zone]
             if part:lines.extend([heading,*part,""])
         return "\n".join(lines).rstrip()+"\n"
@@ -642,7 +681,7 @@ class Studio(tk.Tk):
         win=tk.Toplevel(self);win.title("Importa lista");win.geometry("690x540");win.transient(self);win.grab_set();win.configure(bg=PANEL)
         f=self.frame(win,padding=16);f.pack(fill="both",expand=True)
         ttk.Label(f,text="Incolla la lista in "+self.deck_map[str(deck)]["name"],style="Head.TLabel").pack(anchor="w")
-        ttk.Label(f,text="Una carta per riga: 1 Sol Ring. Supporta sezioni Commander, Deck e Sideboard.",style="Muted.TLabel",wraplength=620).pack(anchor="w",pady=7)
+        ttk.Label(f,text="Una carta per riga: 1 Sol Ring. Supporta sezioni Commander, Deck, Sideboard, Companion e Maybeboard.",style="Muted.TLabel",wraplength=620).pack(anchor="w",pady=7)
         edit=tk.Text(f,bg=FIELD,fg=TEXT,insertbackground=TEXT,font=("Consolas",11),relief="flat",undo=True,wrap="none",padx=10,pady=10);edit.pack(fill="both",expand=True)
         def paste():
             try:edit.delete("1.0","end");edit.insert("1.0",self.clipboard_get())
