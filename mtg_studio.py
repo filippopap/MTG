@@ -16,6 +16,8 @@ import webbrowser
 from pathlib import Path
 import tkinter as tk
 from visual_table import VisualTestWindow
+from collection_data import CollectionStore, context_for, candidate_error, identity, commander_group_valid, FORMAT_KEYS
+from collection_ui import CollectionPanel
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
@@ -36,7 +38,7 @@ def compact(c):
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),
                 url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
-                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], **preview_metadata(c))
+                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), **preview_metadata(c))
 
 class DB:
     def __init__(self, path):
@@ -74,7 +76,7 @@ class DB:
         if not rows:rows=self.rows("SELECT c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key=?",(norm(name),))
         return json.loads(rows[0]["data"]) if len(rows)==1 else None
     def catalog_count(self):return self.rows("SELECT COUNT(*) AS n FROM cards")[0]["n"]
-    def offline(self,q,offset=0):
+    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None):
         # A deliberately limited local syntax; full syntax is delegated to Scryfall.
         tokens=re.findall(r'(?:[^\s"]|"[^"]*")+',q)
         clauses=[]; args=[]
@@ -94,6 +96,11 @@ class DB:
                         if not colors or any(c not in "WUBRGC" for c in colors) or ("C" in colors and len(colors)>1):raise ValueError("Identità colore non valida.")
                         forbidden=[c for c in "WUBRG" if c not in colors]
                         clause=" AND ".join("instr(colors,?)=0" for _ in forbidden) or "1"; val=forbidden
+                    elif field.lower() in ("f","format","legal"):
+                        if value.lower() not in set(FORMAT_KEYS.values()):raise ValueError("Formato locale non supportato.")
+                        clause="json_extract(data,?) IN ('legal','restricted')";val=["$.legalities."+value.lower()]
+                    elif field.lower()=="is" and value.lower()=="commander":
+                        clause="(instr(type,'Legendary')>0 AND (instr(type,'Creature')>0 OR instr(type,'Background')>0)) OR instr(lower(oracle),'can be your commander')>0";val=[]
                     elif column:
                         clause=f"instr(lower({column}),?)>0"; val=[norm(value) if column=="key" else value.lower()]
                     else:raise ValueError(f"Operatore locale non supportato: {field}. Usa la ricerca online.")
@@ -101,7 +108,17 @@ class DB:
                     if t.upper() in ("OR","AND") or any(x in t for x in "()"):raise ValueError("Sintassi avanzata: usa la ricerca online.")
                     clause="instr(key,?)>0"; val=[norm(t.strip('"'))]
             clauses.append(("NOT (" if neg else "(")+clause+")"); args+=val
+        if collection_only:clauses.append("EXISTS (SELECT 1 FROM collection_lots l WHERE l.card_id=cards.id)")
+        if legal_format:
+            clauses.append("json_extract(data,?) IN ('legal','restricted')");args.append("$.legalities."+legal_format)
+        if color_identity is not None:
+            for c in "WUBRG":
+                if c not in color_identity:clauses.append("instr(colors,?)=0");args.append(c)
         where=" AND ".join(clauses) or "1"
+        if predicate:
+            rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name",args)
+            cards=[card for r in rows if predicate(card:=json.loads(r["data"]))]
+            return cards[offset:offset+100],offset+100 if len(cards)>offset+100 else None
         rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name LIMIT 101 OFFSET ?",(*args,offset))
         return [json.loads(r["data"]) for r in rows[:100]],offset+100 if len(rows)>100 else None
     def add_many(self,deck,entries):
@@ -143,6 +160,12 @@ class Scryfall:
         found=[]
         for i in range(0,len(names),75):
             result=self.request(API+"/cards/collection",{"identifiers":[{"name":n} for n in names[i:i+75]]})
+            found.extend(compact(c) for c in result.get("data",[]))
+        return found
+    def resolve_identifiers(self,identifiers):
+        found=[]
+        for i in range(0,len(identifiers),75):
+            result=self.request(API+"/cards/collection",{"identifiers":identifiers[i:i+75]})
             found.extend(compact(c) for c in result.get("data",[]))
         return found
     def bulk(self,progress):
@@ -192,7 +215,7 @@ def make_import(db,api,text,online):
 class Studio(tk.Tk):
     def __init__(self,db,api):
         super().__init__()
-        self.db=db;self.api=api;self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0
+        self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0
         self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
         self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
     def style(self):
@@ -234,8 +257,9 @@ class Studio(tk.Tk):
         self.nav=ttk.Notebook(self);self.nav.pack(fill="both",expand=True,padx=12,pady=4)
         self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)
         self.nav.add(self.dashboard,text="Dashboard");self.nav.add(self.editor,text="Editor mazzo")
+        self.collection_tab=CollectionPanel(self.nav,self);self.nav.add(self.collection_tab,text="Collezione")
         self.build_dashboard()
-        self.nav.bind("<<NotebookTabChanged>>",lambda e:self.refresh_dashboard() if self.nav.select()==str(self.dashboard) else None)
+        self.nav.bind("<<NotebookTabChanged>>",self.tab_changed)
         body=ttk.Panedwindow(self.editor,orient="horizontal");body.pack(fill="both",expand=True,padx=4,pady=4)
         left=self.frame(body,padding=12);mid=self.frame(body,padding=12);right=self.frame(body,padding=12)
         body.add(left,weight=1);body.add(mid,weight=3);body.add(right,weight=3)
@@ -271,21 +295,26 @@ class Studio(tk.Tk):
         self.button(search,"Cerca",self.search,True).pack(side="left",padx=(6,0))
         ttk.Label(right,text='Es. t:creature id:gr o:trample  •  Sol Ring',style="Muted.TLabel",wraplength=400).pack(anchor="w")
         options=self.frame(right);options.pack(fill="x",pady=7)
-        self.online=tk.BooleanVar(value=True);ttk.Checkbutton(options,text="Ricerca online Scryfall",variable=self.online).pack(side="left")
+        self.online=tk.BooleanVar(value=True);ttk.Checkbutton(options,text="Online",variable=self.online,command=self.invalidate_search).pack(side="left")
+        self.only_collection=tk.BooleanVar(value=False);ttk.Checkbutton(options,text="Solo collezione",variable=self.only_collection,command=self.invalidate_search).pack(side="left",padx=5)
         self.more=self.button(options,"Altri risultati",self.next_search);self.more.pack(side="right");self.more.state(["disabled"])
         self.result_label=ttk.Label(right,text="Cerca per nome o usa la sintassi Scryfall.",style="Muted.TLabel");self.result_label.pack(anchor="w",pady=(0,6))
-        self.catalog=self.tree(right,("Nome","Mana","Tipo"),(178,80,150))
+        self.catalog=self.tree(right,("Nome","Mana","Tipo","Possedute"),(178,80,150,78))
         self.icons.tree_column(self.catalog,"Mana",122)
         self.hover.bind(self.catalog,lambda row:self.results.get(row))
         self.catalog.bind("<<TreeviewSelect>>",lambda e:self.detail_from_catalog());self.catalog.bind("<Double-1>",lambda e:self.add_selected())
         add=self.frame(right);add.pack(fill="x",pady=(8,7))
         self.qty=tk.StringVar(value="1");ttk.Spinbox(add,from_=1,to=9999,textvariable=self.qty,width=4).pack(side="left")
-        self.zone=tk.StringVar(value="Mazzo");ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=12).pack(side="left",padx=5)
+        self.zone=tk.StringVar(value="Mazzo");zone_box=ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=12);zone_box.pack(side="left",padx=5);zone_box.bind("<<ComboboxSelected>>",lambda e:self.invalidate_search())
         self.button(add,"+ Aggiungi al mazzo",self.add_selected,True).pack(side="left",fill="x",expand=True)
         detail=self.frame(self.editor,padding=12);detail.pack(fill="x",padx=4,pady=4)
         self.preview=PreviewPanel(detail,self.preview_service,self.icons);self.preview.pack(fill="both",expand=True)
         self.status=ttk.Label(self,text="Pronto",background=BG,foreground=MUTED);self.status.pack(fill="x",padx=16,pady=(3,9))
         self.update_count()
+    def tab_changed(self,event=None):
+        page=self.nav.select()
+        if page==str(self.dashboard):self.refresh_dashboard()
+        elif page==str(self.collection_tab):self.collection_tab.refresh_inventory()
     def build_dashboard(self):
         top=self.frame(self.dashboard);top.pack(fill="x")
         ttk.Label(top,text="I miei mazzi",style="Hero.TLabel").pack(side="left")
@@ -383,10 +412,13 @@ class Studio(tk.Tk):
         if existing and str(existing) in self.deck_map:
             self.deck_tree.selection_set(str(existing));self.deck_tree.focus(str(existing));self.deck=int(existing)
         else:self.deck=None
-        self.refresh_entries();self.refresh_dashboard()
+        self.refresh_entries();self.refresh_dashboard();self.invalidate_search()
     def select_deck(self,event=None):
         sel=self.deck_tree.selection()
-        if sel:self.deck=int(sel[0]);self.refresh_entries()
+        if sel:
+            new=int(sel[0])
+            if self.deck!=new:self.deck=new;self.invalidate_search()
+            self.refresh_entries()
     def get_deck(self):
         if self.deck is None:messagebox.showinfo(APP,"Crea o seleziona un mazzo.",parent=self);return None
         return self.deck
@@ -428,6 +460,9 @@ class Studio(tk.Tk):
         avg=sum(c["cmc"]*q for c,q in avgcards)/max(1,sum(q for c,q in avgcards))
         total=main+cmd;target=f"/100" if d["format"]=="Commander" else ""
         self.stats["text"]=f"{total}{target} carte  •  {cmd} comandante/i  •  {lands} terre  •  MV {avg:.2f}  •  Side {side}"
+        if d["format"]=="Commander":
+            ctx=context_for(cards,"Commander","Mazzo")
+            self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
         for i,(card,zone,qty) in enumerate(cards):
             if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
             k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,image=self.icons.strip(card["mana"]),values=(qty,card["name"],card["mana"],zone))
@@ -439,36 +474,75 @@ class Studio(tk.Tk):
         if not entry:return
         c,z,q=entry;n=q+delta if delta is not None else 0
         if delta is None and not messagebox.askyesno(APP,f"Rimuovere {c['name']} dal mazzo?",parent=self):return
+        if delta is not None and delta>0:
+            error=candidate_error(c,self.deck_context(self.only_collection.get(),z),delta)
+            if error:messagebox.showinfo(APP,error,parent=self);return
         if n>0:self.db.write("UPDATE entries SET qty=? WHERE deck_id=? AND card_id=? AND zone=?",(n,self.deck,c["id"],z))
         else:self.db.write("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(self.deck,c["id"],z))
-        self.refresh_entries()
+        self.refresh_entries();self.invalidate_search()
     def move_zone(self):
         entry=self.selected_entry()
         if not entry:return
         card,zone,qty=entry;win=tk.Toplevel(self);win.title("Sposta carta");win.transient(self);win.grab_set();f=self.frame(win,padding=15);f.pack()
         v=tk.StringVar(value=zone);ttk.Label(f,text=card["name"]).pack(pady=5);ttk.Combobox(f,textvariable=v,values=ZONES,state="readonly").pack(pady=5)
-        def move():self.db.move(self.deck,card["id"],zone,v.get(),qty);win.destroy();self.refresh_entries()
+        def move():
+            target=v.get()
+            if target!=zone:
+                remaining=[(c,z,q) for c,z,q in self.db.deck_entries(self.deck) if not (c["id"]==card["id"] and z==zone)]
+                fmt=self.deck_map[str(self.deck)]["format"]
+                # Allow removal of a commander from the command zone while reworking a deck.
+                if zone!="Comandante" or target=="Comandante":
+                    ctx=context_for(remaining,fmt,target,self.collection.counts() if self.only_collection.get() else None)
+                    error=candidate_error(card,ctx,qty)
+                    if error:messagebox.showinfo(APP,error,parent=win);return
+                self.db.move(self.deck,card["id"],zone,target,qty)
+            win.destroy();self.refresh_entries();self.invalidate_search()
         self.button(f,"Sposta",move,True).pack(fill="x",pady=5)
+    def invalidate_search(self):
+        if not hasattr(self,"catalog"):return
+        self.search_seq+=1;self.results={};self.next_page=None;self.catalog.delete(*self.catalog.get_children());self.more.state(["disabled"])
+        self.result_label["text"]="Avvia una nuova ricerca con i filtri attuali."
+    def deck_context(self,owned=False,zone=None):
+        if not self.deck:return None
+        fmt=self.deck_map[str(self.deck)]["format"]
+        return context_for(self.db.deck_entries(self.deck),fmt,zone or self.zone.get(),self.collection.counts() if owned else None)
     def search(self):
-        q=self.query.get().strip();online=self.online.get()
-        if not q and online:messagebox.showinfo(APP,"Inserisci un nome o una query.",parent=self);return
-        self.current_query=q;self.current_online=online;self.next_page=None;self.search_seq+=1
+        q=self.query.get().strip();own=self.only_collection.get();online=self.online.get() and not own
+        ctx=self.deck_context(own)
+        if ctx and ctx["fmt"]=="Commander" and ctx["zone"]!="Comandante" and not commander_group_valid(ctx["commanders"]):
+            if not ctx["commanders"]:
+                self.zone.set("Comandante");ctx=self.deck_context(own)
+                self.status["text"]="Scegli per primo un comandante."
+            else:
+                messagebox.showinfo(APP,"Imposta prima uno o due comandanti compatibili.",parent=self);return
+        if not q and online and not ctx:messagebox.showinfo(APP,"Inserisci un nome o una query.",parent=self);return
+        self.current_query=q;self.current_online=online;self.current_context=ctx;self.current_owned=own;self.next_page=None;self.search_seq+=1
         self.results={};self.catalog.delete(*self.catalog.get_children());self.result_label["text"]="Ricerca in corso…";self.more.state(["disabled"])
-        self.run_search(q,online,None,self.search_seq)
+        self.run_search(q,online,None,self.search_seq,ctx,own)
     def next_search(self):
-        if self.next_page is not None:self.more.state(["disabled"]);self.run_search(self.current_query,self.current_online,self.next_page,self.search_seq)
-    def run_search(self,q,online,page,seq):
+        if self.next_page is not None:self.more.state(["disabled"]);self.run_search(self.current_query,self.current_online,self.next_page,self.search_seq,self.current_context,self.current_owned)
+    def run_search(self,q,online,page,seq,ctx,owned):
         def work():
+            legal_format=FORMAT_KEYS.get(ctx["fmt"]) if ctx else None
+            colors=identity(ctx["commanders"]) if ctx and ctx["fmt"]=="Commander" and ctx["zone"]!="Comandante" else None
+            pred=lambda card:not candidate_error(card,ctx) if ctx else True
             if online:
-                items,nextpage=self.api.search(q,page);self.db.upsert(items);return items,nextpage
-            return self.db.offline(q,page or 0)
+                base="("+q+")" if q else ""
+                if legal_format:base+=" f:"+legal_format
+                if ctx and ctx["fmt"]=="Commander" and ctx["zone"]=="Comandante":base+=" is:commander"
+                if colors is not None:base+=" id:"+(colors.lower() or "c")
+                if not base.strip():base="game:paper"
+                items,nextpage=self.api.search(base.strip(),page);self.db.upsert(items);return [c for c in items if pred(c)],nextpage
+            return self.db.offline(q,page or 0,collection_only=owned,predicate=pred if ctx else None,legal_format=legal_format,color_identity=colors)
         def done(result):
             if seq!=self.search_seq:return
             items,self.next_page=result
+            current=self.deck_context(owned);counts=self.collection.counts()
             for card in items:
+                if current and candidate_error(card,current):continue
                 i=card["id"]
-                if i not in self.results:self.results[i]=card;self.catalog.insert("","end",iid=i,image=self.icons.strip(card["mana"]),values=(card["name"],card["mana"],card["type"]))
-            self.result_label["text"]=f"{len(self.results)} risultati caricati" if self.results else "Nessuna carta trovata"
+                if i not in self.results:self.results[i]=card;self.catalog.insert("","end",iid=i,image=self.icons.strip(card["mana"]),values=(card["name"],card["mana"],card["type"],counts.get(i,0)))
+            self.result_label["text"]=f"{len(self.results)} risultati compatibili"+(" · collezione" if owned else "")
             if self.next_page is not None:self.more.state(["!disabled"])
             self.update_count()
         def fail(e):
@@ -485,7 +559,16 @@ class Studio(tk.Tk):
             qty=int(self.qty.get())
             if not 1<=qty<=9999:raise ValueError
         except ValueError:messagebox.showerror(APP,"Quantità da 1 a 9999.",parent=self);return
-        self.db.add_many(deck,[(card["id"],self.zone.get(),qty)]);self.refresh_entries();self.status["text"]=f"Aggiunta: {qty} × {card['name']}"
+        ctx=self.deck_context(self.only_collection.get())
+        error=candidate_error(card,ctx,qty) if ctx else ""
+        if error:messagebox.showinfo(APP,error,parent=self);return
+        zone=self.zone.get()
+        self.db.add_many(deck,[(card["id"],zone,qty)]);self.refresh_entries();self.status["text"]=f"Aggiunta: {qty} × {card['name']}"
+        if zone=="Comandante":
+            self.zone.set("Mazzo");self.invalidate_search()
+        elif candidate_error(card,self.deck_context(self.only_collection.get())):
+            self.results.pop(card["id"],None)
+            if self.catalog.exists(card["id"]):self.catalog.delete(card["id"])
     def detail_from_catalog(self):
         card=self.catalog_card()
         if card:self.show_card(card)

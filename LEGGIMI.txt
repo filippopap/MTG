@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.5
+MTG DECK STUDIO — versione 1.6
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -47,7 +47,7 @@ Il parser gestisce inoltre le righe come:
     1 Sol Ring|CMM|1
     1x Sol Ring
 Le informazioni della stampa vengono ignorate: viene archiviata la carta
-Oracle, non l'edizione specifica. Non è un gestore della collezione fisica.
+Oracle, non l'edizione specifica. La collezione fisica è gestita separatamente nella scheda Collezione.
 Se non è presente una sezione Commander, le carte vanno nel mazzo principale;
 puoi poi selezionare il comandante e scegliere Sposta in...
 
@@ -262,3 +262,45 @@ NOVITÀ VERSIONE 1.5 — CAMPO IN TRE CORSIE
 - Lo zoom ad alta qualità e lo STAP a ogni nuovo turno sono invariati.
 - Aggiornamento: chiudi la vecchia app, estrai lo ZIP 1.5 e avvia
   Avvia.bat; mazzi e cache esistenti sono conservati.
+
+NOVITÀ VERSIONE 1.6 — COLLEZIONE E COMANDANTI
+===========================================
+- Scheda Collezione: inventario separato dai mazzi, con quantità,
+  dettagli delle stampe, filtri e anteprima/ruling. I mazzi non consumano
+  fisicamente le copie possedute: si possono progettare più mazzi.
+- Importa CSV ManaBox: esporta la collezione da ManaBox e seleziona il
+  file CSV. Sono riconosciuti ID Scryfall, nome, set, numero di collezione,
+  quantità, foil, lingua, condizione, raccoglitore e prezzo di acquisto
+  quando presenti. Le righe non risolte sono mostrate prima di confermare.
+  Usa Sostituisci per sincronizzare un intero export già importato;
+  Aggiungi somma le quantità e quindi può duplicarle.
+- Ricerca manuale online Scryfall o locale; per aggiungere una carta
+  scegli quantità e dettagli. Doppio clic sulla collezione per modificare
+  le quantità dei singoli lotti (zero rimuove il lotto). La ricerca
+  locale usa un sottoinsieme della sintassi Scryfall.
+- Esplora comandanti: Collezione (predefinita) o Tutti i comandanti.
+  I candidati sono ordinati per numero di mazzi EDHREC degli ultimi
+  due anni, ove disponibile. Le cinque categorie più usate, con conteggi,
+  vengono caricate per le carte della pagina visibile. È possibile
+  filtrare per nome e tag già noti o suggeriti dal testo. Il pulsante
+  Crea mazzo imposta il comandante nell'editor. L'elenco riguarda singole
+  carte candidate, non tutte le combinazioni di partner.
+- La fonte EDHREC è il servizio JSON pubblico del sito, non un'API
+  ufficiale garantita. Se non raggiungibile, si usa la cache o il rank
+  generale Scryfall (indicato con ~, non è un rank come comandante).
+  Tag stimati dal testo sono distinti dai tag EDHREC e privi di conteggi.
+  L'aggiornamento della classifica può richiedere qualche minuto.
+- Editor: Solo collezione limita la ricerca alle copie possedute.
+  La colonna Possedute indica le copie totali, mentre la ricerca e
+  l'aggiunta rispettano le copie già impiegate nel mazzo corrente.
+  Per Commander vengono controllati legalità Scryfall, identità colore,
+  limite copie e comuni abbinamenti (Partner, Partner with, Friends
+  forever, Background, Doctor's companion). Prima scegli il comandante;
+  per aggiungere il secondo, scegli zona Comandante e cerca di nuovo.
+  Le carte senza legalità nota non sono proposte. La legalità si basa sui
+  dati disponibili; aggiornare il catalogo per conoscere nuovi ban.
+  Non è un validatore completo di tutte le regole del formato:
+  le liste già importate non vengono riscritte o ripulite.
+- Aggiornamento: chiudi la vecchia app, estrai lo ZIP 1.6 in una nuova
+  cartella e avvia Avvia.bat. Database e cache rimangono nella stessa
+  cartella dati dell'app; la nuova tabella viene creata automaticamente.

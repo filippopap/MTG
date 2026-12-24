@@ -31,7 +31,7 @@ class TestStudio(unittest.TestCase):
         self.assertEqual(self.db.offline("-t:artifact id:c")[0],[KOZ])
         self.assertEqual(self.db.find("ice"),SPLIT)
         self.assertEqual(self.db.find("SOL RING"),SOL)
-        with self.assertRaises(ValueError):self.db.offline("f:commander")
+        with self.assertRaises(ValueError):self.db.offline("f:unknown")
     def test_import(self):
         class Fake:
             def resolve(self,names):
