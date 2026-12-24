@@ -15,6 +15,7 @@ import urllib.error
 import webbrowser
 from pathlib import Path
 import tkinter as tk
+from test_window import TestWindow
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
 APP = "MTG Deck Studio"
@@ -205,6 +206,7 @@ class Studio(tk.Tk):
         s.map("Treeview",background=[("selected","#365769")],foreground=[("selected",TEXT)])
         s.configure("Treeview.Heading",background=FIELD,foreground=MUTED,font=("Segoe UI",9,"bold"),padding=5)
         s.configure("TCheckbutton",background=PANEL,foreground=TEXT)
+        s.configure("TNotebook",background=BG,borderwidth=0);s.configure("TNotebook.Tab",background=FIELD,foreground=MUTED,padding=(24,10));s.map("TNotebook.Tab",background=[("selected",PANEL)],foreground=[("selected",ACCENT)])
     def frame(self,parent,**kw):return ttk.Frame(parent,padding=kw.pop("padding",0),**kw)
     def button(self,parent,text,command,accent=False):return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
     def tree(self,parent,cols,widths):
@@ -228,7 +230,12 @@ class Studio(tk.Tk):
         ttk.Label(header,text="  •  Gestione mazzi",style="Muted.TLabel").pack(side="left")
         self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
         self.button(header,"Scarica / aggiorna catalogo",self.sync).pack(side="right")
-        body=ttk.Panedwindow(self,orient="horizontal");body.pack(fill="both",expand=True,padx=12,pady=4)
+        self.nav=ttk.Notebook(self);self.nav.pack(fill="both",expand=True,padx=12,pady=4)
+        self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)
+        self.nav.add(self.dashboard,text="Dashboard");self.nav.add(self.editor,text="Editor mazzo")
+        self.build_dashboard()
+        self.nav.bind("<<NotebookTabChanged>>",lambda e:self.refresh_dashboard() if self.nav.select()==str(self.dashboard) else None)
+        body=ttk.Panedwindow(self.editor,orient="horizontal");body.pack(fill="both",expand=True,padx=4,pady=4)
         left=self.frame(body,padding=12);mid=self.frame(body,padding=12);right=self.frame(body,padding=12)
         body.add(left,weight=1);body.add(mid,weight=3);body.add(right,weight=3)
         ttk.Label(left,text="I miei mazzi",style="Head.TLabel").pack(anchor="w",pady=(0,12))
@@ -245,6 +252,7 @@ class Studio(tk.Tk):
         self.button(actions,"Incolla lista",self.import_dialog,True).pack(side="left",padx=(0,5))
         self.button(actions,"Copia lista",self.copy_list).pack(side="left",padx=3)
         self.button(actions,"Esporta TXT",self.export).pack(side="left",padx=3)
+        self.button(actions,"Test mazzo",self.test_deck,True).pack(side="left",padx=3)
         self.filter=tk.StringVar()
         row=self.frame(mid);row.pack(fill="x",pady=(0,8))
         ttk.Entry(row,textvariable=self.filter).pack(fill="x",expand=True,side="left")
@@ -269,7 +277,7 @@ class Studio(tk.Tk):
         self.qty=tk.StringVar(value="1");ttk.Spinbox(add,from_=1,to=9999,textvariable=self.qty,width=4).pack(side="left")
         self.zone=tk.StringVar(value="Mazzo");ttk.Combobox(add,textvariable=self.zone,values=ZONES,state="readonly",width=12).pack(side="left",padx=5)
         self.button(add,"+ Aggiungi al mazzo",self.add_selected,True).pack(side="left",fill="x",expand=True)
-        detail=self.frame(self,padding=12);detail.pack(fill="x",padx=12,pady=4)
+        detail=self.frame(self.editor,padding=12);detail.pack(fill="x",padx=4,pady=4)
         head=self.frame(detail);head.pack(fill="x")
         self.detail_title=ttk.Label(head,text="Dettagli carta",style="Head.TLabel");self.detail_title.pack(side="left")
         self.current_card=None;self.link=self.button(head,"Apri su Scryfall",lambda:webbrowser.open(self.current_card["url"]) if self.current_card and self.current_card["url"] else None);self.link.pack(side="right");self.link.state(["disabled"])
@@ -277,6 +285,70 @@ class Studio(tk.Tk):
         self.detail_text.pack(fill="x",pady=(6,0));self.detail_text.configure(state="disabled")
         self.status=ttk.Label(self,text="Pronto",background=BG,foreground=MUTED);self.status.pack(fill="x",padx=16,pady=(3,9))
         self.update_count()
+    def build_dashboard(self):
+        top=self.frame(self.dashboard);top.pack(fill="x")
+        ttk.Label(top,text="I miei mazzi",style="Hero.TLabel").pack(side="left")
+        self.button(top,"+ Nuovo mazzo",self.new_deck,True).pack(side="right")
+        metrics=self.frame(self.dashboard);metrics.pack(fill="x",pady=(16,18))
+        self.dashboard_metrics=[]
+        for title in ("Mazzi totali","Mazzi visualizzati","Carte nei mazzi","Formati presenti"):
+            block=self.frame(metrics,padding=12);block.pack(side="left",fill="x",expand=True,padx=(0,8))
+            ttk.Label(block,text=title,style="Muted.TLabel").pack(anchor="w")
+            v=ttk.Label(block,text="0",style="Hero.TLabel");v.pack(anchor="w",pady=(5,0));self.dashboard_metrics.append(v)
+        filters=self.frame(self.dashboard);filters.pack(fill="x",pady=(0,12))
+        ttk.Label(filters,text="Formato").pack(side="left",padx=(0,7))
+        self.dash_format=tk.StringVar(value="Tutti")
+        combo=ttk.Combobox(filters,textvariable=self.dash_format,values=("Tutti",)+FORMATS,state="readonly",width=17);combo.pack(side="left",padx=(0,20));combo.bind("<<ComboboxSelected>>",lambda e:self.refresh_dashboard())
+        ttk.Label(filters,text="Cerca mazzo o comandante").pack(side="left",padx=(0,7))
+        self.dash_query=tk.StringVar();ttk.Entry(filters,textvariable=self.dash_query).pack(side="left",fill="x",expand=True)
+        self.dash_query.trace_add("write",lambda *_:self.refresh_dashboard())
+        self.dash_tree=self.tree(self.dashboard,("Mazzo","Formato","Comandante","Carte","Terre","Sideboard"),(260,120,350,85,80,95))
+        self.dash_tree.column("Comandante",stretch=True)
+        self.dash_tree.bind("<Double-1>",lambda e:self.dashboard_open())
+        self.dash_tree.bind("<<TreeviewSelect>>",lambda e:self.dashboard_selection())
+        bottom=self.frame(self.dashboard);bottom.pack(fill="x",pady=(12,0))
+        self.dash_selected=ttk.Label(bottom,text="Seleziona un mazzo",style="Muted.TLabel");self.dash_selected.pack(side="left")
+        self.dash_open_btn=self.button(bottom,"Apri editor",self.dashboard_open);self.dash_open_btn.pack(side="right",padx=(6,0))
+        self.dash_test_btn=self.button(bottom,"Test mazzo",self.dashboard_test,True);self.dash_test_btn.pack(side="right",padx=6)
+        self.dashboard_selection()
+    def refresh_dashboard(self):
+        if not hasattr(self,"dash_tree"):return
+        selected=self.dash_tree.selection()
+        self.dash_tree.delete(*self.dash_tree.get_children())
+        rows=self.db.rows("""SELECT d.id,d.name,d.format,COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN e.qty ELSE 0 END),0) AS total,
+            COALESCE(SUM(CASE WHEN e.zone='Mazzo' AND instr(CASE WHEN instr(c.type,' // ')>0 THEN substr(c.type,1,instr(c.type,' // ')-1) ELSE c.type END,'Land')>0 THEN e.qty ELSE 0 END),0) AS lands,
+            COALESCE(SUM(CASE WHEN e.zone='Sideboard' THEN e.qty ELSE 0 END),0) AS side,
+            GROUP_CONCAT(CASE WHEN e.zone='Comandante' THEN c.name END,' / ') AS commanders
+            FROM decks d LEFT JOIN entries e ON d.id=e.deck_id LEFT JOIN cards c ON e.card_id=c.id GROUP BY d.id ORDER BY d.name COLLATE NOCASE""")
+        f=self.dash_format.get();query=norm(self.dash_query.get());shown=0
+        for row in rows:
+            if f!="Tutti" and row["format"]!=f:continue
+            if query not in norm(row["name"]+" "+(row["commanders"] or "")):continue
+            total=str(row["total"])+("/100" if row["format"]=="Commander" else "")
+            self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"]));shown+=1
+        for label,n in zip(self.dashboard_metrics,(len(rows),shown,sum(r["total"] for r in rows),len({r["format"] for r in rows}))):label["text"]=str(n)
+        if selected and self.dash_tree.exists(selected[0]):self.dash_tree.selection_set(selected[0])
+        self.dashboard_selection()
+    def dashboard_selection(self):
+        selected=self.dash_tree.selection()
+        self.dash_selected["text"]=self.dash_tree.item(selected[0],"values")[0] if selected else "Seleziona un mazzo"
+        for b in (self.dash_open_btn,self.dash_test_btn):b.state(["!disabled"] if selected else ["disabled"])
+    def dashboard_open(self):
+        sel=self.dash_tree.selection()
+        if not sel:return
+        self.refresh_decks(int(sel[0]));self.nav.select(self.editor)
+    def dashboard_test(self):
+        sel=self.dash_tree.selection()
+        if sel:self.test_deck(int(sel[0]))
+    def test_deck(self,deck=None):
+        deck=deck if deck is not None else self.get_deck()
+        if deck is None:return
+        d=self.deck_map.get(str(deck))
+        if not d:return
+        entries=self.db.deck_entries(deck)
+        if not any(z=="Mazzo" for _,z,_ in entries):
+            messagebox.showinfo(APP,"Aggiungi almeno una carta al mazzo principale per avviare il test.",parent=self);return
+        TestWindow(self,d["name"],d["format"],entries)
     def update_count(self):self.countlabel["text"]=f"{self.db.catalog_count():,} carte nel catalogo locale".replace(",",".")
     def run_job(self,description,fn,done,fail=None):
         self.busy+=1;self.status["text"]=description
@@ -310,7 +382,7 @@ class Studio(tk.Tk):
         if existing and str(existing) in self.deck_map:
             self.deck_tree.selection_set(str(existing));self.deck_tree.focus(str(existing));self.deck=int(existing)
         else:self.deck=None
-        self.refresh_entries()
+        self.refresh_entries();self.refresh_dashboard()
     def select_deck(self,event=None):
         sel=self.deck_tree.selection()
         if sel:self.deck=int(sel[0]);self.refresh_entries()
@@ -330,7 +402,7 @@ class Studio(tk.Tk):
         self.wait_window(win);return result[0] if result else None
     def new_deck(self):
         data=self.deck_form("Nuovo mazzo")
-        if data:self.refresh_decks(self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",data))
+        if data:self.refresh_decks(self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",data));self.nav.select(self.editor)
     def rename(self):
         if not self.get_deck():return
         old=self.deck_map[str(self.deck)];data=self.deck_form("Modifica mazzo",old["name"],old["format"])

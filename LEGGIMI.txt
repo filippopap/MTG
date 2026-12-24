@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.0
+MTG DECK STUDIO — versione 1.1
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -91,3 +91,51 @@ Dalla cartella dell'app, esegui:
     python -m unittest -v
 I test controllano persistenza, import, quantità, ricerca locale, zone,
 condivisione del database e richieste di raccolta in blocchi.
+
+NOVITÀ VERSIONE 1.1
+===================
+
+DASHBOARD
+- La scheda Dashboard si apre all'avvio e mostra tutti i mazzi salvati,
+  con formato, comandanti, totale carte, terre e sideboard.
+- Filtra il formato oppure cerca per nome di mazzo/comandante.
+- Seleziona un mazzo e premi Apri editor (o fai doppio clic).
+- Test mazzo è disponibile nella dashboard e nell'editor.
+
+TEST MAZZO (1 VS GHOST)
+- Si apre una sessione indipendente: il mazzo salvato non cambia.
+- Biblioteca mescolata, sette carte in mano e comandanti in zona comando.
+  La sideboard e la maybeboard restano fuori.
+- Mulligan London: peschi di nuovo sette carte. Quando tieni la mano,
+  seleziona con Ctrl o Shift le carte da mettere in fondo al grimorio.
+  Il contatore indica quante selezionarne. Puoi attivare il primo
+  mulligan gratuito prima del primo mulligan.
+- Tieni mano per iniziare. Per impostazione iniziale non peschi al turno 1;
+  puoi attivare Pesca anche al turno 1 prima di iniziare.
+- Gioca / risolvi carta sposta la carta dalla mano o dal comando sul campo
+  oppure nel cimitero per istantanei/stregonerie. Doppio clic sulla mano
+  o sulle carte della zona di comando fa la stessa cosa.
+- Prossimo turno avanza il turno, esegue STAP automatico di tutti i
+  permanenti, azzera mana e terre giocate e pesca una carta (opzionale).
+  Il Ghost non svolge turni attivi. Prossima fase permette di avanzare
+  manualmente attraverso le fasi successive.
+- Puoi pescare N, macinare, mescolare e rivelare la biblioteca; spostare
+  selezioni tra mano, campo, cimitero, esilio, comando e cima/fondo.
+- Puoi TAPpare/STAPpare, creare pedine personalizzate (nome, tipo, F/C
+  e quantità), aggiungere/rimuovere segnalini, gestire il mana e i PV.
+- Attacca Ghost: seleziona una creatura e inserisci i danni effettivi,
+  indicando se TAPpare o meno. I danni da comandante vengono registrati.
+  Il comando non calcola forza, costituzione, blocchi o abilità.
+- La tassa di ciascun comandante è mostrata separatamente e aumenta
+  quando usi Gioca / risolvi dalla zona di comando.
+- Registro delle operazioni durante la sessione. Ricomincia azzera la
+  sessione e genera una nuova mano senza alterare la decklist.
+- Ricordati di applicare manualmente costi di mana, abilità, trigger,
+  vincoli di timing, effetti, danni e eventuali eccezioni allo STAP.
+  È uno strumento di goldfishing manuale, non un motore automatico
+  di Magic né una partita contro un'intelligenza artificiale.
+
+AGGIORNAMENTO DA 1.0
+Chiudi l'app, estrai lo ZIP 1.1 e avvia Avvia.bat nella nuova cartella.
+Il database è nello stesso percorso della versione 1.0, pertanto i
+mazzi esistenti vengono riutilizzati automaticamente.
