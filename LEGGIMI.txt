@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.4
+MTG DECK STUDIO — versione 1.5
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -237,3 +237,28 @@ NOVITÀ VERSIONE 1.4 — ANTEPRIME PIÙ NITIDE
   il rendering di base, indicato nella barra del tavolo.
 - Per aggiornare: chiudi la vecchia app, estrai lo ZIP 1.4 e avvia
   Avvia.bat. Database e cache esistenti sono mantenuti.
+
+NOVITÀ VERSIONE 1.5 — CAMPO IN TRE CORSIE
+===========================================
+- Il campo è diviso in Creature, Permanenti non creatura e Terre.
+  Le carte giocate con doppio clic/Gioca sono inizialmente disposte
+  per tipo; le pedine seguono la stessa logica.
+- Il trascinamento sceglie liberamente in quale corsia inserire la
+  carta, senza controllarne il tipo. Puoi riordinare inserendo prima
+  o dopo altre carte, anche con una selezione multipla (Ctrl+clic).
+  Una linea turchese indica il punto di inserimento.
+- Puoi spostare liberamente una carta tra tutte e tre le corsie:
+  TAP, segnalini, tassa del comandante e danni restano immutati.
+  Tutte le corsie fanno infatti parte della medesima zona di campo.
+- I pulsanti Creature / Non creatura / Terre in cima al campo
+  permettono di scorrere rapidamente alla relativa corsia e fungono
+  anche da destinazioni di trascinamento.
+- Clic destro > Sposta in… o menu Sposta: scegli una corsia specifica.
+- Il trascinamento esplicito è una disposizione manuale: consente
+  anche di mettere un istantaneo/stregoneria sul campo se desiderato.
+  Doppio clic o Gioca continua a risolverli direttamente nel cimitero.
+- L'ordine delle carte è libero nelle corsie, ma non a coordinate
+  arbitrarie: la disposizione resta allineata per evitare sovrapposizioni.
+- Lo zoom ad alta qualità e lo STAP a ogni nuovo turno sono invariati.
+- Aggiornamento: chiudi la vecchia app, estrai lo ZIP 1.5 e avvia
+  Avvia.bat; mazzi e cache esistenti sono conservati.

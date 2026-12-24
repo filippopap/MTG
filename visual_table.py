@@ -4,12 +4,13 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from image_render import render_photo, rotate_clockwise, HD_AVAILABLE
 from card_preview import PreviewPanel
-from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND
+from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
 from test_window import TestWindow as TextTestWindow
 
 DEFAULT_FIELD=205; DEFAULT_HAND=245; MIN_ZOOM=100; MAX_ZOOM=340
-MAT="#142f36"; LANDMAT="#1a393b"; HANDMAT="#182636"; EDGE="#345761"; TEAL="#70dfc4"; WHITE="#eef5fc"; DIM="#94afb8"; GOLD="#fac77a"
-def is_land(p):return "Land" in p.card.get("type","").split(" // ")[0]
+MAT="#142f36"; SUPPORTMAT="#293443"; LANDMAT="#1a393b"; HANDMAT="#182636"; EDGE="#345761"; TEAL="#70dfc4"; WHITE="#eef5fc"; DIM="#94afb8"; GOLD="#fac77a"
+def is_land(p):return default_field_lane(p.card)==LAND_LANE
+FIELD_DESTS={f"Campo · {name}":name for name in FIELD_LANES}
 def card_bounds(height,tapped=False):
     width=round(height*0.716)
     return (height,width) if tapped else (width,height)
@@ -62,8 +63,8 @@ class ArtCache:
 
 class CardLane(ttk.Frame):
     """Horizontal canvas for actual card images, interactive overlays and drag/drop."""
-    def __init__(self,parent,board,title,zone,background=MAT,height=140):
-        super().__init__(parent,padding=(0,0));self.board=board;self.zone=zone;self.background=background;self.height=height;self.items=[]
+    def __init__(self,parent,board,title,zone,background=MAT,height=140,field_lane=None):
+        super().__init__(parent,padding=(0,0));self.board=board;self.zone=zone;self.field_lane=field_lane;self.background=background;self.height=height;self.items=[]
         header=ttk.Frame(self);header.pack(fill="x",pady=(0,2))
         self.title=ttk.Label(header,text=title,style="Head.TLabel");self.title.pack(side="left",padx=6)
         self.count=ttk.Label(header,text="0",style="Muted.TLabel");self.count.pack(side="left",padx=5)
@@ -137,6 +138,13 @@ class CardLane(ttk.Frame):
         for i in reversed(c.find_overlapping(c.canvasx(x),c.canvasy(y),c.canvasx(x),c.canvasy(y))):
             for tag in c.gettags(i):
                 if tag.startswith("p") and tag[1:].isdigit():return int(tag[1:])
+        return None
+    def insertion_before(self,canvas_x,excluded=()):
+        """Choose the insertion point at the mouse; append past the last card."""
+        positions,_=lane_layout(self.items,self.height)
+        ignored=set(excluded)
+        for uid,x,w,_ in positions:
+            if uid not in ignored and canvas_x<x+w/2:return uid
         return None
     def press(self,e):
         self.board.hide_hover();uid=self.hit(e.x,e.y);self.press_xy=(e.x_root,e.y_root);self.pressed=uid;self.dragging=False
@@ -230,6 +238,12 @@ class VisualTestWindow(TextTestWindow):
         # Keep the hand always visible at the bottom, even at high zoom.
         self.hand_lane=CardLane(left,self,"Mano",HAND,HANDMAT,self.hand_size.get());self.hand_lane.pack(side="bottom",fill="x",pady=(5,0))
         field_frame=self.frame(left);field_frame.pack(side="top",fill="both",expand=True)
+        field_nav=self.frame(field_frame);field_nav.pack(fill="x",pady=(0,4))
+        ttk.Label(field_nav,text="Campo",style="Muted.TLabel").pack(side="left",padx=(4,8))
+        self.field_drop_buttons={}
+        for lane_id,short in ((CREATURE_LANE,"Creature"),(SUPPORT_LANE,"Non creatura"),(LAND_LANE,"Terre")):
+            button=self.btn(field_nav,short,lambda name=lane_id:self.scroll_to_lane(name));button.pack(side="left",padx=2)
+            self.field_drop_buttons[lane_id]=button
         self.mat_view=tk.Canvas(field_frame,bg="#192230",highlightthickness=0,bd=0)
         self.mat_scroll=ttk.Scrollbar(field_frame,orient="vertical",command=self.mat_view.yview);self.mat_scroll.pack(side="right",fill="y")
         self.mat_view.configure(yscrollcommand=self.mat_scroll.set);self.mat_view.pack(side="left",fill="both",expand=True)
@@ -238,9 +252,11 @@ class VisualTestWindow(TextTestWindow):
         self.mat_view.bind("<Configure>",lambda e:self.mat_view.itemconfigure(self.mat_window,width=e.width))
         lanes_frame.bind("<Configure>",lambda e:self.mat_view.configure(scrollregion=self.mat_view.bbox("all")))
         self.mat_view.bind("<MouseWheel>",lambda e:self.mat_view.yview_scroll(-1 if e.delta>0 else 1,"units"))
-        self.permanents=CardLane(lanes_frame,self,"Campo · permanenti",FIELD,MAT,self.field_size.get());self.permanents.pack(fill="x",pady=(0,5))
-        self.lands=CardLane(lanes_frame,self,"Terre",FIELD,LANDMAT,self.field_size.get());self.lands.pack(fill="x",pady=(0,5))
-        self.lanes=[self.permanents,self.lands,self.hand_lane]
+        self.permanents=CardLane(lanes_frame,self,"Campo · Creature",FIELD,MAT,self.field_size.get(),CREATURE_LANE);self.permanents.pack(fill="x",pady=(0,5))
+        self.support=CardLane(lanes_frame,self,"Permanenti non creatura",FIELD,SUPPORTMAT,self.field_size.get(),SUPPORT_LANE);self.support.pack(fill="x",pady=(0,5))
+        self.lands=CardLane(lanes_frame,self,"Terre",FIELD,LANDMAT,self.field_size.get(),LAND_LANE);self.lands.pack(fill="x",pady=(0,5))
+        self.field_lanes=(self.permanents,self.support,self.lands)
+        self.lanes=[*self.field_lanes,self.hand_lane]
         sides=ttk.Frame(right);sides.pack(fill="x")
         for z in (LIBRARY,GRAVE,EXILE):
             p=Pile(sides,self,z);p.pack(side="left",fill="both",expand=True,padx=2);self.piles.append(p)
@@ -248,7 +264,7 @@ class VisualTestWindow(TextTestWindow):
         self.preview=PreviewPanel(right,self.app.preview_service,self.icons);self.preview.pack(fill="both",expand=True,pady=(3,0))
         action=self.frame(self,6);action.pack(fill="x",padx=8,pady=3)
         self.add_buttons(action,[("Gioca",self.play),("TAP / STAP · T",self.tap),("Segnalini",self.counter),("Attacca Ghost",self.attack)])
-        ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=16).pack(side="left",padx=4)
+        ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,*FIELD_DESTS,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=21).pack(side="left",padx=4)
         self.btn(action,"Sposta",self.move).pack(side="left")
         self.btn(action,"Altra faccia",self.flip_selected).pack(side="left",padx=4)
         self.opening=ttk.Label(action,text="",style="Muted.TLabel");self.opening.pack(side="right")
@@ -296,7 +312,7 @@ class VisualTestWindow(TextTestWindow):
         if not self.selected_ids:self.preview.clear();return
         try:z,p=self.game.locate(self.selected_ids[-1])
         except ValueError:return
-        info=f"{z}"+(" · TAP" if p.tapped else "")
+        info=f"{z}"+(f" · {p.field_lane or default_field_lane(p.card)}" if z==FIELD else "")+(" · TAP" if p.tapped else "")
         if p.commander:info+=f" · tassa +{2*p.casts} · danni comandante {self.game.commander_damage.get(p.uid,0)}"
         self.preview.show(self.piece_card(p),info)
     def draw_lanes(self):
@@ -314,7 +330,7 @@ class VisualTestWindow(TextTestWindow):
         self.info_label["text"]=f"Grimorio {len(g.zones[LIBRARY])} · Terre giocate {g.land_plays} · Mano {len(g.zones[HAND])}"
         try:hs=max(MIN_ZOOM,min(MAX_ZOOM,self.hand_size.get()));fs=max(MIN_ZOOM,min(MAX_ZOOM,self.field_size.get()))
         except tk.TclError:hs,fs=DEFAULT_HAND,DEFAULT_FIELD
-        for lane,items,height in [(self.permanents,[p for p in g.zones[FIELD] if not is_land(p)],fs),(self.lands,[p for p in g.zones[FIELD] if is_land(p)],fs),(self.hand_lane,g.zones[HAND],hs),(self.command_lane,g.zones[COMMAND],140)]:
+        for lane,items,height in [(lane,g.field_cards(lane.field_lane),fs) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND],hs),(self.command_lane,g.zones[COMMAND],140)]:
             lane.canvas.configure(height=height+14 if items or lane.zone!=FIELD else 76);lane.set(items,height)
         for pile in self.piles:pile.render()
         for c,label in self.mana_labels.items():label["text"]=str(g.mana[c])
@@ -344,17 +360,27 @@ class VisualTestWindow(TextTestWindow):
             _,p=self.game.locate(i);paths=self.art.paths.get(p.card.get("id"),[])
             if len(paths)>1:self.faces[i]=(self.faces.get(i,0)+1)%len(paths)
         self.draw_lanes()
-    def move_selected(self,target,bottom=False,play=False):
+    def move_selected(self,target,bottom=False,play=False,field_lane=None,before_uid=None):
         def run():
             ids=self.selected()
             if target==COMMAND and any(not self.game.locate(i)[1].commander for i in ids):raise ValueError("Solo i comandanti possono tornare nella zona di comando.")
             for i in ids:
                 z,p=self.game.locate(i)
-                if play and target==FIELD and z in (HAND,COMMAND):self.game.play(i)
-                else:self.game.move(i,target,bottom)
+                if z==FIELD and target==FIELD:continue
+                if play and target==FIELD and z in (HAND,COMMAND):self.game.play(i,field_lane)
+                else:self.game.move(i,target,bottom,field_lane=field_lane)
+            if target==FIELD and field_lane:self.game.place_field(ids,field_lane,before_uid)
         self.do(run)
     def move(self):
-        target=self.dest.get();self.move_selected(LIBRARY if target in ("Cima biblioteca","Fondo biblioteca") else target,target=="Fondo biblioteca")
+        target=self.dest.get()
+        if target in FIELD_DESTS:self.move_selected(FIELD,field_lane=FIELD_DESTS[target])
+        else:self.move_selected(LIBRARY if target in ("Cima biblioteca","Fondo biblioteca") else target,target=="Fondo biblioteca")
+    def scroll_to_lane(self,name):
+        lane=next((item for item in self.field_lanes if item.field_lane==name),None)
+        if not lane:return
+        self.hide_hover();self.update_idletasks()
+        bbox=self.mat_view.bbox("all")
+        if bbox and bbox[3]>bbox[1]:self.mat_view.yview_moveto(lane.winfo_y()/(bbox[3]-bbox[1]))
     def start_drag(self,uid):
         self.hide_hover()
         if uid not in self.selected_ids:self.select_uid(uid,force=True)
@@ -365,22 +391,58 @@ class VisualTestWindow(TextTestWindow):
         self.drag_window=win;_,p=self.game.locate(uid)
         img=self.art.get(p,105,self.faces.get(uid,0))
         label=tk.Label(win,bg="#253d49",fg=WHITE,text=p.name if len(self.drag_ids)==1 else f"{len(self.drag_ids)} carte",image=img or "",compound="top",padx=6,pady=5);label.pack()
+    def clear_drop_marks(self):
+        for lane in self.field_lanes:
+            lane.canvas.delete("drop_preview")
+            lane.canvas.configure(highlightbackground=EDGE)
     def drag_motion(self,x,y):
-        if self.drag_window:self.drag_window.geometry(f"+{x+15}+{y+14}")
+        if self.drag_window:
+            self.drag_window.geometry(f"+{x+15}+{y+14}")
+            self.clear_drop_marks()
+            # Scroll the field while dragging near its upper/lower border.
+            v=self.mat_view;top=v.winfo_rooty();bottom=top+v.winfo_height()
+            if v.winfo_rootx()<=x<v.winfo_rootx()+v.winfo_width() and top<=y<bottom:
+                if y-top<22:v.yview_scroll(-1,"units")
+                elif bottom-y<22:v.yview_scroll(1,"units")
+                for lane in self.field_lanes:
+                    c=lane.canvas
+                    if c.winfo_rootx()<=x<c.winfo_rootx()+c.winfo_width() and c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height():
+                        before=lane.insertion_before(c.canvasx(x-c.winfo_rootx()),self.drag_ids)
+                        positions,_=lane_layout(lane.items,lane.height)
+                        mark=next((px-6 for uid,px,w,h in positions if uid==before),None)
+                        if mark is None:
+                            mark=max((px+w+6 for uid,px,w,h in positions if uid not in self.drag_ids),default=6)
+                        # Keep the insertion marker inside the visible part of the row.
+                        mark=max(c.canvasx(2),min(c.canvasx(c.winfo_width()-3),mark))
+                        c.create_line(mark,5,mark,c.winfo_height()-5,fill=TEAL,width=3,tags=("drop_preview",))
+                        c.configure(highlightbackground=TEAL)
+                        break
     def drop(self,x,y,source):
+        self.clear_drop_marks()
         if self.drag_window:self.drag_window.destroy();self.drag_window=None
         target=None;target_lane=None
         for lane in self.lanes:
             c=lane.canvas
-            if lane in (self.permanents,self.lands):
+            if lane in self.field_lanes:
                 view=self.mat_view
                 if not (view.winfo_rootx()<=x<view.winfo_rootx()+view.winfo_width() and view.winfo_rooty()<=y<view.winfo_rooty()+view.winfo_height()):continue
             if c.winfo_rootx()<=x<c.winfo_rootx()+c.winfo_width() and c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height():target=lane.zone;target_lane=lane;break
+        if target is None:
+            for name,button in self.field_drop_buttons.items():
+                if button.winfo_rootx()<=x<button.winfo_rootx()+button.winfo_width() and button.winfo_rooty()<=y<button.winfo_rooty()+button.winfo_height():
+                    target=FIELD;target_lane=next(l for l in self.field_lanes if l.field_lane==name);break
         if target is None:
             for p in self.piles:
                 if p.winfo_rootx()<=x<p.winfo_rootx()+p.winfo_width() and p.winfo_rooty()<=y<p.winfo_rooty()+p.winfo_height():target=p.zone;break
         if target:
             try:
+                if target_lane and target_lane.field_lane:
+                    c=target_lane.canvas
+                    before=target_lane.insertion_before(c.canvasx(x-c.winfo_rootx()),self.drag_ids) if c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height() else None
+                    self.selected_ids=list(self.drag_ids)
+                    self.move_selected(FIELD,play=True,field_lane=target_lane.field_lane,before_uid=before)
+                    self.drag_ids=[];self.scroll_to_lane(target_lane.field_lane)
+                    return
                 if target_lane and source is target_lane and len(self.drag_ids)==1 and self.game.turn:
                     c=target_lane.canvas;other=target_lane.hit(x-c.winfo_rootx(),y-c.winfo_rooty());uid=self.drag_ids[0]
                     if other and other!=uid:
@@ -400,6 +462,7 @@ class VisualTestWindow(TextTestWindow):
         sub=tk.Menu(menu,tearoff=False)
         for label,target,bottom in ((HAND,HAND,False),(FIELD,FIELD,False),(GRAVE,GRAVE,False),(EXILE,EXILE,False),(COMMAND,COMMAND,False),("Cima grimorio",LIBRARY,False),("Fondo grimorio",LIBRARY,True)):
             sub.add_command(label=label,command=lambda t=target,b=bottom:self.move_selected(t,b))
+        for label,name in FIELD_DESTS.items():sub.add_command(label=label,command=lambda lane=name:self.move_selected(FIELD,field_lane=lane))
         menu.add_cascade(label="Sposta in…",menu=sub)
         try:menu.tk_popup(x,y)
         finally:menu.grab_release()
@@ -451,7 +514,7 @@ class VisualTestWindow(TextTestWindow):
         self.browser_search.trace_add("write",lambda *_:self.search_browser())
         self.browser_lane=CardLane(f,self,zone,zone,HANDMAT,235);self.browser_lane.pack(fill="both",expand=True,pady=8)
         buttons=self.frame(f);buttons.pack(fill="x")
-        self.add_buttons(buttons,[("In mano",lambda:self.move_selected(HAND)),("Sul campo",lambda:self.move_selected(FIELD)),("Cimitero",lambda:self.move_selected(GRAVE)),("Esilio",lambda:self.move_selected(EXILE)),("In cima",lambda:self.move_selected(LIBRARY)),("In fondo",lambda:self.move_selected(LIBRARY,True)),("Mescola",lambda:self.do(self.game.shuffle))])
+        self.add_buttons(buttons,[("In mano",lambda:self.move_selected(HAND)),("Sul campo",lambda:self.move_selected(FIELD)),("Non creatura",lambda:self.move_selected(FIELD,field_lane=SUPPORT_LANE)),("Cimitero",lambda:self.move_selected(GRAVE)),("Esilio",lambda:self.move_selected(EXILE)),("In cima",lambda:self.move_selected(LIBRARY)),("In fondo",lambda:self.move_selected(LIBRARY,True)),("Mescola",lambda:self.do(self.game.shuffle))])
         self.refresh_browser()
     def search_browser(self):self.browser_page=0;self.refresh_browser()
     def page_browser(self,delta):self.browser_page+=delta;self.refresh_browser()

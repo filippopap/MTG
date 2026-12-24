@@ -4,6 +4,14 @@ import random
 
 LIBRARY, HAND, FIELD, GRAVE, EXILE, COMMAND = "Biblioteca","Mano","Campo","Cimitero","Esilio","Comando"
 ZONES=(LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND)
+CREATURE_LANE, SUPPORT_LANE, LAND_LANE = "Creature", "Permanenti non creatura", "Terre"
+FIELD_LANES=(CREATURE_LANE,SUPPORT_LANE,LAND_LANE)
+
+def default_field_lane(card):
+    kind=card.get("type","").split(" // ")[0].split(" — ")[0]
+    if "Land" in kind:return LAND_LANE
+    if "Creature" in kind:return CREATURE_LANE
+    return SUPPORT_LANE
 PHASES=("Mantenimento","Pescata","Principale 1","Combattimento","Principale 2","Finale")
 
 @dataclass
@@ -17,6 +25,7 @@ class Piece:
     casts:int=0
     attack:bool=False
     damage:int=0
+    field_lane:str|None=None
     @property
     def name(self):return self.card["name"]
 
@@ -80,29 +89,58 @@ class Rehearsal:
         elif self.phase==PHASES[-1]:raise ValueError("Usa Prossimo turno per iniziare il turno successivo.")
         else:self.phase=PHASES[PHASES.index(self.phase)+1]
         self.mana={c:0 for c in "WUBRGC"};self.note(self.phase)
-    def move(self,uid,target,bottom=False,cast=False):
+    def move(self,uid,target,bottom=False,cast=False,field_lane=None):
         self.require_started();z,p=self.locate(uid)
         if target not in ZONES:raise ValueError("Zona non valida.")
         if target==COMMAND and not p.commander:raise ValueError("Solo un comandante può tornare in zona di comando.")
-        if z==target:return
+        if field_lane is not None and (target!=FIELD or field_lane not in FIELD_LANES):raise ValueError("Corsia non valida.")
+        if z==target:
+            if target==FIELD and field_lane is not None:self.place_field([uid],field_lane)
+            return
         self.zones[z].remove(p)
         if p.token and target!=FIELD:
             self.note(f"{p.name}: pedina rimossa dal campo");return
         if z==FIELD:
-            p.tapped=False;p.counters.clear();p.attack=False;p.damage=0
+            p.tapped=False;p.counters.clear();p.attack=False;p.damage=0;p.field_lane=None
         if cast and z==COMMAND:p.casts+=1
+        if target==FIELD:p.field_lane=field_lane or default_field_lane(p.card)
         if target==LIBRARY and not bottom:self.zones[target].insert(0,p)
         else:self.zones[target].append(p)
         self.note(f"{p.name}: {z} → {target}"+(" (fondo)" if target==LIBRARY and bottom else ""))
-    def play(self,uid):
+    def play(self,uid,field_lane=None):
         self.require_started();z,p=self.locate(uid)
         if z not in (HAND,COMMAND):raise ValueError("Seleziona una carta in mano o in zona di comando.")
         kind=p.card.get("type","").split(" // ")[0]
         if "Land" in kind:
             if z!=HAND:raise ValueError("Sposta manualmente la carta se non è in mano.")
-            self.land_plays+=1;self.move(uid,FIELD);self.note(f"Terre giocate in questo turno: {self.land_plays}")
+            self.move(uid,FIELD,field_lane=field_lane);self.land_plays+=1;self.note(f"Terre giocate in questo turno: {self.land_plays}")
         else:
-            self.move(uid,GRAVE if "Instant" in kind or "Sorcery" in kind else FIELD,cast=True)
+            # Explicit drops in a chosen lane are manual tabletop placement.
+            # Ordinary double-click still resolves instants/sorceries to graveyard.
+            target=FIELD if field_lane or not ("Instant" in kind or "Sorcery" in kind) else GRAVE
+            self.move(uid,target,cast=True,field_lane=field_lane)
+    def field_cards(self,lane):
+        if lane not in FIELD_LANES:raise ValueError("Corsia non valida.")
+        return [p for p in self.zones[FIELD] if (p.field_lane or default_field_lane(p.card))==lane]
+    def place_field(self,uids,lane,before_uid=None):
+        """Rearrange visual lanes without changing the actual battlefield zone."""
+        self.require_started()
+        if lane not in FIELD_LANES:raise ValueError("Corsia non valida.")
+        ids=list(dict.fromkeys(uids))
+        if not ids:return
+        found=[self.locate(i) for i in ids]
+        if any(z!=FIELD for z,p in found):raise ValueError("Seleziona carte sul campo.")
+        moved=[p for z,p in found];remaining=[p for p in self.zones[FIELD] if p.uid not in ids]
+        target_cards=[p for p in remaining if (p.field_lane or default_field_lane(p.card))==lane]
+        insert_at=len(remaining)
+        if before_uid is not None:
+            target=next((p for p in target_cards if p.uid==before_uid),None)
+            if target is not None:insert_at=remaining.index(target)
+            elif target_cards:insert_at=remaining.index(target_cards[-1])+1
+        elif target_cards:insert_at=remaining.index(target_cards[-1])+1
+        for p in moved:p.field_lane=lane
+        remaining[insert_at:insert_at]=moved;self.zones[FIELD]=remaining
+        self.note(f"Disposizione: {len(moved)} carta/e → {lane}")
     def toggle_tap(self,uid):
         self.require_started();z,p=self.locate(uid)
         if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
@@ -121,7 +159,8 @@ class Rehearsal:
         if not name.strip() or not 1<=qty<=100:raise ValueError("Inserisci nome e quantità da 1 a 100.")
         for _ in range(qty):
             self.uid+=1
-            self.zones[FIELD].append(Piece(self.uid,{"name":name.strip(),"type":kind,"mana":"","oracle":"","pt":pt},token=True))
+            data={"name":name.strip(),"type":kind,"mana":"","oracle":"","pt":pt}
+            self.zones[FIELD].append(Piece(self.uid,data,token=True,field_lane=default_field_lane(data)))
         self.note(f"Create {qty} pedine {name}"+(f" ({pt})" if pt else ""))
     def counter(self,uid,label,delta):
         self.require_started();z,p=self.locate(uid)
