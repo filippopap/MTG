@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.8
+MTG DECK STUDIO — versione 1.9
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -362,3 +362,26 @@ NOVITÀ VERSIONE 1.8 — EDITOR A SCHEDE E STATISTICHE
   non un censimento integrale di tutte le possibili carte.
 - I dati esistenti vengono conservati. Estrai la nuova versione
   in una cartella separata e avvia Avvia.bat.
+
+NOVITÀ VERSIONE 1.9 — TAVOLO DI PROVA COMPATTO
+================================================
+- Creature nella riga superiore, affiancate dalla zona di comando.
+  Nella riga sottostante, permanenti non creatura e terre sono
+  affiancati; biblioteca, cimitero ed esilio sono accanto a loro.
+  La mano occupa tutta la larghezza della terza riga.
+- Rimossi i pulsanti di salto Campo/Creature/Non creatura/Terre e
+  il pannello fisso delle anteprime e dei ruling.
+- Tutte le carte sul tavolo, in mano, al comando, in cima alle pile
+  e nelle finestre di consultazione delle zone hanno la stessa
+  altezza di rendering. Le carte TAP restano correttamente ruotate.
+- Adatta calcola una dimensione comune in funzione dello spazio
+  disponibile (fino a 205 px); + e − oppure Ctrl+rotellina applicano
+  il medesimo zoom a ogni zona (100–340 px). Con zoom manuale alto
+  o una finestra molto piccola, il tavolo può scorrere in verticale.
+  Ogni corsia scorre orizzontalmente quando contiene molte carte.
+- Clic destro su una carta > Visualizza carta e ruling apre una
+  finestra separata, con immagine, testo Oracle e ruling. Il tavolo
+  non apre più automaticamente anteprime al passaggio del mouse.
+  Le anteprime nell'Editor e nella Collezione sono invariati.
+- Trascinamento tra le tre corsie, ordine manuale, TAP/STAP,
+  mulligan, pescata, pedine e altre azioni sono conservati.

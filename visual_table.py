@@ -8,13 +8,22 @@ from loading_ui import LoadingBanner
 from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
 from test_window import TestWindow as TextTestWindow
 
-DEFAULT_FIELD=205; DEFAULT_HAND=245; MIN_ZOOM=100; MAX_ZOOM=340
+DEFAULT_CARD=205; DEFAULT_FIELD=DEFAULT_HAND=DEFAULT_CARD; MIN_ZOOM=100; MAX_ZOOM=340
 MAT="#142f36"; SUPPORTMAT="#293443"; LANDMAT="#1a393b"; HANDMAT="#182636"; EDGE="#345761"; TEAL="#70dfc4"; WHITE="#eef5fc"; DIM="#94afb8"; GOLD="#fac77a"
 def is_land(p):return default_field_lane(p.card)==LAND_LANE
 FIELD_DESTS={f"Campo · {name}":name for name in FIELD_LANES}
 def card_bounds(height,tapped=False):
     width=round(height*0.716)
     return (height,width) if tapped else (width,height)
+def fit_card_height(width,height,row_overhead=58):
+    """Three board rows fit inside the viewport, with one common card height.
+    Extra-large manual zoom remains available; tiny windows can scroll.
+    """
+    vertical=(max(0,height)-3*row_overhead-12)//3
+    # Reserve room for two field lanes and the three adjacent zone stacks.
+    horizontal=int((max(0,width)-90)/(5*0.716))
+    return max(MIN_ZOOM,min(DEFAULT_CARD,vertical,horizontal))
+
 def lane_layout(items,height,gap=10):
     """Stable row slots sized to each rendered orientation."""
     x=12;positions=[]
@@ -70,11 +79,7 @@ class CardLane(ttk.Frame):
         self.title=ttk.Label(header,text=title,style="Head.TLabel");self.title.pack(side="left",padx=6)
         self.count=ttk.Label(header,text="0",style="Muted.TLabel");self.count.pack(side="left",padx=5)
         self.load_label=ttk.Label(header,text="",style="LoadActive.TLabel");self.load_label.pack(side="left",padx=6)
-        if zone in (FIELD,HAND):
-            ttk.Button(header,text="+",width=3,command=lambda:self.board.adjust_zoom(zone,20)).pack(side="right",padx=2)
-            ttk.Button(header,text="−",width=3,command=lambda:self.board.adjust_zoom(zone,-20)).pack(side="right",padx=2)
-            self.zoom_label=ttk.Label(header,text=f"{height} px",style="Muted.TLabel");self.zoom_label.pack(side="right",padx=4)
-        self.canvas=tk.Canvas(self,bg=background,highlightthickness=1,highlightbackground=EDGE,highlightcolor=TEAL,height=height+18,bd=0)
+        self.canvas=tk.Canvas(self,bg=background,highlightthickness=1,highlightbackground=EDGE,highlightcolor=TEAL,width=150,height=height+14,bd=0)
         self.canvas.pack(fill="both",expand=True)
         scroll=ttk.Scrollbar(self,orient="horizontal",command=self.canvas.xview);scroll.pack(fill="x")
         self.canvas.configure(xscrollcommand=scroll.set)
@@ -84,8 +89,6 @@ class CardLane(ttk.Frame):
         self.canvas.bind("<ButtonRelease-1>",self.release)
         self.canvas.bind("<Double-Button-1>",self.double)
         self.canvas.bind("<Button-3>",self.menu)
-        self.canvas.bind("<Motion>",self.motion)
-        self.canvas.bind("<Leave>",lambda e:self.board.hover_leave())
         self.canvas.bind("<MouseWheel>",self.wheel)
         self.canvas.bind("<Button-4>",lambda e:self.canvas.xview_scroll(-2,"units"))
         self.canvas.bind("<Button-5>",lambda e:self.canvas.xview_scroll(2,"units"))
@@ -93,14 +96,13 @@ class CardLane(ttk.Frame):
     def wheel(self,e):
         delta=-1 if e.delta>0 else 1
         self.board.hide_hover()
-        if e.state&0x0004 and self.zone in (HAND,FIELD):self.board.adjust_zoom(self.zone,-delta*20)
-        elif e.state&0x0001 or self.zone!=FIELD or self is self.board.browser_lane:self.canvas.xview_scroll(delta*2,"units")
+        if e.state&0x0004:self.board.adjust_zoom(-delta*20)
+        elif e.state&0x0001 or self is self.board.browser_lane or self.board.mat_view.yview()==(0.0,1.0):self.canvas.xview_scroll(delta*2,"units")
         else:self.board.mat_view.yview_scroll(delta*2,"units")
         return "break"
     def set(self,items,height=None):
         self.items=list(items)
-        if height is not None:self.height=height
-        if hasattr(self,"zoom_label"):self.zoom_label["text"]=f"{self.height} px"
+        if height is not None:self.height=height;self.canvas.configure(height=height+14)
         self.count["text"]=str(len(items));self.draw()
     def draw(self):
         c=self.canvas
@@ -157,7 +159,7 @@ class CardLane(ttk.Frame):
     def press(self,e):
         self.board.hide_hover();uid=self.hit(e.x,e.y);self.press_xy=(e.x_root,e.y_root);self.pressed=uid;self.dragging=False
         if uid is not None:self.board.select_uid(uid,toggle=bool(e.state&0x0005))
-        elif not e.state&0x0005:self.board.selected_ids=[];self.board.preview.clear();self.board.draw_lanes();self.board.update_opening()
+        elif not e.state&0x0005:self.board.selected_ids=[];self.board.draw_lanes();self.board.update_opening()
     def drag(self,e):
         if self.pressed is None or self.press_xy is None:return
         if not self.dragging and abs(e.x_root-self.press_xy[0])+abs(e.y_root-self.press_xy[1])>9:
@@ -175,32 +177,44 @@ class CardLane(ttk.Frame):
         if uid is not None:
             if uid not in self.board.selected_ids:self.board.select_uid(uid,force=True)
             self.board.card_menu(uid,e.x_root,e.y_root)
-    def motion(self,e):
-        uid=self.hit(e.x,e.y)
-        self.board.hover_at(uid,e.x_root,e.y_root)
 
 class Pile(tk.Canvas):
-    def __init__(self,parent,board,zone):
-        super().__init__(parent,width=105,height=122,bg="#182b39",highlightthickness=1,highlightbackground=EDGE,bd=0)
-        self.board=board;self.zone=zone;self.bind("<Button-1>",lambda e:board.browse(zone))
+    """Zone stack at the same card size as the rest of the table."""
+    def __init__(self,parent,board,zone,height=DEFAULT_CARD):
+        self.board=board;self.zone=zone;self.card_height=height
+        w,h=card_bounds(height)
+        super().__init__(parent,width=w+18,height=h+48,bg="#182b39",highlightthickness=1,highlightbackground=EDGE,bd=0)
+        self.bind("<Button-1>",lambda e:board.browse(zone))
         self.bind("<Button-3>",self.menu)
         self.bind("<Configure>",lambda e:self.render())
+    def set_height(self,height):
+        if height!=self.card_height:
+            self.card_height=height;w,h=card_bounds(height);self.configure(width=w+18,height=h+48)
+        self.render()
     def render(self):
-        self.delete("all");w=max(75,self.winfo_width());items=self.board.game.zones[self.zone]
-        x=w//2; y=46
+        self.delete("all");w=max(1,self.winfo_width());items=self.board.game.zones[self.zone]
+        cw,ch=card_bounds(self.card_height);x=w//2;y=27+ch//2
+        self.create_text(x,13,text=f"{self.zone} · {len(items)}",fill=WHITE,font=("Segoe UI",10,"bold"))
         if items:
-            for d in (6,3,0):self.create_rectangle(x-30+d,y-37+d,x+30+d,y+37+d,fill="#25394b",outline="#7894a2")
+            for d in (5,2,0):self.create_rectangle(x-cw//2+d,y-ch//2+d,x+cw//2+d,y+ch//2+d,fill="#25394b",outline="#7894a2")
             if self.zone==LIBRARY:
-                self.create_rectangle(x-24,y-31,x+24,y+31,outline="#5e8b99",width=2)
-                self.create_polygon(x,y-20,x+17,y,x,y+20,x-17,y,fill="#497b85",outline="#a1d9d3")
+                self.create_rectangle(x-cw//2+6,y-ch//2+6,x+cw//2-6,y+ch//2-6,outline="#5e8b99",width=2)
+                r=min(cw,ch)//4
+                self.create_polygon(x,y-r,x+r,y,x,y+r,x-r,y,fill="#497b85",outline="#a1d9d3")
             else:
-                img=self.board.art.get(items[-1],72)
+                p=items[-1];img=self.board.art.get(p,self.card_height,self.board.faces.get(p.uid,0))
                 if img:self.create_image(x,y,image=img)
-                else:self.create_text(x,y,text=items[-1].name,width=55,fill=WHITE,font=("Segoe UI",7,"bold"))
-        else:self.create_rectangle(x-30,y-37,x+30,y+37,outline="#476374",dash=(4,3))
-        self.create_text(x,98,text=f"{self.zone} · {len(items)}",fill=WHITE,font=("Segoe UI",9,"bold"))
+                else:
+                    self.create_text(x,y,text=p.name,width=max(cw-10,20),fill=WHITE,font=("Segoe UI",9,"bold"))
+                    self.create_text(x,y+ch//3,text="Caricamento…" if p.card.get("id") in self.board.art.waiting else "Immagine non disponibile",width=max(cw-8,20),fill=GOLD,font=("Segoe UI",8))
+        else:
+            self.create_rectangle(x-cw//2,y-ch//2,x+cw//2,y+ch//2,outline="#476374",dash=(4,3))
+            self.create_text(x,y,text="Vuota",fill=DIM,font=("Segoe UI",9))
     def menu(self,e):
         menu=tk.Menu(self,tearoff=False);menu.add_command(label="Apri zona",command=lambda:self.board.browse(self.zone))
+        items=self.board.game.zones[self.zone]
+        if self.zone!=LIBRARY and items:
+            menu.add_command(label="Visualizza carta e ruling",command=lambda:self.board.open_ruling(items[-1].uid))
         if self.zone==LIBRARY:
             menu.add_command(label="Pesca",command=lambda:self.board.do(self.board.game.draw))
             menu.add_command(label="Mescola",command=lambda:self.board.do(self.board.game.shuffle));menu.add_command(label="Macina",command=self.board.mill)
@@ -210,7 +224,7 @@ class Pile(tk.Canvas):
 class VisualTestWindow(TextTestWindow):
     """Visual replacement for the textual rehearsal; retains its model and actions."""
     def __init__(self,app,name,fmt,entries):
-        self.selected_ids=[];self.lanes=[];self.piles=[];self.faces={};self.drag_window=None;self.drag_ids=[];self.hover_uid=None;self.hover_timer=None;self.hover_pop=None;self.hover_hide_timer=None;self.browser=None;self.browser_lane=None
+        self.selected_ids=[];self.lanes=[];self.piles=[];self.faces={};self.drag_window=None;self.drag_ids=[];self.browser=None;self.browser_lane=None
         super().__init__(app,name,fmt,entries)
         self.protocol("WM_DELETE_WINDOW",self.close_visual)
         self.bind("<KeyPress>",self.key)
@@ -218,7 +232,7 @@ class VisualTestWindow(TextTestWindow):
         except tk.TclError:pass
     def build(self,name,fmt):
         self.art=ArtCache(self,self.app.preview_service,self.art_updated,self.art_progress)
-        self.hand_size=tk.IntVar(value=DEFAULT_HAND);self.field_size=tk.IntVar(value=DEFAULT_FIELD)
+        self.card_size=tk.IntVar(value=DEFAULT_CARD);self.auto_fit=tk.BooleanVar(value=True);self.fit_job=None;self.ruling_window=None
         header=self.frame(self,10);header.pack(fill="x",padx=8,pady=(8,3))
         top=self.frame(header);top.pack(fill="x")
         ttk.Label(top,text="Tavolo di prova",style="Hero.TLabel").pack(side="left")
@@ -241,36 +255,35 @@ class VisualTestWindow(TextTestWindow):
         self.add_buttons(toolbar,[("Pesca · D",lambda:self.do(self.game.draw)),("Pesca N",self.draw_n),("Fase →",lambda:self.do(self.game.next_phase)),("STAP tutti",lambda:self.do(self.game.untap_all)),("+ Pedina",self.token)])
         self.btn(toolbar,"Opzioni",self.options).pack(side="right")
         if not HD_AVAILABLE:ttk.Label(toolbar,text="Pillow non installato · qualità base",style="Muted.TLabel").pack(side="right",padx=6)
-        main=ttk.Panedwindow(self,orient="horizontal");main.pack(fill="both",expand=True,padx=8,pady=3)
-        left=self.frame(main,8);right=self.frame(main,8);main.add(left,weight=4);main.add(right,weight=1)
-        # Vertically scroll the table instead of clipping the enlarged cards.
-        # Keep the hand always visible at the bottom, even at high zoom.
-        self.hand_lane=CardLane(left,self,"Mano",HAND,HANDMAT,self.hand_size.get());self.hand_lane.pack(side="bottom",fill="x",pady=(5,0))
-        field_frame=self.frame(left);field_frame.pack(side="top",fill="both",expand=True)
-        field_nav=self.frame(field_frame);field_nav.pack(fill="x",pady=(0,4))
-        ttk.Label(field_nav,text="Campo",style="Muted.TLabel").pack(side="left",padx=(4,8))
-        self.field_drop_buttons={}
-        for lane_id,short in ((CREATURE_LANE,"Creature"),(SUPPORT_LANE,"Non creatura"),(LAND_LANE,"Terre")):
-            button=self.btn(field_nav,short,lambda name=lane_id:self.scroll_to_lane(name));button.pack(side="left",padx=2)
-            self.field_drop_buttons[lane_id]=button
-        self.mat_view=tk.Canvas(field_frame,bg="#192230",highlightthickness=0,bd=0)
-        self.mat_scroll=ttk.Scrollbar(field_frame,orient="vertical",command=self.mat_view.yview);self.mat_scroll.pack(side="right",fill="y")
+        ttk.Button(toolbar,text="Adatta",command=self.fit_now).pack(side="right",padx=(4,0))
+        ttk.Button(toolbar,text="+",width=3,command=lambda:self.adjust_zoom(20)).pack(side="right",padx=2)
+        ttk.Button(toolbar,text="−",width=3,command=lambda:self.adjust_zoom(-20)).pack(side="right",padx=2)
+        self.zoom_label=ttk.Label(toolbar,text=f"Carte {DEFAULT_CARD} px",style="Muted.TLabel");self.zoom_label.pack(side="right",padx=6)
+        main=self.frame(self,4);main.pack(fill="both",expand=True,padx=8,pady=3)
+        # One board, three rows. The side zones share the right column; the hand
+        # spans the whole window. The board scrolls only if manual zoom requires it.
+        self.mat_view=tk.Canvas(main,bg="#192230",highlightthickness=0,bd=0,height=100,width=100)
+        self.mat_scroll=ttk.Scrollbar(main,orient="vertical",command=self.mat_view.yview);self.mat_scroll.pack(side="right",fill="y")
         self.mat_view.configure(yscrollcommand=self.mat_scroll.set);self.mat_view.pack(side="left",fill="both",expand=True)
-        lanes_frame=self.frame(self.mat_view)
-        self.mat_window=self.mat_view.create_window(0,0,anchor="nw",window=lanes_frame)
-        self.mat_view.bind("<Configure>",lambda e:self.mat_view.itemconfigure(self.mat_window,width=e.width))
-        lanes_frame.bind("<Configure>",lambda e:self.mat_view.configure(scrollregion=self.mat_view.bbox("all")))
+        board=self.frame(self.mat_view)
+        self.mat_window=self.mat_view.create_window(0,0,anchor="nw",window=board)
+        self.mat_view.bind("<Configure>",self.board_resized)
+        board.bind("<Configure>",lambda e:self.mat_view.configure(scrollregion=self.mat_view.bbox("all")))
         self.mat_view.bind("<MouseWheel>",lambda e:self.mat_view.yview_scroll(-1 if e.delta>0 else 1,"units"))
-        self.permanents=CardLane(lanes_frame,self,"Campo · Creature",FIELD,MAT,self.field_size.get(),CREATURE_LANE);self.permanents.pack(fill="x",pady=(0,5))
-        self.support=CardLane(lanes_frame,self,"Permanenti non creatura",FIELD,SUPPORTMAT,self.field_size.get(),SUPPORT_LANE);self.support.pack(fill="x",pady=(0,5))
-        self.lands=CardLane(lanes_frame,self,"Terre",FIELD,LANDMAT,self.field_size.get(),LAND_LANE);self.lands.pack(fill="x",pady=(0,5))
+        board.columnconfigure(0,weight=1);board.columnconfigure(1,weight=0)
+        height=self.card_size.get()
+        self.permanents=CardLane(board,self,"Creature",FIELD,MAT,height,CREATURE_LANE);self.permanents.grid(row=0,column=0,sticky="nsew",padx=(0,6),pady=(0,5))
+        self.command_lane=CardLane(board,self,"Zona di comando",COMMAND,"#243644",height);self.command_lane.grid(row=0,column=1,sticky="nsew",pady=(0,5))
+        lower=self.frame(board);lower.grid(row=1,column=0,sticky="nsew",padx=(0,6),pady=(0,5))
+        lower.columnconfigure(0,weight=1,uniform="field");lower.columnconfigure(1,weight=1,uniform="field")
+        self.support=CardLane(lower,self,"Permanenti non creatura",FIELD,SUPPORTMAT,height,SUPPORT_LANE);self.support.grid(row=0,column=0,sticky="nsew",padx=(0,3))
+        self.lands=CardLane(lower,self,"Terre",FIELD,LANDMAT,height,LAND_LANE);self.lands.grid(row=0,column=1,sticky="nsew",padx=(3,0))
+        sides=self.frame(board);sides.grid(row=1,column=1,sticky="nsew",pady=(0,5))
+        for i,z in enumerate((LIBRARY,GRAVE,EXILE)):
+            p=Pile(sides,self,z,height);p.grid(row=0,column=i,sticky="nsew",padx=2);sides.columnconfigure(i,weight=1);self.piles.append(p)
+        self.hand_lane=CardLane(board,self,"Mano",HAND,HANDMAT,height);self.hand_lane.grid(row=2,column=0,columnspan=2,sticky="nsew")
         self.field_lanes=(self.permanents,self.support,self.lands)
-        self.lanes=[*self.field_lanes,self.hand_lane]
-        sides=ttk.Frame(right);sides.pack(fill="x")
-        for z in (LIBRARY,GRAVE,EXILE):
-            p=Pile(sides,self,z);p.pack(side="left",fill="both",expand=True,padx=2);self.piles.append(p)
-        self.command_lane=CardLane(right,self,"Zona di comando",COMMAND,"#243644",140);self.command_lane.pack(fill="x",pady=6);self.lanes.append(self.command_lane)
-        self.preview=PreviewPanel(right,self.app.preview_service,self.icons);self.preview.pack(fill="both",expand=True,pady=(3,0))
+        self.lanes=[*self.field_lanes,self.command_lane,self.hand_lane]
         action=self.frame(self,6);action.pack(fill="x",padx=8,pady=3)
         self.add_buttons(action,[("Gioca",self.play),("TAP / STAP · T",self.tap),("Segnalini",self.counter),("Attacca Ghost",self.attack)])
         ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,*FIELD_DESTS,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=21).pack(side="left",padx=4)
@@ -285,7 +298,7 @@ class VisualTestWindow(TextTestWindow):
             self.btn(fr,"−",lambda color=c:self.mana(color,-1)).pack(side="left")
             label=ttk.Label(fr,text="0",image=self.icons.icon(c),compound="left");label.pack(side="left",padx=2);self.mana_labels[c]=label
             self.btn(fr,"+",lambda color=c:self.mana(color,1)).pack(side="left")
-        ttk.Label(mana,text="Trascina le carte · doppio clic gioca/TAP · destro per azioni",style="Muted.TLabel").pack(side="right",padx=8)
+        ttk.Label(mana,text="Trascina · doppio clic gioca/TAP · destro per azioni e ruling",style="Muted.TLabel").pack(side="right",padx=8)
     def options(self):
         win=tk.Toplevel(self);win.title("Opzioni tavolo");win.transient(self);f=self.frame(win,15);f.pack(fill="both",expand=True)
         check=ttk.Checkbutton(f,text="Primo mulligan gratuito",variable=self.free_mulligan);check.pack(anchor="w")
@@ -293,21 +306,41 @@ class VisualTestWindow(TextTestWindow):
         check=ttk.Checkbutton(f,text="Pesca anche al turno 1",variable=self.draw_first);check.pack(anchor="w",pady=5)
         if self.game.turn:check.state(["disabled"])
         ttk.Checkbutton(f,text="Pesca automatica ai nuovi turni",variable=self.auto_draw).pack(anchor="w")
-        for label,var in (("Dimensione mano",self.hand_size),("Dimensione campo",self.field_size)):
-            ttk.Label(f,text=label).pack(anchor="w",pady=(9,2));ttk.Spinbox(f,from_=MIN_ZOOM,to=MAX_ZOOM,increment=10,textvariable=var,width=7).pack(anchor="w")
+        ttk.Checkbutton(f,text="Adatta tutte le carte allo spazio disponibile",variable=self.auto_fit).pack(anchor="w",pady=(9,2))
+        ttk.Label(f,text="Dimensione comune delle carte (px)").pack(anchor="w")
+        ttk.Spinbox(f,from_=MIN_ZOOM,to=MAX_ZOOM,increment=10,textvariable=self.card_size,width=7).pack(anchor="w")
         def apply():
             try:
-                for v in (self.hand_size,self.field_size):
-                    if not MIN_ZOOM<=v.get()<=MAX_ZOOM:raise ValueError
+                if not MIN_ZOOM<=self.card_size.get()<=MAX_ZOOM:raise ValueError
             except (ValueError,tk.TclError):messagebox.showinfo("Dimensioni","Valori da 100 a 340 pixel.",parent=win);return
-            win.destroy();self.art.photos.clear();self.render()
+            win.destroy()
+            if self.auto_fit.get():self.fit_now()
+            else:self.apply_zoom(self.card_size.get())
         self.btn(f,"Applica",apply,True).pack(fill="x",pady=10)
-    def adjust_zoom(self,zone,delta):
-        var=self.hand_size if zone==HAND else self.field_size
-        try:value=var.get()
-        except tk.TclError:value=DEFAULT_HAND if zone==HAND else DEFAULT_FIELD
-        var.set(max(MIN_ZOOM,min(MAX_ZOOM,value+delta)))
-        self.hide_hover();self.art.photos.clear();self.render()
+    def board_resized(self,e):
+        self.mat_view.itemconfigure(self.mat_window,width=e.width)
+        if self.auto_fit.get():
+            if self.fit_job:self.after_cancel(self.fit_job)
+            self.fit_job=self.after(80,self.fit_now)
+    def fit_now(self):
+        if self.fit_job:
+            try:self.after_cancel(self.fit_job)
+            except tk.TclError:pass
+        self.fit_job=None;self.auto_fit.set(True)
+        # Measure actual headers and scrollbars to accommodate Windows DPI.
+        overhead=max([58]+[lane.winfo_reqheight()-lane.canvas.winfo_reqheight()+14 for lane in self.lanes])
+        height=fit_card_height(self.mat_view.winfo_width(),self.mat_view.winfo_height(),overhead)
+        if height!=self.current_size():self.apply_zoom(height)
+        else:self.zoom_label["text"]=f"Carte {height} px · Auto"
+        self.mat_view.yview_moveto(0)
+    def current_size(self):
+        try:return max(MIN_ZOOM,min(MAX_ZOOM,self.card_size.get()))
+        except (ValueError,tk.TclError):return DEFAULT_CARD
+    def apply_zoom(self,height):
+        self.card_size.set(max(MIN_ZOOM,min(MAX_ZOOM,height)));self.art.photos.clear();self.render()
+    def adjust_zoom(self,delta):
+        if self.fit_job:self.after_cancel(self.fit_job);self.fit_job=None
+        self.auto_fit.set(False);self.apply_zoom(self.current_size()+delta)
     def choose(self):return list(self.selected_ids)
     def select_uid(self,uid,toggle=False,force=False):
         if toggle:
@@ -316,14 +349,22 @@ class VisualTestWindow(TextTestWindow):
                 z,_=self.game.locate(uid)
                 self.selected_ids=[i for i in self.selected_ids if self.game.locate(i)[0]==z]+[uid]
         elif force or uid not in self.selected_ids:self.selected_ids=[uid]
-        self.show_selected();self.draw_lanes();self.update_opening()
-    def show_selected(self):
-        if not self.selected_ids:self.preview.clear();return
-        try:z,p=self.game.locate(self.selected_ids[-1])
+        self.draw_lanes();self.update_opening()
+    def open_ruling(self,uid):
+        self.hide_hover()
+        try:z,p=self.game.locate(uid)
         except ValueError:return
-        info=f"{z}"+(f" · {p.field_lane or default_field_lane(p.card)}" if z==FIELD else "")+(" · TAP" if p.tapped else "")
+        info=z+(f" · {p.field_lane or default_field_lane(p.card)}" if z==FIELD else "")+(" · TAP" if p.tapped else "")
         if p.commander:info+=f" · tassa +{2*p.casts} · danni comandante {self.game.commander_damage.get(p.uid,0)}"
-        self.preview.show(self.piece_card(p),info)
+        if self.ruling_window and self.ruling_window.winfo_exists():self.ruling_window.destroy()
+        win=tk.Toplevel(self);self.ruling_window=win;win.title(p.name+" · Carta e ruling");win.geometry("850x530");win.minsize(630,400);win.transient(self)
+        f=self.frame(win,12);f.pack(fill="both",expand=True)
+        panel=PreviewPanel(f,self.app.preview_service,self.icons,large=True);panel.pack(fill="both",expand=True)
+        panel.show(self.piece_card(p),info)
+        self.btn(f,"Chiudi",win.destroy).pack(anchor="e",pady=(6,0));win.bind("<Escape>",lambda e:win.destroy())
+    def close_ruling(self):
+        if self.ruling_window and self.ruling_window.winfo_exists():self.ruling_window.destroy()
+        self.ruling_window=None
     def draw_lanes(self):
         for lane in self.lanes:lane.draw()
         if self.browser_lane and self.browser_lane.winfo_exists():self.browser_lane.draw()
@@ -347,27 +388,25 @@ class VisualTestWindow(TextTestWindow):
         self.turn_label["text"]=f"TURNO {g.turn} · {g.phase}" if g.turn else "MANO INIZIALE"
         self.life_label["text"]=f"Tu  {g.player_life} PV";self.ghost_label["text"]=f"Ghost  {g.ghost_life} PV"+(" · sconfitto" if g.ghost_life<=0 or (g.fmt=="Commander" and any(n>=21 for n in g.commander_damage.values())) else "")
         self.info_label["text"]=f"Grimorio {len(g.zones[LIBRARY])} · Terre giocate {g.land_plays} · Mano {len(g.zones[HAND])}"
-        try:hs=max(MIN_ZOOM,min(MAX_ZOOM,self.hand_size.get()));fs=max(MIN_ZOOM,min(MAX_ZOOM,self.field_size.get()))
-        except tk.TclError:hs,fs=DEFAULT_HAND,DEFAULT_FIELD
-        for lane,items,height in [(lane,g.field_cards(lane.field_lane),fs) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND],hs),(self.command_lane,g.zones[COMMAND],140)]:
-            lane.canvas.configure(height=height+14 if items or lane.zone!=FIELD else 76);lane.set(items,height)
-        for pile in self.piles:pile.render()
+        h=self.current_size();self.zoom_label["text"]=f"Carte {h} px"+(" · Auto" if self.auto_fit.get() else "")
+        for lane,items in [(lane,g.field_cards(lane.field_lane)) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND]),(self.command_lane,g.zones[COMMAND])]:
+            lane.set(items,h)
+        for pile in self.piles:pile.set_height(h)
         for c,label in self.mana_labels.items():label["text"]=str(g.mana[c])
         self.mull_btn.state(["disabled"] if g.turn else ["!disabled"]);self.keep_btn.state(["disabled"] if g.turn else ["!disabled"])
         self.turn_btn.state(["!disabled"] if g.turn else ["disabled"])
         self.update_opening()
         if self.browser and self.browser.winfo_exists():self.refresh_browser()
-        if self.selected_ids:self.show_selected()
-        else:self.preview.clear()
+
     def update_opening(self):
         g=self.game
         self.opening["text"]=(f"Seleziona {g.bottom_due} carte in mano (Ctrl)" if g.bottom_due else f"Mulligan {g.mulligans}") if not g.turn else f"Selezionate: {len(self.selected_ids)}"
     def keep(self):
         ids=[i for i in self.selected_ids if self.game.locate(i)[0]==HAND] if self.game.bottom_due else []
         self.do(self.game.keep,ids,self.draw_first.get())
-        if self.game.turn:self.selected_ids=[];self.preview.clear();self.render()
+        if self.game.turn:self.selected_ids=[];self.render()
     def mulligan(self):
-        self.selected_ids=[];self.preview.clear();super().mulligan()
+        self.selected_ids=[];self.close_ruling();super().mulligan()
     def quick_action(self,uid):
         z,p=self.game.locate(uid)
         if z in (HAND,COMMAND):self.do(self.game.play,uid)
@@ -394,12 +433,6 @@ class VisualTestWindow(TextTestWindow):
         target=self.dest.get()
         if target in FIELD_DESTS:self.move_selected(FIELD,field_lane=FIELD_DESTS[target])
         else:self.move_selected(LIBRARY if target in ("Cima biblioteca","Fondo biblioteca") else target,target=="Fondo biblioteca")
-    def scroll_to_lane(self,name):
-        lane=next((item for item in self.field_lanes if item.field_lane==name),None)
-        if not lane:return
-        self.hide_hover();self.update_idletasks()
-        bbox=self.mat_view.bbox("all")
-        if bbox and bbox[3]>bbox[1]:self.mat_view.yview_moveto(lane.winfo_y()/(bbox[3]-bbox[1]))
     def start_drag(self,uid):
         self.hide_hover()
         if uid not in self.selected_ids:self.select_uid(uid,force=True)
@@ -442,15 +475,11 @@ class VisualTestWindow(TextTestWindow):
         target=None;target_lane=None
         for lane in self.lanes:
             c=lane.canvas
-            if lane in self.field_lanes:
-                view=self.mat_view
-                if not (view.winfo_rootx()<=x<view.winfo_rootx()+view.winfo_width() and view.winfo_rooty()<=y<view.winfo_rooty()+view.winfo_height()):continue
+            view=self.mat_view
+            if not (view.winfo_rootx()<=x<view.winfo_rootx()+view.winfo_width() and view.winfo_rooty()<=y<view.winfo_rooty()+view.winfo_height()):continue
             if c.winfo_rootx()<=x<c.winfo_rootx()+c.winfo_width() and c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height():target=lane.zone;target_lane=lane;break
-        if target is None:
-            for name,button in self.field_drop_buttons.items():
-                if button.winfo_rootx()<=x<button.winfo_rootx()+button.winfo_width() and button.winfo_rooty()<=y<button.winfo_rooty()+button.winfo_height():
-                    target=FIELD;target_lane=next(l for l in self.field_lanes if l.field_lane==name);break
-        if target is None:
+        view=self.mat_view
+        if target is None and view.winfo_rootx()<=x<view.winfo_rootx()+view.winfo_width() and view.winfo_rooty()<=y<view.winfo_rooty()+view.winfo_height():
             for p in self.piles:
                 if p.winfo_rootx()<=x<p.winfo_rootx()+p.winfo_width() and p.winfo_rooty()<=y<p.winfo_rooty()+p.winfo_height():target=p.zone;break
         if target:
@@ -460,7 +489,7 @@ class VisualTestWindow(TextTestWindow):
                     before=target_lane.insertion_before(c.canvasx(x-c.winfo_rootx()),self.drag_ids) if c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height() else None
                     self.selected_ids=list(self.drag_ids)
                     self.move_selected(FIELD,play=True,field_lane=target_lane.field_lane,before_uid=before)
-                    self.drag_ids=[];self.scroll_to_lane(target_lane.field_lane)
+                    self.drag_ids=[]
                     return
                 if target_lane and source is target_lane and len(self.drag_ids)==1 and self.game.turn:
                     c=target_lane.canvas;other=target_lane.hit(x-c.winfo_rootx(),y-c.winfo_rooty());uid=self.drag_ids[0]
@@ -473,7 +502,7 @@ class VisualTestWindow(TextTestWindow):
     def card_menu(self,uid,x,y):
         self.hide_hover();z,p=self.game.locate(uid);menu=tk.Menu(self,tearoff=False)
         menu.add_command(label=p.name,state="disabled")
-        menu.add_command(label="Visualizza carta e ruling",command=self.show_selected)
+        menu.add_command(label="Visualizza carta e ruling",command=lambda:self.open_ruling(uid))
         if z in (HAND,COMMAND):menu.add_command(label="Gioca / risolvi",command=self.play)
         if z==FIELD:
             menu.add_command(label="TAP / STAP",command=self.tap);menu.add_command(label="Segnalini",command=self.counter);menu.add_command(label="Attacca Ghost",command=self.attack)
@@ -485,45 +514,14 @@ class VisualTestWindow(TextTestWindow):
         menu.add_cascade(label="Sposta in…",menu=sub)
         try:menu.tk_popup(x,y)
         finally:menu.grab_release()
-    def hover_at(self,uid,x,y):
-        if self.drag_window:return
-        if uid==self.hover_uid:return
-        self.hide_hover();self.hover_uid=uid
-        if uid is not None:self.hover_timer=self.after(520,lambda:self.show_hover(uid,x,y))
-    def show_hover(self,uid,x,y):
-        self.hover_timer=None
-        if uid!=self.hover_uid:return
-        try:z,p=self.game.locate(uid)
-        except ValueError:return
-        win=tk.Toplevel(self);win.withdraw();win.overrideredirect(True)
-        try:win.attributes("-topmost",True)
-        except tk.TclError:pass
-        self.hover_pop=win;panel=PreviewPanel(win,self.app.preview_service,self.icons,large=True);panel.pack(fill="both",expand=True)
-        w,h=720,407;left=x+35 if x+35+w<self.winfo_screenwidth() else max(0,x-w-35)
-        top=max(0,min(y-30,self.winfo_screenheight()-h-45))
-        win.geometry(f"{w}x{h}+{left}+{top}");win.deiconify();panel.show(self.piece_card(p))
-        win.bind("<Leave>",lambda e:self.hover_leave())
-    def hover_leave(self):
-        if self.hover_hide_timer:self.after_cancel(self.hover_hide_timer)
-        self.hover_hide_timer=self.after(250,self.check_hover)
-    def check_hover(self):
-        self.hover_hide_timer=None
-        if self.hover_pop:
-            try:
-                x,y=self.hover_pop.winfo_pointerxy();w=self.hover_pop.winfo_containing(x,y)
-                if w and w.winfo_toplevel()==self.hover_pop:return
-            except tk.TclError:pass
-        self.hide_hover()
     def hide_hover(self):
-        if self.hover_timer:self.after_cancel(self.hover_timer);self.hover_timer=None
-        if self.hover_hide_timer:self.after_cancel(self.hover_hide_timer);self.hover_hide_timer=None
-        if self.hover_pop:self.hover_pop.destroy();self.hover_pop=None
-        self.hover_uid=None
+        # The table has no automatic card/ruling popup: use the context menu.
+        self.hover.hide()
     def browse(self,zone):
         if not self.game.turn:return self.do(self.game.require_started)
         self.hide_hover()
         if self.browser and self.browser.winfo_exists():self.browser.destroy()
-        win=tk.Toplevel(self);win.title(zone+" · consulta carte");win.geometry("1150x430");self.browser=win;self.browser_zone=zone;self.browser_page=0
+        win=tk.Toplevel(self);win.title(zone+" · consulta carte");win.geometry(f"1150x{max(430,self.current_size()+155)}");self.browser=win;self.browser_zone=zone;self.browser_page=0
         f=self.frame(win,12);f.pack(fill="both",expand=True)
         row=self.frame(f);row.pack(fill="x")
         self.browser_search=tk.StringVar()
@@ -532,7 +530,7 @@ class VisualTestWindow(TextTestWindow):
         self.btn(row,"←",lambda:self.page_browser(-1)).pack(side="left");self.btn(row,"→",lambda:self.page_browser(1)).pack(side="left")
         self.browser_search.trace_add("write",lambda *_:self.search_browser())
         self.browser_loading=LoadingBanner(f,"Zona pronta");self.browser_loading.pack(fill="x")
-        self.browser_lane=CardLane(f,self,zone,zone,HANDMAT,235);self.browser_lane.pack(fill="both",expand=True,pady=8)
+        self.browser_lane=CardLane(f,self,zone,zone,HANDMAT,self.current_size());self.browser_lane.pack(fill="both",expand=True,pady=8)
         buttons=self.frame(f);buttons.pack(fill="x")
         self.add_buttons(buttons,[("In mano",lambda:self.move_selected(HAND)),("Sul campo",lambda:self.move_selected(FIELD)),("Non creatura",lambda:self.move_selected(FIELD,field_lane=SUPPORT_LANE)),("Cimitero",lambda:self.move_selected(GRAVE)),("Esilio",lambda:self.move_selected(EXILE)),("In cima",lambda:self.move_selected(LIBRARY)),("In fondo",lambda:self.move_selected(LIBRARY,True)),("Mescola",lambda:self.do(self.game.shuffle))])
         self.refresh_browser()
@@ -543,7 +541,8 @@ class VisualTestWindow(TextTestWindow):
         query=self.browser_search.get().casefold();items=[p for p in self.game.zones[self.browser_zone] if query in p.name.casefold()]
         max_page=max(0,(len(items)-1)//12);self.browser_page=max(0,min(self.browser_page,max_page))
         self.browser_label["text"]=f"{self.browser_page+1}/{max_page+1} · {len(items)} carte"
-        self.browser_lane.set(items[self.browser_page*12:(self.browser_page+1)*12]);self.art_progress()
+        h=self.current_size();self.browser.minsize(720,h+155)
+        self.browser_lane.set(items[self.browser_page*12:(self.browser_page+1)*12],h);self.art_progress()
     def show_log(self):
         win=tk.Toplevel(self);win.title("Registro del test");win.geometry("650x450");f=self.frame(win,10);f.pack(fill="both",expand=True)
         t=self.text(f,20);self.set_text(t,"\n".join(self.game.log),True)
@@ -555,10 +554,11 @@ class VisualTestWindow(TextTestWindow):
         if action:action();return "break"
     def restart(self):
         if messagebox.askyesno("Test mazzo","Ricominciare da una nuova mano iniziale?",parent=self):
-            self.game.reset();self.selected_ids=[];self.faces={};self.preview.clear();self.hide_hover()
+            self.game.reset();self.selected_ids=[];self.faces={};self.close_ruling();self.hide_hover()
             if self.browser and self.browser.winfo_exists():self.browser.destroy()
             self.render()
     def close_visual(self):
-        self.hide_hover();self.art.close()
+        self.hide_hover();self.close_ruling();self.art.close()
+        if self.fit_job:self.after_cancel(self.fit_job);self.fit_job=None
         if self.drag_window:self.drag_window.destroy()
         self.destroy()
