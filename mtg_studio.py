@@ -602,11 +602,11 @@ class Studio(tk.Tk):
         self.deck_cards.selection_set(key);self.deck_cards.focus(key);self.detail_from_deck()
     def apply_editor_view(self,groups,counts,selected,reset):
         tree=self.deck_cards;grid=self.zone_grids[self.active_zone]
-        if self.editor_layout["view"]=="Griglia":
+        if self.editor_layout["view"] in ("Griglia","Griglia dettagliata"):
             tree.master.pack_forget();grid.pack(fill="both",expand=True)
             visible=set(tree["displaycolumns"])
             if "tree" in str(tree["show"]):visible.add("#0")
-            grid.set_data(groups,counts,visible,selected,reset)
+            grid.set_data(groups,counts,visible,selected,reset,detailed=self.editor_layout["view"]=="Griglia dettagliata")
         else:
             grid.pack_forget();tree.master.pack(fill="both",expand=True)
     def refresh_entries(self):

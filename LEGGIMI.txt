@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 2.3
+MTG DECK STUDIO — versione 2.4
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -477,3 +477,21 @@ NOVITÀ VERSIONE 2.3 — VISTE E ORGANIZZAZIONE EDITOR
 - Preferenze di layout e colonne memorizzate localmente,
   condivise tra i tab dell'editor; nessuna modifica distruttiva
   a mazzi o collezione.
+
+
+NOVITÀ VERSIONE 2.4 — GRIGLIA COMPATTA E PRIORITÀ TIPI
+- Editor > Opzioni visualizzazione propone tre viste: Elenco,
+  Griglia (solo immagini complete delle carte, senza righe di
+  testo o quantità esterne) e Griglia dettagliata (la vista
+  precedente, con le informazioni selezionate nelle opzioni).
+  Le immagini rimangono selezionabili; anteprima, ruling e
+  comandi del mazzo restano disponibili. Una immagine per
+  carta diversa; il conteggio complessivo rimane nei gruppi.
+- La suddivisione Tipo segue una priorità fissa: Planeswalker,
+  Battle, Creature, Stregonerie, Istantanei, Artefatti,
+  Incantesimi, Terre. Se una carta ha più tipi, viene inserita
+  una sola volta nel gruppo con priorità maggiore (es. una
+  creatura artefatto in Creature). Tipi speciali o non
+  classificabili precedono le Terre.
+- La vista Griglia del 2.3 viene riconosciuta e mantenuta
+  come Griglia dettagliata. Le altre preferenze restano.

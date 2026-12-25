@@ -104,9 +104,10 @@ def column_dialog(app,tree):
             r=app.frame(f);r.pack(fill="x",pady=2)
             ttk.Label(r,text=label).pack(side="left")
             v=tk.StringVar(win,value=app.editor_layout[key]);editor_vars[key]=v
-            ttk.Combobox(r,textvariable=v,values=CHOICES[key],state="readonly",width=17).pack(side="right",padx=(14,0))
+            ttk.Combobox(r,textvariable=v,values=CHOICES[key],state="readonly",width=21).pack(side="right",padx=(14,0))
         ttk.Separator(f).pack(fill="x",pady=8)
     ttk.Label(f,text="Informazioni da mostrare",style="Head.TLabel").pack(anchor="w",pady=(0,8))
+    if editor_vars:ttk.Label(f,text="Le informazioni valgono per Elenco e Griglia dettagliata.",style="Muted.TLabel",wraplength=390).pack(anchor="w",pady=(0,5))
     current=set(tree["displaycolumns"])
     if str(tree["show"]).find("tree")>=0:current.add("#0")
     vars={}

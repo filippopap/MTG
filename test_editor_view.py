@@ -1,6 +1,8 @@
-import tempfile,unittest
+import tempfile,unittest,json
+from types import SimpleNamespace
+from unittest.mock import Mock
 from pathlib import Path
-from editor_view import DEFAULTS,group_entries,group_key,card_color,load_layout,save_layout,tile_lines
+from editor_view import DEFAULTS,group_entries,group_key,card_color,load_layout,save_layout,tile_lines,tile_height,CardGrid
 from mtg_studio import DB,compact
 
 def card(name,kind,mv=0,price=None,color="",rarity="common"):
@@ -18,7 +20,7 @@ class EditorLayoutTests(unittest.TestCase):
             names=[k for label,keys in self.names(group) for k in keys]
             self.assertCountEqual(names,self.entries)
         self.assertEqual(group_key(self.cards[0],"Sottotipo")[1],"Elf Druid")
-        self.assertEqual(group_key(self.cards[0],"Tipo")[1],"Artefatti / Creature")
+        self.assertEqual(group_key(self.cards[0],"Tipo")[1],"Creature")
     def test_numeric_sort_and_missing(self):
         self.assertEqual(self.names(sort="Prezzo")[0][1],["Bear","Elf","Angel"])
         self.assertEqual(self.names(sort="Prezzo",direction="Decrescente")[0][1],["Angel","Elf","Bear"])
@@ -43,3 +45,30 @@ class EditorLayoutTests(unittest.TestCase):
         c=self.cards[0]
         self.assertEqual(tile_lines(c,1,2,{"Cardmarket €","Possedute"}),["Possedute: 2","€ 4,25"])
         self.assertEqual(tile_lines(c,1,2,{"Nome"}),[])
+
+    def test_type_priority_both_sort_directions(self):
+        cards=[card(t,t) for t in ("Land","Enchantment","Artifact","Instant","Sorcery","Creature","Battle","Planeswalker")]
+        cards.append(card("Hybrid","Artifact Creature"))
+        entries={c["id"]:(c,"Mazzo",1) for c in cards}
+        expected=["Planeswalker","Battle","Creature","Stregonerie","Istantanei","Artefatti","Incantesimi","Terre"]
+        for direction in ("Crescente","Decrescente"):
+            groups=group_entries(entries,"Tipo","Nome",direction)
+            self.assertEqual([label for label,rows in groups],expected)
+            self.assertEqual(sum(len(rows) for label,rows in groups),len(cards))
+            self.assertIn("Hybrid",[key for key,_,_ in groups[2][1]])
+    def test_grid_preference_migration(self):
+        with tempfile.TemporaryDirectory() as d:
+            db=DB(Path(d)/"db.sqlite")
+            db.write("INSERT INTO meta(key,value) VALUES(?,?)",("editor:layout",json.dumps({**DEFAULTS,"view":"Griglia"})))
+            self.assertEqual(load_layout(db)["view"],"Griglia dettagliata")
+            save_layout(db,{**DEFAULTS,"view":"Griglia"})
+            self.assertEqual(load_layout(db)["view"],"Griglia")
+    def test_image_only_grid_draws_no_card_metadata(self):
+        c=self.cards[0];canvas=Mock()
+        canvas.yview.return_value=(0.0,1.0);canvas.winfo_width.return_value=600;canvas.winfo_height.return_value=400
+        grid=SimpleNamespace(canvas=canvas,resize_timer=None,W=156,H=218,detailed=False,groups=[("Creature",[("Elf",c,2)])],counts={"Elf":4},visible={"Nome","Q.tà","Possedute","Cardmarket €","Game Changer","#0"},selected=None,photos={"Elf":"photo"},failed=set(),image_key=lambda card:card["id"])
+        CardGrid.redraw(grid)
+        self.assertEqual(canvas.create_image.call_count,1)
+        self.assertEqual([call.kwargs["text"] for call in canvas.create_text.call_args_list],["Creature  ·  2"])
+        self.assertEqual(grid.boxes["Elf"][2]-grid.boxes["Elf"][1],tile_height(218,0,0,False))
+        self.assertLess(tile_height(218,5,22,False),tile_height(218,5,22,True))

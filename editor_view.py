@@ -7,13 +7,15 @@ from tkinter import ttk
 from card_display import price_decimal, price_text, extra_values
 from image_render import render_photo
 
-VIEWS=("Elenco","Griglia")
+VIEWS=("Elenco","Griglia","Griglia dettagliata")
+LAYOUT_VERSION=2
 GROUPS=("Default","Tipo","Sottotipo","Mana value","Colore")
 SORTS=("Nome","Mana value","Prezzo","Rarità","Colore")
 DIRECTIONS=("Crescente","Decrescente")
 DEFAULTS=dict(view="Elenco",group="Default",sort="Nome",direction="Crescente")
 CHOICES=dict(view=VIEWS,group=GROUPS,sort=SORTS,direction=DIRECTIONS)
-TYPE_NAMES={"Creature":"Creature","Artifact":"Artefatti","Enchantment":"Incantesimi","Instant":"Istantanei","Sorcery":"Stregonerie","Planeswalker":"Planeswalker","Land":"Terre","Battle":"Battaglie","Kindred":"Kindred","Tribal":"Tribali"}
+TYPE_NAMES={"Creature":"Creature","Artifact":"Artefatti","Enchantment":"Incantesimi","Instant":"Istantanei","Sorcery":"Stregonerie","Planeswalker":"Planeswalker","Land":"Terre","Battle":"Battle","Kindred":"Kindred","Tribal":"Tribali"}
+TYPE_PRIORITY=("Planeswalker","Battle","Creature","Sorcery","Instant","Artifact","Enchantment","Kindred","Tribal","Land")
 COLOR_NAMES={"W":"Bianco","U":"Blu","B":"Nero","R":"Rosso","G":"Verde"}
 RARITY={name:i for i,name in enumerate(("common","uncommon","rare","mythic","special","bonus"))}
 
@@ -23,10 +25,13 @@ def load_layout(db):
         data=json.loads(rows[0]["value"]) if rows else {}
     except (ValueError,TypeError):data={}
     if not isinstance(data,dict):data={}
+    # In v2.3 "Griglia" was the detailed view; preserve that preference.
+    if data.get("view")=="Griglia" and data.get("layout_version")!=LAYOUT_VERSION:
+        data["view"]="Griglia dettagliata"
     return {k:data.get(k) if data.get(k) in CHOICES[k] else v for k,v in DEFAULTS.items()}
 
 def save_layout(db,prefs):
-    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("editor:layout",json.dumps(prefs)))
+    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("editor:layout",json.dumps({**prefs,"layout_version":LAYOUT_VERSION})))
 
 def primary_type(card):
     return card.get("type","").split(" // ")[0].partition("—")
@@ -61,8 +66,11 @@ def group_key(card,mode):
         if "Creature" in types:return (0,"Creature")
         return (1,"Non creature")
     if mode=="Tipo":
-        label=" / ".join(TYPE_NAMES[t] for t in types) or "Altro"
-        return (label.casefold(),label)
+        # Multiple card types are assigned once, to the highest-priority one.
+        # Unknown/legacy types stay before lands, keeping lands at the bottom.
+        primary=next((t for t in TYPE_PRIORITY if t in types),None)
+        if primary is None:return (len(TYPE_PRIORITY)-1,"Altro")
+        return (TYPE_PRIORITY.index(primary)+(1 if primary=="Land" else 0),TYPE_NAMES[primary])
     if mode=="Sottotipo":
         label=primary_type(card)[2].strip() or "Senza sottotipo"
         return (label.casefold(),label)
@@ -80,7 +88,7 @@ def sort_value(card,mode):
     return card.get("name","").casefold()
 
 def group_entries(entries,mode,sort,direction="Crescente"):
-    """Each entry is represented once; composite types/subtypes remain together."""
+    """Each entry is represented once; multitype cards use the highest-priority type."""
     groups=defaultdict(list)
     for k,(card,zone,qty) in entries.items():groups[group_key(card,mode)].append((k,card,qty))
     result=[]
@@ -102,9 +110,12 @@ def tile_lines(card,qty,owned,visible):
         if col!="Cardmarket €" and col in visible:lines.append(f"{col}: {value}")
     return lines
 
+def tile_height(image_height,metadata_lines,mana_height,detailed):
+    return image_height+48+metadata_lines*17+mana_height if detailed else image_height+8
+
 class GridCanvas(tk.Canvas):
     def card_at(self,x,y):
-        for item in reversed(self.find_overlapping(self.canvasx(x),self.canvasy(y),self.canvasx(x),self.canvasy(y))):
+        for item in reversed(self.find_overlapping(self.canvasx(x)-1,self.canvasy(y)-1,self.canvasx(x)+1,self.canvasy(y)+1)):
             key=next((t[5:] for t in self.gettags(item) if t.startswith("card:")),"")
             if key:return key
         return ""
@@ -115,7 +126,7 @@ class CardGrid(ttk.Frame):
     W,H=156,218
     def __init__(self,parent,app,on_select):
         super().__init__(parent);self.app=app;self.on_select=on_select
-        self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None
+        self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.detailed=False
         self.photos={};self.futures={};self.failed=set();self.image_items={};self.boxes={};self.timer=None;self.resize_timer=None;self.last_width=0
         toolbar=ttk.Frame(self);toolbar.pack(fill="x",pady=(0,4))
         self.loading=ttk.Label(toolbar,text="Scorri per caricare le immagini",style="Muted.TLabel");self.loading.pack(side="left")
@@ -139,9 +150,9 @@ class CardGrid(ttk.Frame):
     def wheel(self,event):
         self.canvas.yview_scroll(-max(1,abs(event.delta)//120)*(1 if event.delta>0 else -1)*3,"units")
         return "break"
-    def set_data(self,groups,counts,visible,selected=None,reset=False):
+    def set_data(self,groups,counts,visible,selected=None,reset=False,detailed=False):
         self.groups=groups;self.cards={k:c for _,rows in groups for k,c,q in rows}
-        self.counts=counts;self.visible=set(visible);self.selected=selected if selected in self.cards else None
+        self.counts=counts;self.visible=set(visible);self.detailed=detailed;self.selected=selected if selected in self.cards else None
         keep={self.image_key(c) for c in self.cards.values()}
         self.photos={k:v for k,v in self.photos.items() if k in keep};self.failed.intersection_update(keep)
         self.futures={k:v for k,v in self.futures.items() if k in keep}
@@ -156,11 +167,11 @@ class CardGrid(ttk.Frame):
     def redraw(self,reset=False):
         self.resize_timer=None;cv=self.canvas;position=0 if reset else cv.yview()[0]
         cv.delete("all");self.image_items={};self.boxes={}
-        width=max(self.W+20,cv.winfo_width());gap=12;cols=max(1,(width-gap)//(self.W+gap))
+        width=max(self.W+20,cv.winfo_width());gap=12 if self.detailed else 8;cols=max(1,(width-gap)//(self.W+gap))
         # Optional metadata lines fit inside a fixed tile in each layout.
-        lines_count=max((len(tile_lines(c,q,self.counts.get(c["id"],0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0)
-        mana_height=22 if "#0" in self.visible else 0
-        tile_h=self.H+48+lines_count*17+mana_height
+        lines_count=max((len(tile_lines(c,q,self.counts.get(c["id"],0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0) if self.detailed else 0
+        mana_height=22 if self.detailed and "#0" in self.visible else 0
+        tile_h=tile_height(self.H,lines_count,mana_height,self.detailed)
         y=12
         if not self.groups:cv.create_text(18,y,text="Nessuna carta da visualizzare",fill="#9aa9bd",anchor="nw")
         for label,rows in self.groups:
@@ -177,17 +188,18 @@ class CardGrid(ttk.Frame):
                     cv.create_text(x+self.W/2,top+self.H/2,text="Immagine non disponibile" if image_key in self.failed else "Caricamento…",fill="#9aa9bd",tags=(tag,),width=self.W-10)
                 image=cv.create_image(x+self.W/2,top+4,anchor="n",image=photo or "",tags=(tag,))
                 self.image_items[key]=image
-                title=card.get("name","")
-                # Keep two lines for long names; full name remains in details/hover.
-                cv.create_text(x+7,top+self.H+9,text=title if len(title)<=45 else title[:42]+"…",fill="#edf3fb",font=("Segoe UI",9,"bold"),width=self.W-14,anchor="nw",tags=(tag,))
-                yy=top+self.H+46
-                if "#0" in self.visible:
-                    icon=self.app.icons.strip(card.get("mana",""))
-                    if icon:cv.create_image(x+7,yy,anchor="nw",image=icon,tags=(tag,))
-                    yy+=mana_height
-                for line in tile_lines(card,qty,self.counts.get(card["id"],0),self.visible):
-                    cv.create_text(x+7,yy,text=line if len(line)<=26 else line[:23]+"…",fill="#a9bacb",font=("Segoe UI",9),anchor="nw",tags=(tag,))
-                    yy+=17
+                if self.detailed:
+                    title=card.get("name","")
+                    # Keep two lines for long names; full name remains in details/hover.
+                    cv.create_text(x+7,top+self.H+9,text=title if len(title)<=45 else title[:42]+"…",fill="#edf3fb",font=("Segoe UI",9,"bold"),width=self.W-14,anchor="nw",tags=(tag,))
+                    yy=top+self.H+46
+                    if "#0" in self.visible:
+                        icon=self.app.icons.strip(card.get("mana",""))
+                        if icon:cv.create_image(x+7,yy,anchor="nw",image=icon,tags=(tag,))
+                        yy+=mana_height
+                    for line in tile_lines(card,qty,self.counts.get(card["id"],0),self.visible):
+                        cv.create_text(x+7,yy,text=line if len(line)<=26 else line[:23]+"…",fill="#a9bacb",font=("Segoe UI",9),anchor="nw",tags=(tag,))
+                        yy+=17
             y+=math.ceil(len(rows)/cols)*(tile_h+gap)+10
         cv.configure(scrollregion=(0,0,width,max(y,cv.winfo_height())))
         cv.yview_moveto(position)
