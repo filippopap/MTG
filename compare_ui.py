@@ -9,6 +9,11 @@ from card_display import price_text
 from card_preview import PreviewPanel
 from loading_ui import LoadingBanner
 from commander_similarity import discover_similar
+from editor_view import CardGrid
+
+COMMANDER_VIEWS=("Elenco","Griglia","Griglia dettagliata")
+def identity_cost(card):
+    return "".join("{"+x+"}" for x in "WUBRG" if x in (card.get("colors") or "")) or "{C}"
 
 def cost(c):return price_text(c.get("price_eur")) if c.get("price_eur") is not None else "—"
 def selected(tree,rows):
@@ -24,7 +29,7 @@ def current_commanders(d):
     return [c for c,z,q in d["entries"] if z=="Comandante" for _ in range(q)]
 class TypicalPanel(ttk.Frame):
     def __init__(self,parent,app):
-        super().__init__(parent,padding=14);self.app=app;self.commanders=[];self.results={};self.list_rows={};self.data=None;self.search_seq=0;self.load_seq=0;self.similar_seq=0;self.similar_ref=None;self.similar_data=None;self.similar_rows={}
+        super().__init__(parent,padding=14);self.app=app;self.commanders=[];self.results={};self.list_rows={};self.data=None;self.search_seq=0;self.load_seq=0;self.similar_seq=0;self.similar_ref=None;self.similar_data=None;self.similar_rows={};self.search_cards=[];self.similar_meta={};self.search_selected=None;self.similar_selected=None
         ttk.Label(self,text="Mazzi tipici",style="Hero.TLabel").pack(anchor="w")
         search=app.frame(self);search.pack(fill="x",pady=8)
         self.query=tk.StringVar();entry=ttk.Entry(search,textvariable=self.query);entry.pack(side="left",fill="x",expand=True);entry.bind("<Return>",lambda e:self.search())
@@ -37,20 +42,38 @@ class TypicalPanel(ttk.Frame):
         app.button(choose,"Carica mazzo tipico",self.load,True).pack(side="left",padx=2)
         self.loading=LoadingBanner(self,"Cerca un comandante per iniziare");self.loading.pack(fill="x",pady=6)
         body=ttk.Panedwindow(self,orient="horizontal");body.pack(fill="both",expand=True)
-        left=app.frame(body,padding=5);right=app.frame(body,padding=5);body.add(left,weight=1);body.add(right,weight=3)
+        left=app.frame(body,padding=5);right=app.frame(body,padding=5);body.add(left,weight=2);body.add(right,weight=3)
         self.commander_tabs=ttk.Notebook(left);self.commander_tabs.pack(fill="both",expand=True)
         self.search_page=app.frame(self.commander_tabs,padding=3);self.similar_page=app.frame(self.commander_tabs,padding=3)
         self.commander_tabs.add(self.search_page,text="Ricerca");self.commander_tabs.add(self.similar_page,text="Commander simili")
-        self.search_tree=app.tree(self.search_page,("Nome","Identità"),(220,70));self.search_tree.bind("<Double-1>",lambda e:self.choose(False))
+        self.search_view=tk.StringVar(value="Elenco")
+        search_modes=app.frame(self.search_page);search_modes.pack(fill="x",pady=3)
+        ttk.Label(search_modes,text="Vista").pack(side="left")
+        search_cb=ttk.Combobox(search_modes,textvariable=self.search_view,values=COMMANDER_VIEWS,state="readonly",width=21);search_cb.pack(side="left",padx=4);search_cb.bind("<<ComboboxSelected>>",lambda e:self.render_search())
+        self.search_tree=app.tree(self.search_page,("Nome","Identità"),(220,100));self.search_tree.bind("<Double-1>",lambda e:self.choose(False))
+        app.icons.tree_column(self.search_tree,"Identità",112);self.search_tree.heading("#0",text="Identità")
+        self.search_tree.bind("<<TreeviewSelect>>",lambda e:self.select_commander("search",self.search_tree.selection()[0]) if self.search_tree.selection() else None)
         app.hover.bind(self.search_tree,lambda row:self.results.get(row))
+        self.search_grid=CardGrid(self.search_page,app,lambda key:self.select_commander("search",key),caption_lines=self.search_caption,icon_cost=identity_cost)
+        self.search_grid.canvas.bind("<Double-1>",lambda e:self.choose_grid("search",e))
+
         self.similar_info=ttk.Label(self.similar_page,text="Seleziona un comandante per trovare meccaniche simili.",style="Muted.TLabel",wraplength=390);self.similar_info.pack(fill="x",pady=4)
         sim_bar=app.frame(self.similar_page);sim_bar.pack(fill="x")
         self.similar_filter=tk.StringVar(value="Tutti");self.similar_query=tk.StringVar()
         cb=ttk.Combobox(sim_bar,values=("Tutti","Stessa identità","Colori condivisi","EDHREC"),textvariable=self.similar_filter,state="readonly",width=16);cb.pack(side="left");cb.bind("<<ComboboxSelected>>",lambda e:self.render_similar())
         app.button(sim_bar,"Aggiorna",lambda:self.find_similar(True)).pack(side="right")
         ttk.Entry(self.similar_page,textvariable=self.similar_query).pack(fill="x",pady=4);self.similar_query.trace_add("write",lambda *_:self.render_similar())
-        self.similar_tree=app.tree(self.similar_page,("Nome","Affinità","Identità","Meccaniche in comune","Fonte"),(180,65,65,220,110))
+        self.similar_view=tk.StringVar(value="Elenco")
+        similar_modes=app.frame(self.similar_page);similar_modes.pack(fill="x",pady=3)
+        ttk.Label(similar_modes,text="Vista").pack(side="left")
+        similar_cb=ttk.Combobox(similar_modes,textvariable=self.similar_view,values=COMMANDER_VIEWS,state="readonly",width=21);similar_cb.pack(side="left",padx=4);similar_cb.bind("<<ComboboxSelected>>",lambda e:self.render_similar())
+        self.similar_tree=app.tree(self.similar_page,("Nome","Affinità","Identità","Meccaniche in comune","Fonte"),(180,65,100,220,110))
+        app.icons.tree_column(self.similar_tree,"Identità",112);self.similar_tree.heading("#0",text="Identità")
         self.similar_tree.bind("<Double-1>",lambda e:self.choose(False));app.hover.bind(self.similar_tree,lambda row:self.similar_rows.get(row))
+        self.similar_tree.bind("<<TreeviewSelect>>",lambda e:self.select_commander("similar",self.similar_tree.selection()[0]) if self.similar_tree.selection() else None)
+        self.similar_grid=CardGrid(self.similar_page,app,lambda key:self.select_commander("similar",key),caption_lines=self.similar_caption,icon_cost=identity_cost)
+        self.similar_grid.canvas.bind("<Double-1>",lambda e:self.choose_grid("similar",e))
+
         self.commander_tabs.bind("<<NotebookTabChanged>>",lambda e:self.find_similar() if self.commander_tabs.select()==str(self.similar_page) else None)
 
         self.info=ttk.Label(right,text="Nessun mazzo caricato",style="Metric.TLabel",wraplength=730);self.info.pack(anchor="w",pady=3)
@@ -72,12 +95,45 @@ class TypicalPanel(ttk.Frame):
         self.commander_tabs.select(self.search_page);self.search_seq+=1;seq=self.search_seq;online=self.online.get()
         def done(cards):
             if seq!=self.search_seq:return
-            self.results={};self.search_tree.delete(*self.search_tree.get_children())
-            for c in cards:
-                row=self.search_tree.insert("","end",values=(c["name"],c.get("colors") or "C"));self.results[row]=c
+            self.search_cards=cards;self.search_selected=None;self.render_search(reset=True)
         self.app.run_job("Ricerca comandanti…",lambda:commander_search(self.app.db,self.app.api,q,online),done,scope=self.loading)
+    def select_commander(self,mode,key):
+        if mode=="search":self.search_selected=key
+        else:self.similar_selected=key
+    def choose_grid(self,mode,event):
+        grid=self.search_grid if mode=="search" else self.similar_grid
+        key=grid.canvas.card_at(event.x,event.y)
+        if key:self.select_commander(mode,key);grid.select(key);self.choose(False)
+    def search_caption(self,c,q,owned,visible):
+        return [c.get("type",""),"MV: "+str(c.get("cmc","—")),"Possedute: "+str(owned),cost(c)]
+    def similar_caption(self,c,q,owned,visible):
+        r=self.similar_meta.get(c["id"],{})
+        return ["Affinità: "+(str(r["score"])+"%" if r.get("score") is not None else "—"),*(r.get("shared",[])[:4]),"EDHREC" if r.get("edhrec") else "Stima dal testo",cost(c)]
+    def show_commander_view(self,mode,reset=False):
+        if mode=="search":
+            view=self.search_view.get();tree=self.search_tree;grid=self.search_grid;rows=self.results;key=self.search_selected
+        else:
+            view=self.similar_view.get();tree=self.similar_tree;grid=self.similar_grid;rows=self.similar_rows;key=self.similar_selected
+        if key not in rows:
+            key=None;self.select_commander(mode,key)
+        if view=="Elenco":
+            grid.pack_forget();tree.master.pack(fill="both",expand=True)
+            if key and tree.exists(key):tree.selection_set(key)
+        else:
+            tree.master.pack_forget();grid.pack(fill="both",expand=True)
+            grouped=[("Commander",[(i,c,1) for i,c in rows.items()])] if rows else []
+            grid.set_data(grouped,self.app.collection.counts(),{"#0"},selected=key,reset=reset,detailed=view=="Griglia dettagliata")
+    def render_search(self,reset=False):
+        self.search_tree.delete(*self.search_tree.get_children());self.results={}
+        for c in self.search_cards:
+            key=c["id"];self.results[key]=c
+            self.search_tree.insert("","end",iid=key,image=self.app.icons.strip(identity_cost(c)),values=(c["name"],""))
+        self.show_commander_view("search",reset)
     def choose(self,partner):
-        c=selected(self.similar_tree,self.similar_rows) if self.commander_tabs.select()==str(self.similar_page) else selected(self.search_tree,self.results)
+        if self.commander_tabs.select()==str(self.similar_page):
+            c=selected(self.similar_tree,self.similar_rows) if self.similar_view.get()=="Elenco" else self.similar_rows.get(self.similar_selected)
+        else:
+            c=selected(self.search_tree,self.results) if self.search_view.get()=="Elenco" else self.results.get(self.search_selected)
         if not c:return
         if partner:
             if not self.commanders or not compatible_pair(self.commanders[0],c):
@@ -86,7 +142,7 @@ class TypicalPanel(ttk.Frame):
         else:self.commanders=[c]
         self.load_seq+=1;self.data=None;self.info["text"]="Carica il mazzo tipico della nuova selezione.";self.compare.state(["disabled"]);self.link.state(["disabled"]);self.render()
         self.chosen["text"]=" / ".join(c["name"] for c in self.commanders)
-        self.similar_seq+=1;self.similar_ref=None;self.similar_data=None;self.render_similar()
+        self.similar_seq+=1;self.similar_ref=None;self.similar_data=None;self.similar_selected=None;self.render_similar()
         if self.commander_tabs.select()==str(self.similar_page):self.find_similar()
     def find_similar(self,force=False):
         if not self.commanders:
@@ -103,9 +159,9 @@ class TypicalPanel(ttk.Frame):
         self.app.run_job("Ricerca commander simili…",lambda:discover_similar(self.app.db,self.app.api,self.app.collection_tab.edhrec,cmd,ref[1],self.app.report_progress),done,fail,scope=self.loading)
     def render_similar(self):
         if not hasattr(self,"similar_tree"):return
-        self.similar_tree.delete(*self.similar_tree.get_children());self.similar_rows={}
+        self.similar_tree.delete(*self.similar_tree.get_children());self.similar_rows={};self.similar_meta={}
         if not self.similar_data:
-            self.similar_info["text"]="Apri Commander simili per analizzare la selezione.";return
+            self.similar_info["text"]="Apri Commander simili per analizzare la selezione.";self.show_commander_view("similar",True);return
         data=self.similar_data
         self.similar_info["text"]=" · ".join(data["mechanics"])+"\n"+data["source"]+f" · {data['total']} risultati (max 200) · Affinità stimata, non frequenza EDHREC"
         f=self.similar_filter.get();q=norm(self.similar_query.get())
@@ -113,14 +169,17 @@ class TypicalPanel(ttk.Frame):
             c=r["card"]
             if f=="Stessa identità" and not r["same_identity"] or f=="Colori condivisi" and not r["shared_colors"] or f=="EDHREC" and not r["edhrec"]:continue
             if q not in norm(c["name"]+" "+" ".join(r["shared"])):continue
-            row=self.similar_tree.insert("","end",values=(c["name"],str(r["score"])+"%" if r["score"] is not None else "—",c.get("colors") or "C",", ".join(r["shared"]) or "—","EDHREC + testo" if r["edhrec"] and r["shared"] else "EDHREC" if r["edhrec"] else "Stimata dal testo"));self.similar_rows[row]=c
+            key=c["id"];self.similar_rows[key]=c;self.similar_meta[key]=r
+            self.similar_tree.insert("","end",iid=key,image=self.app.icons.strip(identity_cost(c)),values=(c["name"],str(r["score"])+"%" if r["score"] is not None else "—","",", ".join(r["shared"]) or "—","EDHREC + testo" if r["edhrec"] and r["shared"] else "EDHREC" if r["edhrec"] else "Stimata dal testo"))
+        self.show_commander_view("similar")
     def load(self,force=False):
         cmd=list(self.commanders)
         if not commander_group_valid(cmd):messagebox.showinfo("Mazzo tipico","Seleziona un comandante o una coppia valida.",parent=self);return
         self.load_seq+=1;seq=self.load_seq
         def done(data):
             if seq!=self.load_seq:return
-            self.data=data;self.info["text"]=data["name"]+" · "+data["source"]+" · 100 carte"+(f" · {len(data['unresolved'])} senza dettagli" if data["unresolved"] else "")
+            self.data=data;self.info["text"]=data["name"]+" · "+data["source"]+f" · {data.get('total',sum(q for c,z,q in data['entries']))} carte"+(f" · {len(data['unresolved'])} senza dettagli" if data["unresolved"] else "")
+            if data.get("warning"):self.info["text"]+="\n"+data["warning"]
             self.compare.state(["!disabled"]);self.link.state(["!disabled"]);self.render()
         self.app.run_job("Caricamento mazzo tipico…",lambda:load_typical(self.app.collection_tab.edhrec,self.app.db,self.app.api,cmd,self.app.report_progress,force),done,scope=self.loading)
     def render(self):
@@ -212,6 +271,8 @@ class CompareWindow(tk.Toplevel):
         self.stats_data=r["statistics"];self.stats_choice["values"]=("Tutte",*(g["label"] for g in self.stats_data));self.render_stats()
         simp="—" if r["similarity"] is None else str(r["similarity"])+"%"
         self.summary["text"]=f"B · {self.target['name']}   |   {r['total_a']} / {r['total_b']} carte   ·   Comuni {r['common']}   ·   Solo A {r['only_a']}   ·   Solo B {r['only_b']}   ·   Similarità {simp}\nA {r['value_a']['price']} ({r['value_a']['priced']}/{r['total_a']} quotate)   ·   B {r['value_b']['price']} ({r['value_b']['priced']}/{r['total_b']} quotate)"
+        for d in (self.source,self.target):
+            if d.get("warning"):self.summary["text"]+="\n"+d["warning"]
         self.tree.delete(*self.tree.get_children());self.rows={};self.preview.clear();owned=self.app.collection.counts()
         for line in r["rows"]:
             c=line["card"];s=line["status"];f=self.status.get()

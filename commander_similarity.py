@@ -58,6 +58,9 @@ def mechanics(card):
 def similar_names(data):
     names=[]
     if not isinstance(data,dict):return []
+    for row in data.get("similar") or []:
+        if isinstance(row,str):names.append(row)
+        elif isinstance(row,dict) and isinstance(row.get("name"),str):names.append(row["name"])
     for group in data.get("container",{}).get("json_dict",{}).get("cardlists",[]):
         header=(str(group.get("header",""))+" "+str(group.get("tag",""))).casefold()
         if "similar" not in header and "related commander" not in header:continue
@@ -67,7 +70,7 @@ def similar_names(data):
 def related_names(service,commanders,online,progress):
     found=[];sources=[]
     for c in commanders:
-        s=slug(c["name"]);existing=service.read("deckstats_"+s+".json");cached=service.read("similar_"+s+".json")
+        s=slug(c["name"]);existing=service.read("deckstats_"+s+".json");cached=service.read("similar_v2_"+s+".json") or (service.read("similar_"+s+".json") if not online else None)
         if existing and similar_names(existing.get("data")):
             found.extend(similar_names(existing["data"]));sources.append("EDHREC (cache)")
         elif cached and (not online or time.time()-cached.get("at",0)<86400):
@@ -76,7 +79,7 @@ def related_names(service,commanders,online,progress):
             try:
                 progress("EDHREC · ricerca commander simili…")
                 raw=service.get(BASE+"/pages/commanders/"+s+".json");names=similar_names(raw)
-                service.write("similar_"+s+".json",{"at":time.time(),"names":names});found.extend(names)
+                service.write("similar_v2_"+s+".json",{"at":time.time(),"names":names});found.extend(names)
                 if names:sources.append("EDHREC")
             except Exception:
                 if cached:found.extend(cached.get("names",[]));sources.append("EDHREC (cache precedente)")

@@ -30,6 +30,40 @@ def commander_search(db,api,query,online=True):
 
 def parse_average(data,commanders):
     """Parse only explicit list data, never derive an alleged average from rankings."""
+    # Current EDHREC schema: deck.commander_v2 contains [name,quantity] pairs
+    # and deck.cards maps card types to arrays of [name,quantity] pairs.
+    # commander and commander_v2 are alternate representations, not additive.
+    if not isinstance(data,dict):raise ValueError("Risposta EDHREC non riconosciuta.")
+    body=data.get("deck")
+    if isinstance(body,dict) and isinstance(body.get("cards"),dict) and any(isinstance(v,list) for v in body["cards"].values()):
+        def pair(item):
+            if isinstance(item,str) and item.strip():return item.strip(),1
+            if isinstance(item,(list,tuple)) and len(item)==2 and isinstance(item[0],str) and item[0].strip():
+                try:q=int(item[1])
+                except (ValueError,TypeError):raise ValueError("Quantità carta EDHREC non valida.")
+                if 1<=q<=100 and (not isinstance(item[1],float) or item[1]==q):return item[0].strip(),q
+            raise ValueError("Riga carta EDHREC non riconosciuta.")
+        declared=body.get("commander_v2") or body.get("commander") or body.get("commanders")
+        expected={norm(c["name"]) for c in commanders}
+        if declared is not None:
+            if not isinstance(declared,list):raise ValueError("Formato comandante EDHREC non riconosciuto.")
+            names=[pair(x) for x in declared]
+            if {norm(n) for n,q in names}!=expected or any(q!=1 for n,q in names) or len(names)!=len(expected):
+                raise ValueError("EDHREC ha restituito un mazzo di comandanti diversi da quelli selezionati.")
+        cards=Counter();labels={}
+        for group,items in body["cards"].items():
+            if not isinstance(items,list):raise ValueError("Gruppo carte EDHREC non riconosciuto.")
+            for item in items:
+                name,q=pair(item);key=norm(name)
+                if key in expected:continue
+                cards[key]+=q;labels[key]=name
+        if not cards:raise ValueError("EDHREC non ha restituito carte nel mazzo tipico.")
+        # The source can occasionally be incomplete. Only accept partial explicit
+        # lists with a matching declared commander; never pad or invent cards.
+        count=sum(cards.values())+len(commanders)
+        if count!=100 and (declared is None or not 1<=count<=200):
+            raise ValueError(f"Lista EDHREC non riconosciuta: {count} carte.")
+        return [(labels[k],q) for k,q in cards.items()]
     containers=[data,data.get("container",{}),data.get("container",{}).get("json_dict",{}),data.get("data",{})]
     candidates=[]
     for d in containers:
@@ -127,7 +161,10 @@ def load_typical(service,db,api,commanders,progress=lambda _:None,force=False):
             unresolved.append(name)
             c={"name":name,"id":"unresolved:"+norm(name),"type":"","unresolved":True}
         entries.append((c,"Mazzo",q))
-    return {"name":"Mazzo tipico · "+" / ".join(c["name"] for c in commanders),"format":"Commander","source":source,"slug":sl,"url":"https://edhrec.com/commanders/"+sl+"/group-slug/average-deck","unresolved":unresolved,"commanders":[c["id"] for c in commanders],"entries":entries}
+    total=sum(q for c,z,q in entries)
+    warning="" if total==100 else f"EDHREC ha pubblicato {total} carte anziché 100; quantità mantenute senza correzioni."
+    if warning:source+=f" · lista da {total} carte"
+    return {"name":"Mazzo tipico · "+" / ".join(c["name"] for c in commanders),"format":"Commander","source":source,"warning":warning,"total":total,"slug":sl,"url":"https://edhrec.com/commanders/"+sl+"/average-deck","unresolved":unresolved,"commanders":[c["id"] for c in commanders],"entries":entries}
 
 def compare_decks(a,b,scope="Main + Commander",owned=None):
     if scope not in SCOPES:raise ValueError("Zona di confronto non valida.")

@@ -1,5 +1,17 @@
-MTG DECK STUDIO — versione 3.3
+MTG DECK STUDIO — versione 3.4
 ============================
+
+NOVITÀ 3.4 — MAZZI TIPICI E VISTE COMMANDER
+- Corretto il parser del formato attuale EDHREC: gruppi per tipo,
+  quantità originali, comandanti singoli o coppie. Il collegamento
+  apre l'Average Deck senza filtro. La correzione vale anche per Compare.
+- Se EDHREC restituisce una lista esplicita con un totale diverso
+  da 100, viene mostrata con un avviso, senza inventare carte.
+- Ricerca e Commander simili hanno un selettore indipendente:
+  Elenco, Griglia (sole immagini), Griglia dettagliata.
+  Identità di colore con simboli nell'elenco e nei dettagli.
+- Supporto alle raccomandazioni esplicite EDHREC nel formato attuale.
+- Aggiornamento condiviso tra desktop e web; dati locali invariati.
 
 NOVITÀ 3.3 — STATISTICHE COMPARE E COMMANDER SIMILI
 - In Compare, apri la scheda Statistiche A / B. Ogni metrica

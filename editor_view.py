@@ -124,8 +124,9 @@ class GridCanvas(tk.Canvas):
 class CardGrid(ttk.Frame):
     """Responsive scrollable full-card thumbnails; image downloads only near viewport."""
     W,H=156,218
-    def __init__(self,parent,app,on_select):
+    def __init__(self,parent,app,on_select,caption_lines=None,icon_cost=None):
         super().__init__(parent);self.app=app;self.on_select=on_select
+        self.caption_lines=caption_lines or tile_lines;self.icon_cost=icon_cost or (lambda card:card.get("mana",""))
         self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.detailed=False
         self.photos={};self.futures={};self.failed=set();self.image_items={};self.boxes={};self.timer=None;self.resize_timer=None;self.last_width=0
         toolbar=ttk.Frame(self);toolbar.pack(fill="x",pady=(0,4))
@@ -169,7 +170,7 @@ class CardGrid(ttk.Frame):
         cv.delete("all");self.image_items={};self.boxes={}
         width=max(self.W+20,cv.winfo_width());gap=12 if self.detailed else 8;cols=max(1,(width-gap)//(self.W+gap))
         # Optional metadata lines fit inside a fixed tile in each layout.
-        lines_count=max((len(tile_lines(c,q,self.counts.get(c["id"],0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0) if self.detailed else 0
+        lines_count=max((len(self.caption_lines(c,q,self.counts.get(c["id"],0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0) if self.detailed else 0
         mana_height=22 if self.detailed and "#0" in self.visible else 0
         tile_h=tile_height(self.H,lines_count,mana_height,self.detailed)
         y=12
@@ -194,10 +195,10 @@ class CardGrid(ttk.Frame):
                     cv.create_text(x+7,top+self.H+9,text=title if len(title)<=45 else title[:42]+"…",fill="#edf3fb",font=("Segoe UI",9,"bold"),width=self.W-14,anchor="nw",tags=(tag,))
                     yy=top+self.H+46
                     if "#0" in self.visible:
-                        icon=self.app.icons.strip(card.get("mana",""))
+                        icon=self.app.icons.strip(self.icon_cost(card))
                         if icon:cv.create_image(x+7,yy,anchor="nw",image=icon,tags=(tag,))
                         yy+=mana_height
-                    for line in tile_lines(card,qty,self.counts.get(card["id"],0),self.visible):
+                    for line in self.caption_lines(card,qty,self.counts.get(card["id"],0),self.visible):
                         cv.create_text(x+7,yy,text=line if len(line)<=26 else line[:23]+"…",fill="#a9bacb",font=("Segoe UI",9),anchor="nw",tags=(tag,))
                         yy+=17
             y+=math.ceil(len(rows)/cols)*(tile_h+gap)+10

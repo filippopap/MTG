@@ -66,6 +66,8 @@ class SimilarTests(unittest.TestCase):
         self.assertNotIn("other",[x["card"]["id"] for x in r["rows"]])
         self.assertNotIn("ETB",mechanics(self.generic))
         self.api.search.assert_not_called()
+    def test_explicit_top_level_similar(self):
+        self.assertEqual(similar_names({"similar":["Leader",{"name":"Other"},"Leader"]}),["Leader","Other"])
     def test_edhrec_explicit_not_fake_score(self):
         self.ed.write("similar_leader.json",{"at":0,"names":["Spell"]})
         r=discover_similar(self.db,self.api,self.ed,[CMD],False)

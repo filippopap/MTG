@@ -101,7 +101,7 @@ class WebTests(unittest.TestCase):
         response=self.client.get("/api/typical/commanders",params={"q":"Leader","online":False})
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()["cards"][0]["id"],"cmd")
-        with patch("commander_data.EDHREC.get",return_value={"deck":["1 Leader","99 Green"]}):
+        with patch("commander_data.EDHREC.get",return_value={"deck":{"commander":["Leader"],"commander_v2":[["Leader",1]],"cards":{"Creature":[["Green",99]]}}}):
             r=self.client.get("/api/typical",params={"commanders":"cmd"})
             self.assertEqual(r.status_code,200,r.text);self.assertEqual(sum(x["quantity"] for x in r.json()["entries"]),100)
             r=self.req("POST","/api/compare",{"source_deck":a,"target_commanders":["cmd"]})
