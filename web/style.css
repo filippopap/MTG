@@ -35,3 +35,9 @@ dialog.import-modal[open]{display:flex;flex-direction:column;height:min(88vh,780
 .import-footer p:empty{display:none}
 .import-footer p{margin:0}
 .import-footer .row{justify-content:flex-end;flex-wrap:wrap}
+.edhrec-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));align-items:start;gap:12px}
+.edhrec-tile{min-width:0;text-align:left;display:flex;flex-direction:column;gap:4px;padding:4px}
+.edhrec-tile img,.edhrec-tile .placeholder{width:100%;aspect-ratio:0.714;object-fit:contain}
+.edhrec-caption{display:flex;flex-direction:column;gap:3px;padding:5px;line-height:1.25;overflow-wrap:anywhere}
+.edhrec-selected{outline:2px solid var(--accent);outline-offset:-2px}
+.edhrec-row{cursor:pointer}

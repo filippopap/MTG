@@ -1,5 +1,14 @@
-MTG DECK STUDIO WEB — 3.6
+MTG DECK STUDIO WEB — 3.7
 ========================
+
+NOVITÀ 3.7 — TRE VISTE NELLE RACCOMANDAZIONI EDHREC
+- EDHREC confronto e EDHREC suggerimenti: menu Vista con Elenco,
+  Griglia (solo immagini), Griglia dettagliata (immagini e statistiche).
+- Mantiene la ricerca e i filtri. Seleziona una carta e apri Dettagli
+  carta; nei suggerimenti usa + Aggiungi al Main.
+- Preferenze indipendenti per le due schede, condivise via SQLite
+  tra desktop e web. Le immagini mancanti mantengono il nome.
+- In desktop le colonne visibili regolano anche i dettagli della griglia.
 
 NOVITÀ 3.6 — TAVOLO DI PROVA PIÙ AMPIO E IMPORTAZIONE
 - Opzioni > Visualizzazione: Mostra barra mana manuale e Mostra barra

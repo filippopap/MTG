@@ -15,7 +15,7 @@ from shared.card_display import market_total, price_text, enrich_cards, load_col
 from shared.card_preview import PreviewService
 from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
-from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES
+from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
 from practice.options import load_automation, load_options, save_options
 from practice.tokens import token_specs, fetch_related, may_have_related
@@ -43,6 +43,8 @@ class LotForm(BaseModel):quantity:int=Field(ge=0,le=1000000)
 class LayoutForm(BaseModel):
     view:str;group:str;sort:str;direction:str
     columns:list[str]|None=None
+class EDHRECViewForm(BaseModel):
+    mode:str;view:str
 class CompareForm(BaseModel):
     source_deck:int|None=None
     source_commanders:list[str]=Field(default_factory=list,max_length=2)
@@ -308,6 +310,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             tags=[f"{n} ({q})" for n,q in cached["tags"]] if cached and cached.get("tags") else inferred_tags(c)
             output.append({"card":c,"owned":counts.get(c["id"],0),"rank":ranks.get(norm(c["name"]),{}),"tags":tags,"tag_source":"EDHREC (cache)" if cached and cached.get("tags") else "Stimati dal testo"})
         return {"cards":output,"source":source,"next":page+1 if len(ordered)>(page+1)*50 else None}
+    @app.put("/api/edhrec/view")
+    def edhrec_view(data:EDHRECViewForm):
+        return save_edhrec_view(db,data.mode,data.view)
     @app.get("/api/decks/{did}/edhrec")
     def recommendations(did:int,force:bool=False):
         d=deck(did);e=db.deck_entries(did);cmd=[c for c,z,q in e if z=="Comandante" for _ in range(q)]
@@ -315,7 +320,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         data,slug,source=load_comparison(edhrec,cmd,force=force);rows,tags,total=parse_edhrec(data);cards,error=resolve_cards(db,api,rows,e,lambda x:None,force)
         counts=store.counts();main={norm(c["name"]):q for c,z,q in e if z=="Mazzo"};suggest=suggestion_rows(rows,cards,e,d["format"])
         def payload(k,r,c):return {**r,"card":c,"owned":counts.get(c["id"],0) if c else 0,"in_deck":main.get(k,0)}
-        return {"source":source,"error":error,"tags":tags,"total":total,"comparison":[payload(k,r,cards.get(k)) for k,r in sorted(rows.items(),key=lambda x:-(x[1]["pct"] or 0))],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
+        return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(db),"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
     @app.get("/api/typical/commanders")
     def typical_commanders(q:str=Query("",max_length=150),online:bool=True):
         return {"cards":commander_search(db,api,q,online)}

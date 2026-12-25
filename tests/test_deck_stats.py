@@ -52,3 +52,26 @@ class StatsTests(unittest.TestCase):
         self.assertTrue(candidate_error(companion,ctx,2))
         ctx=context_for([(commander,"Comandante",1),(companion,"Companion",1)],"Commander","Companion")
         self.assertTrue(candidate_error(companion,ctx))
+
+    def test_edhrec_views_are_independent(self):
+        from pathlib import Path
+        from core.catalog import DB
+        from shared.deck_stats import edhrec_views,save_edhrec_view
+        with tempfile.TemporaryDirectory() as d:
+            db=DB(Path(d)/"test.sqlite3")
+            self.assertEqual(edhrec_views(db),{"comparison":"Elenco","suggestions":"Elenco"})
+            save_edhrec_view(db,"comparison","Griglia")
+            save_edhrec_view(db,"suggestions","Griglia dettagliata")
+            self.assertEqual(edhrec_views(db),{"comparison":"Griglia","suggestions":"Griglia dettagliata"})
+            with self.assertRaises(ValueError):save_edhrec_view(db,"comparison","Sconosciuta")
+            with self.assertRaises(ValueError):save_edhrec_view(db,"wrong","Griglia")
+
+    def test_edhrec_grid_metrics_and_comparison(self):
+        from shared.deck_stats import comparison_rows,edhrec_caption
+        c=legal("a","A","Creature","G")
+        b=legal("b","B","Creature","G")
+        rows,_,_=parse_edhrec({"container":{"json_dict":{"cardlists":[{"header":"Creatures","cardviews":[{"name":"A","label":"90%","lift":1.2}]}]}}})
+        res=comparison_rows(rows,{"a":c},[(b,"Mazzo",1)])
+        self.assertEqual([(k,r["pct"],q) for k,r,_,q in res],[("a",90,0),("b",None,1)])
+        lines=edhrec_caption({**c,"_edhrec":{**rows["a"],"in_deck":0}},1,2,{"Inclusione %","Lift ×","Possedute"})
+        self.assertEqual(lines,["Inclusione: 90.0%","Lift: 1.20×","Possedute: 2"])

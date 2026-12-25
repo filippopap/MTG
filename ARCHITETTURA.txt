@@ -1,4 +1,4 @@
-MTG DECK STUDIO 3.6 — ARCHITETTURA
+MTG DECK STUDIO 3.7 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher compatibili.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
@@ -18,3 +18,7 @@ Non copiare il DB in questa cartella di sorgenti.
 
 Preferenze di visualizzazione del tavolo: practice/options.py.
 Test dei controlli web senza browser: node tests/test_practice_ui.js.
+
+EDHREC: shared/deck_stats.py condivide ordinamento, preferenze di vista e
+confronto; shared/editor_view.py riutilizza CardGrid. Web: statistics.js
+renderizza le tre viste e usa /api/edhrec/view per conservarle.

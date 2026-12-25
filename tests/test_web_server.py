@@ -177,3 +177,23 @@ class WebTests(unittest.TestCase):
         for name in ("common","decks","collection","statistics","typical","compare","practice"):
             self.assertEqual(self.client.get(f"/static/js/{name}.js").status_code,200)
         self.assertEqual(self.client.get("/static/../web_auth.json").status_code,404)
+
+    def test_edhrec_view_api_and_shared_prefs(self):
+        from unittest.mock import patch
+        from shared.deck_stats import edhrec_views
+        self.login()
+        self.assertEqual(self.req("PUT","/api/edhrec/view",{"mode":"comparison","view":"Griglia"}).status_code,200)
+        self.assertEqual(self.req("PUT","/api/edhrec/view",{"mode":"suggestions","view":"Griglia dettagliata"}).status_code,200)
+        self.assertEqual(self.req("PUT","/api/edhrec/view",{"mode":"comparison","view":"Non valida"}).status_code,400)
+        expected={"comparison":"Griglia","suggestions":"Griglia dettagliata"}
+        self.assertEqual(edhrec_views(self.db),expected)
+        d=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test","Commander"))
+        self.db.add_many(d,[("cmd","Comandante",1),("g","Mazzo",1)])
+        extra=legal("extra","Extra","Creature","G");self.db.upsert([extra])
+        fixture={"container":{"json_dict":{"cardlists":[{"header":"Creatures","cardviews":[{"name":"Extra","label":"75%"}]}]}}}
+        with patch("webapp.server.load_comparison",return_value=(fixture,"leader","cache")),patch("webapp.server.resolve_cards",return_value=({"green":self.green,"extra":extra},None)):
+            result=self.client.get(f"/api/decks/{d}/edhrec")
+            self.assertEqual(result.status_code,200,result.text)
+            payload=result.json();self.assertEqual(payload["views"],expected)
+            self.assertEqual([x["name"] for x in payload["suggestions"]],["Extra"])
+            self.assertEqual([(x["name"],x["in_deck"]) for x in payload["comparison"]],[("Extra",0),("Green",1)])

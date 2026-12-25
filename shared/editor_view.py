@@ -79,7 +79,7 @@ class CardGrid(ttk.Frame):
                 image_key=self.image_key(card)
                 photo=self.photos.get(image_key)
                 if not photo:
-                    cv.create_text(x+self.W/2,top+self.H/2,text="Immagine non disponibile" if image_key in self.failed else "Caricamento…",fill="#9aa9bd",tags=(tag,),width=self.W-10)
+                    cv.create_text(x+self.W/2,top+self.H/2,text=card.get("name","")+"\nImmagine non disponibile" if image_key in self.failed or card.get("unresolved") else "Caricamento…",fill="#9aa9bd",tags=(tag,),width=self.W-10)
                 image=cv.create_image(x+self.W/2,top+4,anchor="n",image=photo or "",tags=(tag,))
                 self.image_items[key]=image
                 if self.detailed:

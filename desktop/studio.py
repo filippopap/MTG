@@ -97,13 +97,16 @@ class Studio(tk.Tk):
             self.market_pending.difference_update(candidates);fresh,error=result
             for other in self.card_lists:
                 if not other.winfo_exists():continue
+                changed=False
                 for iid,c in list(other._card_rows.items()):
                     if not other.exists(iid):continue
                     new=fresh.get(c.get("id"))
                     if not new:continue
                     if c.get("printing_id") and new.get("printing_id")!=c.get("printing_id"):continue
-                    c.update(new)
+                    c.update(new);changed=True
                     for name,v in zip(EXTRA_COLUMNS,extra_values(c)):other.set(iid,name,v)
+                callback=getattr(other,"_on_market_changed",None)
+                if changed and callback:callback()
             if getattr(self,"deck",None) and fresh:
                 if any(c.get("id") in fresh for c,z,q in self.entries.values()):self.refresh_entries()
                 entries=self.db.deck_entries(self.deck)

@@ -130,7 +130,8 @@ def column_dialog(app,tree,layout_key=None,on_change=None):
         for other in app.card_lists:
             if other.winfo_exists() and other._column_key==tree._column_key:apply_columns(other,visible)
         win.destroy()
-        if on_change:on_change()
+        callback=on_change or getattr(tree,"_on_columns_changed",None)
+        if callback:callback()
         elif editor_vars:app.refresh_entries()
     def defaults():
         for c,v in vars.items():v.set(c in tree._defaults)

@@ -8,6 +8,9 @@ from tkinter import ttk,messagebox
 from core.collection_data import norm,commander_group_valid,candidate_error,context_for,identity
 from services.commander_data import BASE,slug,tag_extract
 from desktop.loading_ui import LoadingBanner
+from core.layout import VIEWS,load_layout,save_layout,tile_lines
+from shared.editor_view import CardGrid
+from shared.card_preview import PreviewPanel
 
 LABELS={"Mazzo":"Main","Comandante":"Commander","Sideboard":"Sideboard","Companion":"Companion","Maybeboard":"Maybeboard"}
 COLOR_LABELS={"W":"Bianco","U":"Blu","B":"Nero","R":"Rosso","G":"Verde","C":"Incolore"}
@@ -139,6 +142,44 @@ def suggestion_rows(rows,cards,entries,fmt,kind="Tutte",query=""):
         selected.append((key,r,c))
     return sorted(selected,key=lambda item:(item[1]["pct"] is None,-(item[1]["pct"] or 0),-(item[1]["num"] or 0),item[1]["name"].casefold()))
 
+EDHREC_VIEW_KEYS={"comparison":"edhrec_compare","suggestions":"edhrec_suggestions"}
+
+def edhrec_views(db):
+    return {mode:load_layout(db,key)["view"] for mode,key in EDHREC_VIEW_KEYS.items()}
+
+def save_edhrec_view(db,mode,view):
+    if mode not in EDHREC_VIEW_KEYS or view not in VIEWS:raise ValueError("Vista EDHREC non valida.")
+    key=EDHREC_VIEW_KEYS[mode]
+    prefs=load_layout(db,key);prefs["view"]=view;save_layout(db,prefs,key)
+    return edhrec_views(db)
+
+def comparison_rows(rows,cards,entries):
+    """Same comparison source for desktop and web, including Main cards without EDHREC data."""
+    main={norm(c["name"]):(c,q) for c,z,q in entries if z=="Mazzo"}
+    all_rows=dict(rows)
+    for key,(c,q) in main.items():
+        all_rows.setdefault(key,dict(name=c["name"],pct=None,synergy=None,lift=None,num=None,den=None,group="Dato non disponibile"))
+    result=[]
+    for key,r in sorted(all_rows.items(),key=lambda item:(item[1]["pct"] is None,-(item[1]["pct"] or 0),item[1]["name"].casefold())):
+        c=cards.get(key) or (main[key][0] if key in main else None)
+        result.append((key,r,c,main[key][1] if key in main else 0))
+    return result
+
+def edhrec_values(r):
+    return ("—" if r.get("pct") is None else f'{r["pct"]:.1f}',
+            "—" if r.get("lift") is None else f'{r["lift"]:.2f}×',
+            "—" if r.get("synergy") is None else f'{r["synergy"]:+.1f}',
+            r.get("num") if r.get("num") is not None else "—")
+
+def edhrec_caption(card,qty,owned,visible):
+    """Compact metrics below the full image; respect the selected list columns."""
+    r=card.get("_edhrec",{});pct,lift,syn,n=edhrec_values(r)
+    metrics=(("Inclusione %","Inclusione: "+(pct+"%" if pct!="—" else pct)),
+             ("Lift ×","Lift: "+lift),("Sinergia %","Sinergia: "+(syn+"%" if syn!="—" else syn)),
+             ("Mazzi","Mazzi: "+str(n)),("Nel mazzo","Nel mazzo: "+str(r.get("in_deck",0))),
+             ("Categoria",str(r.get("group","—"))))
+    return [text for col,text in metrics if col in visible]+tile_lines(card,qty,owned,visible)
+
 def resolve_cards(db,api,rows,entries,progress,force=False):
     local={key:db.find(row["name"]) for key,row in rows.items()}
     for c,z,q in entries:local.setdefault(norm(c["name"]),c)
@@ -151,7 +192,7 @@ def resolve_cards(db,api,rows,entries,progress,force=False):
 
 class DeckStatsWindow(tk.Toplevel):
     def __init__(self,app,deck,entries,owned):
-        super().__init__(app);self.app=app;self.deck=deck;self.entries=list(entries);self.owned=owned;self.rows={};self.card_map={};self.suggest_selection={};self.slug=None;self.seq=0
+        super().__init__(app);self.app=app;self.deck=deck;self.entries=list(entries);self.owned=owned;self.rows={};self.card_map={};self.suggest_selection={};self.slug=None;self.seq=0;self.edhrec_grids={};self.edhrec_modes={};self.edhrec_meta={};self.detail_window=None
         self.title("EDHREC e statistiche · "+deck["name"]);self.geometry("1150x800");self.minsize(800,620);self.transient(app)
         outer=app.frame(self,padding=14);outer.pack(fill="both",expand=True)
         header=app.frame(outer);header.pack(fill="x")
@@ -223,6 +264,7 @@ class DeckStatsWindow(tk.Toplevel):
         self.tree=self.app.card_tree(p,("Nome","Inclusione %","Lift ×","Sinergia %","Mazzi","Nel mazzo","Possedute","Categoria","Tipo"),(215,100,75,95,85,80,85,170,140),"edhrec_compare",auto=lambda:False)
         self.tree.column("Nome",stretch=True);self.tree.column("Categoria",stretch=True)
         self.app.hover.bind(self.tree,lambda row:self.tree._card_rows.get(row))
+        self.build_result_views(p,self.tree,"comparison")
     def build_suggestions(self,p):
         ttk.Label(p,text=" · ".join(c["name"] for c in self.commanders) or "Nessun comandante impostato",style="Head.TLabel").pack(anchor="w")
         self.suggest_loading=LoadingBanner(p,"In attesa");self.suggest_loading.pack(fill="x",pady=7)
@@ -234,17 +276,83 @@ class DeckStatsWindow(tk.Toplevel):
         self.app.button(bar,"Aggiorna",lambda:self.fetch(True)).pack(side="right")
         self.app.button(bar,"Apri EDHREC",self.open_site).pack(side="right",padx=5)
         self.suggest_info=ttk.Label(p,text="",style="Muted.TLabel",wraplength=1050);self.suggest_info.pack(anchor="w",pady=(0,6))
+        self.suggest_footer=self.app.frame(p);self.suggest_footer.pack(side="bottom",fill="x",pady=(6,0))
+        self.add_button=self.app.button(self.suggest_footer,"+ Aggiungi al Main",self.add_suggestion,True);self.add_button.pack(side="right")
         self.suggest_tree=self.app.card_tree(p,("Nome","Tipo","Inclusione %","Mazzi","Lift ×","Sinergia %","Possedute","Categoria"),(230,150,95,85,75,90,85,160),"edhrec_suggestions",auto=lambda:False)
         self.app.hover.bind(self.suggest_tree,lambda row:self.suggest_selection.get(row))
-        self.app.button(p,"+ Aggiungi al Main",self.add_suggestion,True).pack(anchor="e",pady=(6,0))
+        self.build_result_views(p,self.suggest_tree,"suggestions")
+    def build_result_views(self,parent,tree,mode):
+        # Put the selector next to the existing list tools, not inside the
+        # scrollable list. It keeps both the source data and search filters.
+        toolbar=self.app.frame(parent)
+        toolbar.pack(fill="x",pady=(0,4),before=tree.master)
+        ttk.Label(toolbar,text="Vista").pack(side="left")
+        choice=tk.StringVar(value=edhrec_views(self.app.db)[mode]);self.edhrec_modes[mode]=choice
+        combo=ttk.Combobox(toolbar,textvariable=choice,values=VIEWS,state="readonly",width=21)
+        combo.pack(side="left",padx=5);combo.bind("<<ComboboxSelected>>",lambda e:self.change_result_view(mode))
+        self.app.button(toolbar,"Dettagli carta",lambda:self.show_result_details(mode)).pack(side="right")
+        grid=CardGrid(parent,self.app,lambda key:self.select_result(mode,key),caption_lines=edhrec_caption)
+        self.edhrec_grids[mode]=grid;self.edhrec_meta[mode]={}
+        grid.canvas.bind("<Double-1>",lambda e:self.result_grid_details(mode,e))
+        grid.canvas.bind("<Button-3>",lambda e:self.result_grid_details(mode,e))
+        tree.bind("<Double-1>",lambda e:self.show_result_details(mode))
+        tree.bind("<<TreeviewSelect>>",lambda e:self.result_tree_select(mode))
+        tree._on_columns_changed=lambda:self.apply_result_view(mode)
+        tree._on_market_changed=lambda:self.apply_result_view(mode)
+    def result_tree(self,mode):
+        return self.tree if mode=="comparison" else self.suggest_tree
+    def result_tree_select(self,mode):
+        tree=self.result_tree(mode);selection=tree.selection()
+        self.edhrec_grids[mode].select(selection[0] if selection else None)
+        if mode=="suggestions":self.add_button.state(["!disabled"] if selection and selection[0] in self.suggest_selection else ["disabled"])
+    def select_result(self,mode,key):
+        tree=self.result_tree(mode)
+        if key and tree.exists(key):
+            tree.selection_set(key);tree.focus(key);self.result_tree_select(mode)
+    def result_grid_details(self,mode,event):
+        key=self.edhrec_grids[mode].canvas.card_at(event.x,event.y)
+        if key:self.select_result(mode,key);self.show_result_details(mode)
+    def show_result_details(self,mode):
+        tree=self.result_tree(mode);keys=tree.selection()
+        card=tree._card_rows.get(keys[0]) if keys else None
+        if not card:return
+        self.app.hover.hide()
+        if self.detail_window and self.detail_window.winfo_exists():self.detail_window.destroy()
+        win=self.detail_window=tk.Toplevel(self);win.title(card["name"]);win.geometry("730x480");win.transient(self)
+        panel=PreviewPanel(win,self.app.preview_service,self.app.icons,large=True);panel.pack(fill="both",expand=True);panel.show(card)
+    def change_result_view(self,mode):
+        save_edhrec_view(self.app.db,mode,self.edhrec_modes[mode].get())
+        self.apply_result_view(mode)
+    def apply_result_view(self,mode):
+        tree=self.result_tree(mode);grid=self.edhrec_grids[mode]
+        self.app.hover.hide()
+        selection=tree.selection();key=selection[0] if selection else None
+        view=self.edhrec_modes[mode].get()
+        if view=="Elenco":
+            grid.pack_forget();tree.master.pack(fill="both",expand=True)
+            if key:tree.see(key)
+        else:
+            tree.master.pack_forget();grid.pack(fill="both",expand=True)
+            rows=[];counts={}
+            for iid in tree.get_children():
+                meta=self.edhrec_meta[mode][iid];card=tree._card_rows.get(iid)
+                c={**(card or {"id":"unresolved:"+iid,"name":meta["name"],"unresolved":True}),"_edhrec":meta}
+                rows.append((iid,c,1));counts[c["id"]]=meta["owned"]
+            visible=set(tree["displaycolumns"])
+            grid.set_data([("Carte",rows)] if rows else [],counts,visible,selected=key,detailed=view=="Griglia dettagliata")
+        self.result_tree_select(mode)
     def render_suggestions(self):
         if not hasattr(self,"suggest_tree"):return
-        self.suggest_tree.delete(*self.suggest_tree.get_children());self.suggest_selection={}
+        tree=self.suggest_tree;selected=tree.selection();key_before=selected[0] if selected else None
+        tree.delete(*tree.get_children());tree._card_rows.clear();self.suggest_selection={};self.edhrec_meta["suggestions"]={}
         self.owned=self.app.collection.counts()
         subset=suggestion_rows(self.rows,self.card_map,self.entries,self.deck["format"],self.suggest_type.get(),self.suggest_query.get())
         for key,r,c in subset:
-            iid=self.app.card_insert(self.suggest_tree,c,(r["name"],c.get("type","—"),"—" if r["pct"] is None else f'{r["pct"]:.1f}',r["num"] if r["num"] is not None else "—","—" if r.get("lift") is None else f'{r["lift"]:.2f}×',"—" if r["synergy"] is None else f'{r["synergy"]:+.1f}',self.owned.get(c["id"],0),r["group"]))
-            self.suggest_selection[iid]=c
+            pct,lift,syn,n=edhrec_values(r);owned=self.owned.get(c["id"],0)
+            iid=self.app.card_insert(tree,c,(r["name"],c.get("type","—"),pct,n,lift,syn,owned,r["group"]),iid=key)
+            self.suggest_selection[iid]=c;self.edhrec_meta["suggestions"][iid]={**r,"owned":owned,"in_deck":0}
+        if key_before and tree.exists(key_before):tree.selection_set(key_before)
+        self.apply_result_view("suggestions")
         unresolved=sum(not self.card_map.get(key) for key in self.rows)
         self.suggest_info["text"]=f"{len(subset)} suggerimenti legali e assenti dalle zone del mazzo · ordinati per inclusione. Fonte: raccomandazioni disponibili EDHREC."+ (f" {unresolved} carte non riconosciute." if unresolved else "")
     def add_suggestion(self):
@@ -288,24 +396,20 @@ class DeckStatsWindow(tk.Toplevel):
         self.app.run_job("Caricamento statistiche EDHREC…",work,done,fail,scope=self.loading)
     def render_edhrec(self):
         if not hasattr(self,"tree"):return
-        self.tree.delete(*self.tree.get_children())
+        tree=self.tree;selection=tree.selection();key_before=selection[0] if selection else None
+        tree.delete(*tree.get_children());tree._card_rows.clear();self.edhrec_meta["comparison"]={}
         main={norm(c["name"]):(c,q) for c,z,q in self.entries if z=="Mazzo"}
-        # Look up owned copies by name in a single local inventory pass.
         owned={norm(c["name"]):q for c,q in self.app.collection.cards()}
-        rows=dict(self.rows)
-        for key,(c,q) in main.items():
-            rows.setdefault(key,dict(name=c["name"],pct=None,synergy=None,lift=None,num=None,den=None,group="Dato non disponibile"))
         view=self.view.get();query=norm(self.search.get())
-        subset=sorted(rows.items(),key=lambda item:(item[1]["pct"] is None,-(item[1]["pct"] or 0),item[1]["name"].casefold()))
-        for key,r in subset:
+        for key,r,c,qty in comparison_rows(self.rows,self.card_map,self.entries):
             if query not in norm(r["name"]):continue
-            present=key in main
+            present=qty>0
             if view=="Già nel mazzo" and not present or view=="Suggerite assenti" and present or view=="Mie carte senza dato EDHREC" and (not present or r["pct"] is not None):continue
-            pct="—" if r["pct"] is None else f'{r["pct"]:.1f}'
-            syn="—" if r["synergy"] is None else f'{r["synergy"]:+.1f}'
-            lift="—" if r.get("lift") is None else f'{r["lift"]:.2f}×'
-            c=self.card_map.get(key) or (main[key][0] if present else None)
-            self.app.card_insert(self.tree,c,(r["name"],pct,lift,syn,r["num"] if r["num"] is not None else "—",main[key][1] if present else 0,owned.get(key,0),r["group"],c.get("type","—") if c else "—"))
+            pct,lift,syn,n=edhrec_values(r)
+            iid=self.app.card_insert(tree,c,(r["name"],pct,lift,syn,n,qty,owned.get(key,0),r["group"],c.get("type","—") if c else "—"),iid=key)
+            self.edhrec_meta["comparison"][iid]={**r,"owned":owned.get(key,0),"in_deck":qty}
+        if key_before and tree.exists(key_before):tree.selection_set(key_before)
+        self.apply_result_view("comparison")
         matched=sum(k in self.rows for k in main)
         known=[self.rows[k]["pct"] for k in main if k in self.rows and self.rows[k]["pct"] is not None]
         avg=f" · inclusione media delle {len(known)} carte con dato: {sum(known)/len(known):.1f}%" if known else ""
