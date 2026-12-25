@@ -20,6 +20,7 @@ from collection_data import CollectionStore, context_for, candidate_error, ident
 from collection_ui import CollectionPanel
 from loading_ui import JobTracker, LoadingBanner
 from deck_stats import DeckStatsWindow
+from token_data import related_token_parts
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
@@ -37,11 +38,11 @@ def compact(c):
     faces = c.get("card_faces") or []
     return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
                 type=c.get("type_line", ""), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
-                cmc=c.get("cmc",0), colors="".join(c.get("color_identity",[])),
+                cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),
                 url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
-                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), **preview_metadata(c))
+                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c))
 
 class DB:
     def __init__(self, path):

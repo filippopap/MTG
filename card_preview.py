@@ -190,7 +190,7 @@ class PreviewService:
         return paths
     def load(self,card):
         result={"paths":[],"rules":None,"warnings":[],"face_names":[],"url":card.get("url","")}
-        if card.get("is_token") or not card.get("id"):return {**result,"rules":[],"warnings":["Pedina personalizzata: nessuna immagine o ruling ufficiale."]}
+        if not card.get("id") or (card.get("is_token") and not card.get("images")):return {**result,"rules":[],"warnings":["Pedina personalizzata: nessuna immagine o ruling ufficiale."]}
         key=card["id"]
         try:meta=self.metadata(card)
         except Exception:
@@ -268,7 +268,7 @@ class PreviewPanel(ttk.Frame):
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
         self.replace(self.oracle,card.get("mana","")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
         self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
-        if card.get("is_token") or not card.get("id"):
+        if not card.get("id") or (card.get("is_token") and not card.get("images")):
             self.finish({"paths":[],"rules":[],"warnings":["Pedina personalizzata: nessun ruling ufficiale."],"url":""},serial);return
         future=self.service.request(card)
         self.await_result(future,serial)

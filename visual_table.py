@@ -1,9 +1,10 @@
 """Original visual tabletop for manual deck practice."""
 from __future__ import annotations
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from image_render import render_photo, rotate_clockwise, HD_AVAILABLE
 from card_preview import PreviewPanel
+from token_data import token_specs, token_label, fetch_related, may_have_related
 from loading_ui import LoadingBanner
 from practice_options import save_automation, DEFAULT_AUTOMATION
 from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
@@ -38,7 +39,7 @@ class ArtCache:
         self.owner=owner;self.service=service;self.changed=changed;self.progress=progress;self.waiting={};self.paths={};self.photos={};self.timer=owner.after(100,self.poll)
     def get(self,p,height,face=0):
         key=p.card.get("id")
-        if p.token or not key:return None
+        if not key or (p.token and not p.card.get("images")):return None
         if key not in self.paths:
             if key not in self.waiting:
                 f=self.service.request_art(p.card)
@@ -126,9 +127,9 @@ class CardLane(ttk.Frame):
                 tone="#24484b" if p.token else "#283b50"
                 c.create_rectangle(x+2,y+2,x+w-2,y+h-2,fill=tone,outline="#72949f",tags=(tag,))
                 c.create_text(x+w//2,y+9,text=p.name,anchor="n",width=w-12,fill=WHITE,font=("Segoe UI",9,"bold"),tags=(tag,))
-                mana=self.board.icons.strip(p.card.get("mana",""))
+                mana=self.board.icons.strip("".join("{"+c+"}" for c in p.card.get("colors","")) if p.token else p.card.get("mana",""))
                 if mana and mana.width()<=w-8:c.create_image(x+w//2,y+h//2,image=mana,tags=(tag,))
-                if not p.token:
+                if not p.token or p.card.get("images"):
                     state="Caricamento…" if p.card.get("id") in self.board.art.waiting else "Immagine non disponibile"
                     c.create_text(x+w//2,y+h*0.72,text=state,width=max(20,w-12),fill=GOLD,font=("Segoe UI",8),tags=(tag,))
                 c.create_text(x+w//2,y+h-8,text=p.card.get("pt") or ("PEDINA" if p.token else p.card.get("type","").split(" — ")[0][:22]),width=w-8,anchor="s",fill=DIM,font=("Segoe UI",8),tags=(tag,))
@@ -142,7 +143,7 @@ class CardLane(ttk.Frame):
             if p.commander:
                 c.create_oval(x+w-24,y-5,x+w+3,y+22,fill="#88633b",outline=GOLD,tags=(tag,))
                 c.create_text(x+w-10,y+8,text=f"+{2*p.casts}",fill=WHITE,font=("Segoe UI",8,"bold"),tags=(tag,))
-        pending=sum(1 for p in self.items if not p.token and p.card.get("id") in self.board.art.waiting)
+        pending=sum(1 for p in self.items if p.card.get("id") in self.board.art.waiting)
         self.load_label["text"]=f"Immagini in caricamento: {pending}" if pending else ""
     def hit(self,x,y):
         c=self.canvas
@@ -216,6 +217,7 @@ class Pile(tk.Canvas):
         items=self.board.game.zones[self.zone]
         if self.zone!=LIBRARY and items:
             menu.add_command(label="Visualizza carta e ruling",command=lambda:self.board.open_ruling(items[-1].uid))
+            self.board.add_token_menu(menu,items[-1])
         if self.zone==LIBRARY:
             menu.add_command(label="Pesca",command=lambda:self.board.do(self.board.game.draw))
             menu.add_command(label="Mescola",command=lambda:self.board.do(self.board.game.shuffle));menu.add_command(label="Macina",command=self.board.mill)
@@ -531,10 +533,70 @@ class VisualTestWindow(TextTestWindow):
                 self.selected_ids=self.drag_ids;self.move_selected(target,play=True)
             except ValueError as e:messagebox.showinfo("Tavolo",str(e),parent=self)
         self.drag_ids=[]
+    def add_token_menu(self,menu,p):
+        specs=token_specs(p.card)
+        enabled="normal" if self.game.turn else "disabled"
+        if len(specs)==1:
+            spec=specs[0]
+            menu.add_command(label="Crea pedina: "+token_label(spec),command=lambda:self.create_related_token(spec),state=enabled)
+        elif specs:
+            sub=tk.Menu(menu,tearoff=False)
+            for spec in specs:sub.add_command(label=token_label(spec),command=lambda s=spec:self.create_related_token(s))
+            menu.add_cascade(label="Crea pedine…",menu=sub,state=enabled)
+        # Newly indexed cards expose exact related token prints. Older cards
+        # can retrieve associations on demand even if the local text is unusual.
+        if not p.token and may_have_related(p.card):
+            menu.add_command(label="Cerca pedine associate su Scryfall…",command=lambda:self.choose_related_token(p.card),state=enabled)
+        if specs:menu.add_separator()
+    def create_related_token(self,spec):
+        if not self.game.turn:return self.do(self.game.require_started)
+        qty=simpledialog.askinteger("Crea pedina",token_label(spec)+"\nQuante pedine vuoi creare sul campo?",initialvalue=spec.get("qty",1),minvalue=1,maxvalue=100,parent=self)
+        if qty is None:return
+        pt=spec.get("pt","")
+        if "X" in pt.upper() or "*" in pt:
+            pt=simpledialog.askstring("Forza / costituzione","Imposta la forza/costituzione della pedina (es. 3/3):",initialvalue=pt,parent=self)
+            if pt is None:return
+            if not pt.strip():pt=spec.get("pt","")
+        data=dict(spec.get("metadata") or {})
+        data.update(colors=spec.get("colors",""),oracle=spec.get("oracle",""),token_tapped=spec.get("tapped",False))
+        self.do(self.game.token,spec["name"],spec["type"],pt,qty,data)
+    def choose_related_token(self,card):
+        if not self.game.turn:return self.do(self.game.require_started)
+        win=tk.Toplevel(self);win.title("Pedine associate · "+card["name"]);win.geometry("660x430");win.transient(self)
+        f=self.frame(win,12);f.pack(fill="both",expand=True)
+        ttk.Label(f,text=card["name"],style="Head.TLabel").pack(anchor="w")
+        banner=LoadingBanner(f,"Ricerca pedine…");banner.pack(fill="x",pady=8)
+        tree=ttk.Treeview(f,columns=("name","type","qty"),show="headings",selectmode="browse")
+        for col,title,w in (("name","Pedina",235),("type","Tipo",270),("qty","Qtà proposta",85)):
+            tree.heading(col,text=title);tree.column(col,width=w)
+        bar=ttk.Scrollbar(f,orient="vertical",command=tree.yview);tree.configure(yscrollcommand=bar.set);bar.pack(side="right",fill="y");tree.pack(fill="both",expand=True)
+        rows={}
+        def select():
+            selection=tree.selection()
+            if selection:
+                spec=rows[selection[0]];win.destroy();self.create_related_token(spec)
+        self.btn(f,"Crea pedina selezionata",select,True).pack(fill="x",pady=(8,0))
+        tree.bind("<Double-1>",lambda e:select())
+        def work():
+            svc=self.app.preview_service;key=card.get("id") or card["name"]
+            path=svc.cachepath("related_tokens",key,".json");cached=svc.read_json(path)
+            if isinstance(cached,list):return cached
+            result=fetch_related(card,self.app.api,self.app.report_progress)
+            svc.write_json(path,result);return result
+        def done(result):
+            if not win.winfo_exists():return
+            banner.finish(f"{len(result)} pedine associate" if result else "Nessuna pedina associata · usa + Pedina")
+            for i,spec in enumerate(result):
+                k=str(i);rows[k]=spec;tree.insert("","end",iid=k,values=(token_label(spec),spec["type"],spec["qty"]))
+            if result:tree.selection_set("0")
+        def fail(e):
+            if win.winfo_exists():banner.finish("Pedine online non disponibili · usa + Pedina",True)
+        self.app.run_job("Caricamento pedine associate…",work,done,fail,scope=banner)
     def card_menu(self,uid,x,y):
         self.hide_hover();z,p=self.game.locate(uid);menu=tk.Menu(self,tearoff=False)
         menu.add_command(label=p.name,state="disabled")
         menu.add_command(label="Visualizza carta e ruling",command=lambda:self.open_ruling(uid))
+        self.add_token_menu(menu,p)
         if z in (HAND,COMMAND):menu.add_command(label="Gioca / risolvi",command=self.play)
         if z==FIELD:
             menu.add_command(label="TAP / STAP",command=self.tap);menu.add_command(label="Segnalini",command=self.counter);menu.add_command(label="Attacca Ghost",command=self.attack)

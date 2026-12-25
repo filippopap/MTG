@@ -154,13 +154,17 @@ class Rehearsal:
     def mill(self,n=1):
         self.require_started()
         for p in list(self.zones[LIBRARY][:n]):self.move(p.uid,GRAVE)
-    def token(self,name,kind,pt,qty=1):
+    def token(self,name,kind,pt,qty=1,details=None):
         self.require_started()
         if not name.strip() or not 1<=qty<=100:raise ValueError("Inserisci nome e quantità da 1 a 100.")
+        # Keep a lightweight custom token or retain exact linked token metadata.
+        data=dict(details or {})
+        data.update(name=name.strip(),type=kind,mana="",pt=pt)
+        data.setdefault("oracle","")
+        tapped=bool(data.pop("token_tapped",False))
         for _ in range(qty):
             self.uid+=1
-            data={"name":name.strip(),"type":kind,"mana":"","oracle":"","pt":pt}
-            self.zones[FIELD].append(Piece(self.uid,data,token=True,field_lane=default_field_lane(data)))
+            self.zones[FIELD].append(Piece(self.uid,dict(data),token=True,tapped=tapped,field_lane=default_field_lane(data)))
         self.note(f"Create {qty} pedine {name}"+(f" ({pt})" if pt else ""))
     def counter(self,uid,label,delta):
         self.require_started();z,p=self.locate(uid)

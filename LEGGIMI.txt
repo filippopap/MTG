@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 2.0
+MTG DECK STUDIO — versione 2.1
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -404,3 +404,25 @@ NOVITÀ VERSIONE 2.0 — AUTOMAZIONI TAVOLO DI PROVA
   pescata iniziale è attiva. Le opzioni di visualizzazione sono
   raggruppate separatamente e rimangono relative alla sessione.
 - Nessuna modifica alle carte, ai mazzi o alla collezione.
+
+NOVITÀ VERSIONE 2.1 — PEDINE DAL MENU CONTESTUALE
+=================================================
+- Clic destro su una carta che contiene un'istruzione di creazione
+  riconosciuta: Crea pedina: [nome e forza/costituzione].
+  Se sono presenti più tipi, compare il sottomenu Crea pedine.
+- Scegli la quantità, proposta in base al testo quando il numero è
+  esplicito, poi conferma. La pedina viene inserita direttamente
+  nella corsia Creature o Permanenti non creatura secondo il tipo.
+  Il testo locale può riconoscere colore, F/C, alcuni attributi
+  espliciti e pedine comuni come Tesoro, Indizio, Cibo e Sangue.
+- Clic destro > Cerca pedine associate su Scryfall recupera le
+  pedine legate alla carta, anche se il testo è particolare.
+  Si può scegliere la variante esatta, con immagine e testo quando
+  disponibili. I risultati vengono conservati nella cache locale.
+  Le vecchie carte senza metadati associati vengono cercate per nome.
+- Il riconoscimento dal testo è euristico e funziona offline; non è
+  un motore di regole. Per copie, quantità variabili, scelta di
+  effetti complessi o pedine non riconosciute, usa anche + Pedina.
+  La quantità resta sempre modificabile: nessun costo, trigger o
+  condizione è eseguito automaticamente.
+- Nessuna modifica a mazzi e collezione già presenti.
