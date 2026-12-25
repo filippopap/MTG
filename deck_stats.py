@@ -1,7 +1,8 @@
 """Deck-local statistics plus cache-first EDHREC comparison, without invented data."""
 from __future__ import annotations
 from collections import Counter
-import math,re,time,webbrowser
+import math,re,time,webbrowser,urllib.parse
+from card_display import enrich_cards,market_total,price_text
 import tkinter as tk
 from tkinter import ttk,messagebox
 from collection_data import norm,commander_group_valid,candidate_error,context_for,identity
@@ -73,18 +74,43 @@ def edhrec_slug_candidates(commanders):
     if len(names)==2:return list(dict.fromkeys(["-".join(sorted(names)),"-".join(names),"-".join(reversed(names))]))
     return []
 
+def expand_recommendations(service,data,progress):
+    sections=data.get("container",{}).get("json_dict",{}).get("cardlists",[])
+    budget=60
+    for section in sections:
+        if any(s in str(section.get("header") or section.get("tag") or "").casefold() for s in ("commander","partner","similar")):continue
+        seen=set()
+        while section.get("more") and budget:
+            url=urllib.parse.urljoin(BASE+"/pages/",str(section["more"]))
+            if url in seen:break
+            seen.add(url);budget-=1
+            progress("EDHREC · ulteriori raccomandazioni…")
+            try:
+                page=service.get(url)
+                nested=page.get("container",{}).get("json_dict",{}).get("cardlists",[])
+                page=next((x for x in nested if x.get("tag")==section.get("tag")),nested[0] if nested else page)
+                if not page.get("cardviews"):break
+                section.setdefault("cardviews",[]).extend(page["cardviews"])
+                if page.get("more"):section["more"]=page["more"]
+                else:section.pop("more",None)
+            except Exception:break
+    return data
+
 def load_comparison(service,commanders,progress=lambda x:None,force=False):
     candidates=edhrec_slug_candidates(commanders)
     last_error="Dati EDHREC non disponibili."
     for name in candidates:
         file="deckstats_"+name+".json";cached=service.read(file)
         if cached and not force and time.time()-cached["at"]<86400:
-            return cached["data"],name,"EDHREC · cache locale"
+            data=cached["data"];expand_recommendations(service,data,progress)
+            service.write(file,{"at":cached["at"],"data":data})
+            return data,name,"EDHREC · cache locale"
         try:
             progress("EDHREC · caricamento delle raccomandazioni…")
             data=service.get(BASE+"/pages/commanders/"+name+".json")
             # An empty/mismatched response is not a successful lookup.
             if not data.get("container",{}).get("json_dict",{}).get("cardlists"):raise ValueError("Risposta EDHREC senza dati sulle carte.")
+            expand_recommendations(service,data,progress)
             service.write(file,{"at":time.time(),"data":data})
             return data,name,"EDHREC · dati online"
         except Exception as e:
@@ -92,21 +118,52 @@ def load_comparison(service,commanders,progress=lambda x:None,force=False):
             if cached:return cached["data"],name,"EDHREC · cache precedente (rete non disponibile)"
     raise RuntimeError(last_error)
 
+SUGGEST_TYPES={"Tutte":None,"Creature":"Creature","Artefatti":"Artifact","Incantesimi":"Enchantment","Istantanei":"Instant","Stregonerie":"Sorcery","Planeswalker":"Planeswalker","Terre":"Land","Battaglie":"Battle","Altro":None}
+def matches_type(card,kind):
+    if kind=="Tutte":return True
+    heads=" ".join(face.split(" — ")[0] for face in card.get("type","").split(" // "))
+    types=set(re.findall(r"\b\w+\b",heads))
+    if kind=="Altro":return not any(t in types for t in SUGGEST_TYPES.values() if t)
+    return SUGGEST_TYPES.get(kind) in types
+
+def suggestion_rows(rows,cards,entries,fmt,kind="Tutte",query=""):
+    existing_names={norm(c["name"]) for c,z,q in entries}
+    existing_ids={c["id"] for c,z,q in entries}
+    ctx=context_for(entries,fmt,"Mazzo")
+    selected=[]
+    for key,r in rows.items():
+        c=cards.get(key)
+        if not c or key in existing_names or c["id"] in existing_ids:continue
+        if norm(query) not in norm(r["name"]) or not matches_type(c,kind):continue
+        if candidate_error(c,ctx):continue
+        selected.append((key,r,c))
+    return sorted(selected,key=lambda item:(item[1]["pct"] is None,-(item[1]["pct"] or 0),-(item[1]["num"] or 0),item[1]["name"].casefold()))
+
+def resolve_cards(db,api,rows,entries,progress,force=False):
+    local={key:db.find(row["name"]) for key,row in rows.items()}
+    for c,z,q in entries:local.setdefault(norm(c["name"]),c)
+    candidates=[c if c else {"name":rows[key]["name"]} for key,c in local.items()]
+    fresh,error=enrich_cards(db,api,candidates,progress,force)
+    for key in list(local):
+        c=local[key]
+        local[key]=(fresh.get(c["id"]) or c) if c else db.find(rows[key]["name"])
+    return local,error
+
 class DeckStatsWindow(tk.Toplevel):
     def __init__(self,app,deck,entries,owned):
-        super().__init__(app);self.app=app;self.deck=deck;self.entries=list(entries);self.owned=owned;self.rows={};self.slug=None;self.seq=0
+        super().__init__(app);self.app=app;self.deck=deck;self.entries=list(entries);self.owned=owned;self.rows={};self.card_map={};self.suggest_selection={};self.slug=None;self.seq=0
         self.title("EDHREC e statistiche · "+deck["name"]);self.geometry("1150x800");self.minsize(800,620);self.transient(app)
         outer=app.frame(self,padding=14);outer.pack(fill="both",expand=True)
         ttk.Label(outer,text=deck["name"]+" · "+deck["format"],style="Hero.TLabel").pack(anchor="w")
         self.tabs=ttk.Notebook(outer);self.tabs.pack(fill="both",expand=True,pady=(8,0))
-        local=app.frame(self.tabs,padding=12);ed=app.frame(self.tabs,padding=12);self.tabs.add(local,text="Statistiche mazzo");self.tabs.add(ed,text="EDHREC · confronto")
-        self.build_local(local);self.build_edhrec(ed);self.render_local();self.render_edhrec();self.fetch()
+        local=app.frame(self.tabs,padding=12);ed=app.frame(self.tabs,padding=12);self.tabs.add(local,text="Statistiche mazzo");self.tabs.add(ed,text="EDHREC · confronto");suggest=app.frame(self.tabs,padding=12);self.tabs.add(suggest,text="EDHREC · suggerimenti")
+        self.build_local(local);self.build_edhrec(ed);self.build_suggestions(suggest);self.render_local();self.render_edhrec();self.render_suggestions();self.fetch()
     def build_local(self,p):
         row=self.app.frame(p);row.pack(fill="x")
         ttk.Label(row,text="Analizza").pack(side="left")
         self.scope=tk.StringVar(value="Deck");cb=ttk.Combobox(row,textvariable=self.scope,values=("Deck","Tutte le zone",*LABELS.values()),state="readonly",width=18);cb.pack(side="left",padx=8);cb.bind("<<ComboboxSelected>>",lambda e:self.render_local())
         self.summary=self.app.frame(p);self.summary.pack(fill="x",pady=12);self.metrics=[]
-        for title in ("Carte","Carte diverse","Terre","MV medio (non terre)","Copie possedute"):
+        for title in ("Carte","Carte diverse","Terre","MV medio (non terre)","Copie possedute","Valore Cardmarket"):
             cell=self.app.frame(self.summary,padding=7);cell.pack(side="left",fill="x",expand=True)
             ttk.Label(cell,text=title,style="Muted.TLabel").pack(anchor="w")
             v=ttk.Label(cell,text="—",style="Hero.TLabel");v.pack(anchor="w");self.metrics.append(v)
@@ -119,15 +176,17 @@ class DeckStatsWindow(tk.Toplevel):
         ttk.Label(left,text="Distribuzione tipi, zone e rarità",style="Head.TLabel").pack(anchor="w")
         self.breakdown=self.app.tree(left,("Categoria","Voce","Carte"),(110,180,65))
         ttk.Label(right,text="Carte mancanti nella collezione",style="Head.TLabel").pack(anchor="w")
-        self.missing=self.app.tree(right,("Nome","Copie mancanti"),(250,110))
+        self.missing=self.app.card_tree(right,("Nome","Copie mancanti"),(250,110),"stats_missing")
     def render_local(self):
         scope=next((z for z,label in LABELS.items() if label==self.scope.get()),self.scope.get())
         self.m=deck_metrics(self.entries,self.owned,scope);m=self.m
-        for label,v in zip(self.metrics,(m["total"],m["distinct"],m["lands"],f'{m["avg"]:.2f}',f'{m["covered"]}/{m["total"]}')):label["text"]=str(v)
+        value,known,total=market_total([(c,z,q) for c,z,q in self.entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope])
+        for label,v in zip(self.metrics,(m["total"],m["distinct"],m["lands"],f'{m["avg"]:.2f}',f'{m["covered"]}/{m["total"]}', (price_text(value) if known else "—")+f" ({known}/{total})")):label["text"]=str(v)
         for t in (self.breakdown,self.missing):t.delete(*t.get_children())
         for cat,values in (("Tipo",m["types"]),("Zona",m["zones"]),("Rarità",m["rarities"]),("Identità colore",{COLOR_LABELS[k]:v for k,v in m["color_ids"].items() if k in COLOR_LABELS})):
             for name,q in values.items():self.breakdown.insert("","end",values=(cat,LABELS.get(name,name),q))
-        for name,q in m["missing"]:self.missing.insert("","end",values=(name,q))
+        cards={c["name"]:c for c,z,q in self.entries}
+        for name,q in m["missing"]:self.app.card_insert(self.missing,cards.get(name),(name,q))
         self.draw_charts()
     def draw_charts(self):
         if not hasattr(self,"m"):return
@@ -159,24 +218,71 @@ class DeckStatsWindow(tk.Toplevel):
         self.app.button(row,"Aggiorna",lambda:self.fetch(True)).pack(side="right",padx=3)
         self.app.button(row,"Apri EDHREC",self.open_site).pack(side="right")
         self.info=ttk.Label(p,text="La pagina EDHREC include le raccomandazioni disponibili, non tutte le carte del formato.",style="Muted.TLabel",wraplength=1000);self.info.pack(anchor="w",pady=(0,4))
-        self.tree=self.app.tree(p,("Nome","Inclusione %","Lift ×","Sinergia %","Mazzi","Nel mazzo","Possedute","Categoria"),(215,100,75,95,85,80,85,170))
+        self.tree=self.app.card_tree(p,("Nome","Inclusione %","Lift ×","Sinergia %","Mazzi","Nel mazzo","Possedute","Categoria","Tipo"),(215,100,75,95,85,80,85,170,140),"edhrec_compare",auto=lambda:False)
         self.tree.column("Nome",stretch=True);self.tree.column("Categoria",stretch=True)
+        self.app.hover.bind(self.tree,lambda row:self.tree._card_rows.get(row))
+    def build_suggestions(self,p):
+        ttk.Label(p,text=" · ".join(c["name"] for c in self.commanders) or "Nessun comandante impostato",style="Head.TLabel").pack(anchor="w")
+        self.suggest_loading=LoadingBanner(p,"In attesa");self.suggest_loading.pack(fill="x",pady=7)
+        bar=self.app.frame(p);bar.pack(fill="x",pady=(0,7))
+        self.suggest_type=tk.StringVar(value="Tutte")
+        combo=ttk.Combobox(bar,textvariable=self.suggest_type,values=tuple(SUGGEST_TYPES),state="readonly",width=17);combo.pack(side="left");combo.bind("<<ComboboxSelected>>",lambda e:self.render_suggestions())
+        self.suggest_query=tk.StringVar();ttk.Entry(bar,textvariable=self.suggest_query).pack(side="left",fill="x",expand=True,padx=6)
+        self.suggest_query.trace_add("write",lambda *_:self.render_suggestions())
+        self.app.button(bar,"Aggiorna",lambda:self.fetch(True)).pack(side="right")
+        self.app.button(bar,"Apri EDHREC",self.open_site).pack(side="right",padx=5)
+        self.suggest_info=ttk.Label(p,text="",style="Muted.TLabel",wraplength=1050);self.suggest_info.pack(anchor="w",pady=(0,6))
+        self.suggest_tree=self.app.card_tree(p,("Nome","Tipo","Inclusione %","Mazzi","Lift ×","Sinergia %","Possedute","Categoria"),(230,150,95,85,75,90,85,160),"edhrec_suggestions",auto=lambda:False)
+        self.app.hover.bind(self.suggest_tree,lambda row:self.suggest_selection.get(row))
+        self.app.button(p,"+ Aggiungi al Main",self.add_suggestion,True).pack(anchor="e",pady=(6,0))
+    def render_suggestions(self):
+        if not hasattr(self,"suggest_tree"):return
+        self.suggest_tree.delete(*self.suggest_tree.get_children());self.suggest_selection={}
+        self.owned=self.app.collection.counts()
+        subset=suggestion_rows(self.rows,self.card_map,self.entries,self.deck["format"],self.suggest_type.get(),self.suggest_query.get())
+        for key,r,c in subset:
+            iid=self.app.card_insert(self.suggest_tree,c,(r["name"],c.get("type","—"),"—" if r["pct"] is None else f'{r["pct"]:.1f}',r["num"] if r["num"] is not None else "—","—" if r.get("lift") is None else f'{r["lift"]:.2f}×',"—" if r["synergy"] is None else f'{r["synergy"]:+.1f}',self.owned.get(c["id"],0),r["group"]))
+            self.suggest_selection[iid]=c
+        unresolved=sum(not self.card_map.get(key) for key in self.rows)
+        self.suggest_info["text"]=f"{len(subset)} suggerimenti legali e assenti dalle zone del mazzo · ordinati per inclusione. Fonte: raccomandazioni disponibili EDHREC."+ (f" {unresolved} carte non riconosciute." if unresolved else "")
+    def add_suggestion(self):
+        selection=self.suggest_tree.selection()
+        if not selection:return
+        c=self.suggest_selection.get(selection[0])
+        if not c:return
+        entries=self.app.db.deck_entries(self.deck["id"])
+        error=candidate_error(c,context_for(entries,self.deck["format"],"Mazzo"))
+        if any(other["id"]==c["id"] or norm(other["name"])==norm(c["name"]) for other,z,q in entries):error="Carta già presente in una zona del mazzo."
+        if error:messagebox.showinfo("EDHREC",error,parent=self);return
+        self.app.db.add_many(self.deck["id"],[(c["id"],"Mazzo",1)])
+        self.entries=self.app.db.deck_entries(self.deck["id"])
+        self.render_local();self.render_edhrec();self.render_suggestions()
+        if self.app.deck==self.deck["id"]:self.app.refresh_entries();self.app.invalidate_search()
+        self.app.refresh_dashboard()
     def fetch(self,force=False):
         if self.deck["format"]!="Commander" or not commander_group_valid(self.commanders):
-            self.loading.finish("EDHREC disponibile con un comandante Commander valido.",True);return
+            self.loading.finish("EDHREC disponibile con un comandante Commander valido.",True);self.suggest_loading.finish("Imposta un comandante valido.",True);return
         self.seq+=1;seq=self.seq
         service=self.app.collection_tab.edhrec
-        def work():return load_comparison(service,self.commanders,self.app.report_progress,force)
+        self.suggest_loading.show("Caricamento suggerimenti EDHREC e dati carte…")
+        def work():
+            data,slug_,source=load_comparison(service,self.commanders,self.app.report_progress,force)
+            rows,tags,total=parse_edhrec(data)
+            if any(sec.get("more") for sec in data.get("container",{}).get("json_dict",{}).get("cardlists",[]) if not any(x in str(sec.get("header") or sec.get("tag") or "").casefold() for x in ("commander","partner","similar"))):source+=" · raccomandazioni parziali"
+            cards,error=resolve_cards(self.app.db,self.app.api,rows,self.entries,self.app.report_progress,force)
+            return rows,tags,total,slug_,source,cards,error
         def done(result):
             if not self.winfo_exists() or seq!=self.seq:return
-            data,self.slug,source=result;self.rows,tags,total=parse_edhrec(data)
-            self.loading.finish(source)
+            self.rows,tags,total,self.slug,source,self.card_map,error=result
+            self.entries=self.app.db.deck_entries(self.deck["id"])
+            if error:source+=" · dati carte parziali"
+            self.loading.finish(source);self.suggest_loading.finish(source)
             self.tags["text"]=("Archetipi: "+" · ".join(f"{n} ({q:,})" for n,q in tags) if tags else "Archetipi non disponibili")+ (f"  |  {total:,} mazzi" if total is not None else "")
-            self.render_edhrec()
+            self.render_local();self.render_edhrec();self.render_suggestions()
         def fail(e):
             if self.winfo_exists() and seq==self.seq:
                 self.loading.finish("EDHREC non disponibile · statistiche locali sempre accessibili",True)
-                self.info["text"]="Dati EDHREC non disponibili. Riprova con Aggiorna."
+                self.info["text"]="Dati EDHREC non disponibili. Riprova con Aggiorna.";self.suggest_loading.finish("EDHREC non disponibile · riprova",True)
         self.app.run_job("Caricamento statistiche EDHREC…",work,done,fail,scope=self.loading)
     def render_edhrec(self):
         if not hasattr(self,"tree"):return
@@ -196,7 +302,8 @@ class DeckStatsWindow(tk.Toplevel):
             pct="—" if r["pct"] is None else f'{r["pct"]:.1f}'
             syn="—" if r["synergy"] is None else f'{r["synergy"]:+.1f}'
             lift="—" if r.get("lift") is None else f'{r["lift"]:.2f}×'
-            self.tree.insert("","end",values=(r["name"],pct,lift,syn,r["num"] if r["num"] is not None else "—",main[key][1] if present else 0,owned.get(key,0),r["group"]))
+            c=self.card_map.get(key) or (main[key][0] if present else None)
+            self.app.card_insert(self.tree,c,(r["name"],pct,lift,syn,r["num"] if r["num"] is not None else "—",main[key][1] if present else 0,owned.get(key,0),r["group"],c.get("type","—") if c else "—"))
         matched=sum(k in self.rows for k in main)
         known=[self.rows[k]["pct"] for k in main if k in self.rows and self.rows[k]["pct"] is not None]
         avg=f" · inclusione media delle {len(known)} carte con dato: {sum(known)/len(known):.1f}%" if known else ""

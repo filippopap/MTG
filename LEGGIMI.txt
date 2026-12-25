@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 2.1
+MTG DECK STUDIO — versione 2.2
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -426,3 +426,32 @@ NOVITÀ VERSIONE 2.1 — PEDINE DAL MENU CONTESTUALE
   La quantità resta sempre modificabile: nessun costo, trigger o
   condizione è eseguito automaticamente.
 - Nessuna modifica a mazzi e collezione già presenti.
+
+
+NOVITÀ VERSIONE 2.2 — SUGGERIMENTI EDHREC E PREZZI
+- EDHREC e statistiche: scheda EDHREC · suggerimenti, distinta dal
+  confronto. Mostra raccomandazioni disponibili per il comandante
+  (o la coppia), ordinate per inclusione, legali e non presenti
+  in nessuna zona del mazzo. Filtro per tipo effettivo della carta
+  (anche tipi multipli e facce diverse), ricerca per nome, copie
+  possedute, e pulsante + Aggiungi al Main.
+- EDHREC: vengono richieste anche le pagine aggiuntive disponibili.
+  Le risposte incomplete o non risolte sono segnalate.
+- Colonne Cardmarket €, Game Changer e dati facoltativi (prezzo
+  foil, stampa, rarità e mana value) nelle liste di carte. I prezzi
+  indicativi sono quelli in euro pubblicati da Scryfall per la
+  stampa rappresentativa del catalogo, non quotazioni in tempo reale
+  o prezzi minimi garantiti. Il simbolo — indica dato assente.
+- Opzioni visualizzazione: scegli le colonne, con ripristino
+  predefinite. Scelte salvate nel database locale per ciascuna
+  sezione; comuni ai tab dell'editor.
+- I dati delle vecchie carte vengono arricchiti in background quando
+  visualizzati, con cache; Aggiorna prezzi / dati forza la richiesta.
+  I dettagli delle stampe della collezione consentono di aggiornare
+  anche le quotazioni delle precise edizioni e finiture possedute.
+- Dashboard ed editor mostrano il valore indicativo della parte
+  Main + Commander con conteggio delle copie quotate / totali.
+  Statistiche: valore delle carte nella zona selezionata.
+- Nessuna migrazione distruttiva: mazzi e collezione restano nel
+  database locale esistente. Per aggiornare, estrarre tutti i file,
+  sovrascrivendo quelli applicativi precedenti.

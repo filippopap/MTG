@@ -21,6 +21,7 @@ from collection_ui import CollectionPanel
 from loading_ui import JobTracker, LoadingBanner
 from deck_stats import DeckStatsWindow
 from token_data import related_token_parts
+from card_display import market_metadata, EXTRA_COLUMNS, EXTRA_WIDTHS, extra_values, configure_card_list, column_dialog, enrich_cards, sortable, needs_refresh, market_total, price_text
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
@@ -42,7 +43,7 @@ def compact(c):
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),
                 url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
-                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c))
+                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c), **market_metadata(c))
 
 class DB:
     def __init__(self, path):
@@ -219,7 +220,7 @@ def make_import(db,api,text,online):
 class Studio(tk.Tk):
     def __init__(self,db,api):
         super().__init__()
-        self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0
+        self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set()
         self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
         self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
     def style(self):
@@ -249,11 +250,60 @@ class Studio(tk.Tk):
         v.pack(side="right",fill="y");h=ttk.Scrollbar(frame,orient="horizontal",command=t.xview);t.configure(xscrollcommand=h.set);h.pack(side="bottom",fill="x");t.pack(fill="both",expand=True)
         for col,w in zip(cols,widths):t.heading(col,text=col,command=lambda c=col:self.sort_tree(t,c));t.column(col,width=w,minwidth=38,stretch=col in ("Nome","Tipo","Mazzo"))
         return t
+    def card_tree(self,parent,cols,widths,key,has_mana=False,auto=lambda:True):
+        tools=self.frame(parent);tools.pack(fill="x",pady=(2,4))
+        tree=self.tree(parent,tuple(cols)+EXTRA_COLUMNS,tuple(widths)+EXTRA_WIDTHS)
+        if has_mana:self.icons.tree_column(tree,"Mana",112)
+        configure_card_list(self,tree,key,has_mana);tree._market_auto=auto
+        self.card_lists=[t for t in self.card_lists if t.winfo_exists()];self.card_lists.append(tree)
+        self.button(tools,"Opzioni visualizzazione",lambda:column_dialog(self,tree)).pack(side="right")
+        self.button(tools,"Aggiorna prezzi / dati",lambda:self.refresh_market(tree,True)).pack(side="right",padx=5)
+        return tree
+    def card_insert(self,tree,card,values,iid=None,image=None):
+        opts={"values":tuple(values)+extra_values(card)}
+        if iid is not None:opts["iid"]=iid
+        if image is not None:opts["image"]=image
+        row=tree.insert("","end",**opts)
+        if card and card.get("id"):tree._card_rows[row]=card
+        if card and card.get("id") and needs_refresh(card) and tree._market_auto() and not tree._refresh_timer:
+            tree._refresh_timer=self.after(240,lambda:self.refresh_market(tree))
+        return row
+    def refresh_market(self,tree,force=False):
+        if not tree.winfo_exists():return
+        tree._refresh_timer=None
+        if not force and not tree._market_auto():return
+        tree._card_rows={i:c for i,c in tree._card_rows.items() if tree.exists(i)}
+        candidates={}
+        for c in tree._card_rows.values():
+            k=c.get("id")
+            if k and k not in self.market_pending and (force or (k not in self.market_attempted and needs_refresh(c))):candidates[k]=c
+        if not candidates:return
+        self.market_pending.update(candidates);self.market_attempted.update(candidates)
+        def work():return enrich_cards(self.db,self.api,list(candidates.values()),self.report_progress,force)
+        def done(result):
+            self.market_pending.difference_update(candidates);fresh,error=result
+            for other in self.card_lists:
+                if not other.winfo_exists():continue
+                for iid,c in list(other._card_rows.items()):
+                    if not other.exists(iid):continue
+                    new=fresh.get(c.get("id"))
+                    if not new:continue
+                    if c.get("printing_id") and new.get("printing_id")!=c.get("printing_id"):continue
+                    c.update(new)
+                    for name,v in zip(EXTRA_COLUMNS,extra_values(c)):other.set(iid,name,v)
+            if getattr(self,"deck",None) and fresh:
+                entries=self.db.deck_entries(self.deck)
+                value,known,total=market_total([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")])
+                if "  •  Cardmarket: " in self.stats["text"]:
+                    self.stats["text"]=re.sub(r"Cardmarket: [^•]+", "Cardmarket: "+(price_text(value) if known else "—")+f" ({known}/{total})  ",self.stats["text"])
+            if error:self.status["text"]="Aggiornamento prezzi parziale · dati precedenti conservati"
+        def fail(e):
+            self.market_pending.difference_update(candidates);self.status["text"]="Prezzi non aggiornabili · riprova"
+        self.run_job("Aggiornamento prezzi Cardmarket e dati carte…",work,done,fail)
     def sort_tree(self,t,col):
         def key(i):
             v=t.set(i,col)
-            try:return (0,float(v))
-            except ValueError:return (1,v.casefold())
+            return sortable(v)
         reverse=getattr(t,"sort_col",None)==col and not getattr(t,"sort_reverse",False)
         for n,i in enumerate(sorted(t.get_children(),key=key,reverse=reverse)):t.move(i,"",n)
         t.sort_col=col;t.sort_reverse=reverse
@@ -299,7 +349,7 @@ class Studio(tk.Tk):
         self.zone_pages={};self.zone_trees={};self.active_zone="Mazzo"
         for zone in ZONES:
             page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
-            tree=self.tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75));self.icons.tree_column(tree,"Mana",122)
+            tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True,lambda:self.online.get())
             tree.column("Nome",stretch=True);tree.column("Tipo",stretch=True)
             tree.bind("<<TreeviewSelect>>",lambda e,t=tree:self.detail_from_deck() if t is self.deck_cards else None)
             self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)
@@ -325,8 +375,7 @@ class Studio(tk.Tk):
         self.only_collection=tk.BooleanVar(value=False);ttk.Checkbutton(options,text="Solo collezione",variable=self.only_collection,command=self.invalidate_search).pack(side="left",padx=5)
         self.more=self.button(options,"Altri risultati",self.next_search);self.more.pack(side="right");self.more.state(["disabled"])
         self.result_label=ttk.Label(right,text="Cerca per nome o usa la sintassi Scryfall.",style="Muted.TLabel");self.result_label.pack(anchor="w",pady=(0,6))
-        self.catalog=self.tree(right,("Nome","Mana","Tipo","Possedute"),(178,80,150,78))
-        self.icons.tree_column(self.catalog,"Mana",122)
+        self.catalog=self.card_tree(right,("Nome","Mana","Tipo","Possedute"),(178,80,150,78),"catalog",True,lambda:self.online.get())
         self.hover.bind(self.catalog,lambda row:self.results.get(row))
         self.catalog.bind("<<TreeviewSelect>>",lambda e:self.detail_from_catalog());self.catalog.bind("<Double-1>",lambda e:self.add_selected())
         add=self.frame(right);add.pack(fill="x",pady=(8,7))
@@ -382,7 +431,7 @@ class Studio(tk.Tk):
         self.dash_query=tk.StringVar();ttk.Entry(filters,textvariable=self.dash_query).pack(side="left",fill="x",expand=True)
         self.dash_query.trace_add("write",lambda *_:self.refresh_dashboard())
         self.dash_loading=LoadingBanner(self.dashboard,"Dashboard pronta");self.dash_loading.pack(fill="x",pady=(0,4))
-        self.dash_tree=self.tree(self.dashboard,("Mazzo","Formato","Comandante","Carte","Terre","Sideboard"),(260,120,350,85,80,95))
+        self.dash_tree=self.tree(self.dashboard,("Mazzo","Formato","Comandante","Carte","Terre","Sideboard","Cardmarket €"),(260,120,350,85,80,95,145))
         self.dash_tree.column("Comandante",stretch=True)
         self.dash_tree.bind("<Double-1>",lambda e:self.dashboard_open())
         self.dash_tree.bind("<<TreeviewSelect>>",lambda e:self.dashboard_selection())
@@ -400,6 +449,8 @@ class Studio(tk.Tk):
             rows=self.db.rows("""SELECT d.id,d.name,d.format,COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN e.qty ELSE 0 END),0) AS total,
                 COALESCE(SUM(CASE WHEN e.zone='Mazzo' AND instr(CASE WHEN instr(c.type,' // ')>0 THEN substr(c.type,1,instr(c.type,' // ')-1) ELSE c.type END,'Land')>0 THEN e.qty ELSE 0 END),0) AS lands,
                 COALESCE(SUM(CASE WHEN e.zone='Sideboard' THEN e.qty ELSE 0 END),0) AS side,
+                SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN CAST(json_extract(c.data,'$.price_eur') AS REAL)*e.qty END) AS value,
+                COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') AND json_extract(c.data,'$.price_eur') IS NOT NULL THEN e.qty ELSE 0 END),0) AS priced,
                 GROUP_CONCAT(CASE WHEN e.zone='Comandante' THEN c.name END,' / ') AS commanders
                 FROM decks d LEFT JOIN entries e ON d.id=e.deck_id LEFT JOIN cards c ON e.card_id=c.id GROUP BY d.id ORDER BY d.name COLLATE NOCASE""")
             return rows
@@ -410,7 +461,7 @@ class Studio(tk.Tk):
                 if f!="Tutti" and row["format"]!=f:continue
                 if query not in norm(row["name"]+" "+(row["commanders"] or "")):continue
                 total=str(row["total"])+("/100" if row["format"]=="Commander" else "")
-                self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"]));shown+=1
+                self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"],(price_text(row["value"]) if row["priced"] else "—")+f" ({row['priced']}/{row['total']})"));shown+=1
             for label,n in zip(self.dashboard_metrics,(len(rows),shown,sum(r["total"] for r in rows),len({r["format"] for r in rows}))):label["text"]=str(n)
             if selected and self.dash_tree.exists(selected[0]):self.dash_tree.selection_set(selected[0])
             self.dashboard_selection()
@@ -536,6 +587,8 @@ class Studio(tk.Tk):
         avg=sum(c["cmc"]*q for c,q in avgcards)/max(1,sum(q for c,q in avgcards))
         total=main+cmd;target=f"/100" if d["format"]=="Commander" else ""
         self.stats["text"]=f"{total}{target} carte  •  {cmd} comandante/i  •  {lands} terre  •  MV {avg:.2f}  •  Side {side}"
+        value,known,priced_total=market_total([(c,z,q) for c,z,q in cards if z in ("Mazzo","Comandante")])
+        self.stats["text"]+="  •  Cardmarket: "+(price_text(value) if known else "—")+f" ({known}/{priced_total})"
         if d["format"]=="Commander":
             ctx=context_for(cards,"Commander","Mazzo")
             self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
@@ -544,7 +597,7 @@ class Studio(tk.Tk):
         for i,(card,zone,qty) in enumerate(cards):
             if zone!=self.active_zone:continue
             if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
-            k=str(i);self.entries[k]=(card,zone,qty);self.deck_cards.insert("","end",iid=k,image=self.icons.strip(card["mana"]),values=(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)))
+            k=str(i);self.entries[k]=(card,zone,qty);self.card_insert(self.deck_cards,card,(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)),iid=k,image=self.icons.strip(card["mana"]))
     def selected_entry(self):
         sel=self.deck_cards.selection()
         return self.entries.get(sel[0]) if sel else None
@@ -621,7 +674,7 @@ class Studio(tk.Tk):
             for card in items:
                 if current and candidate_error(card,current):continue
                 i=card["id"]
-                if i not in self.results:self.results[i]=card;self.catalog.insert("","end",iid=i,image=self.icons.strip(card["mana"]),values=(card["name"],card["mana"],card["type"],counts.get(i,0)))
+                if i not in self.results:self.results[i]=card;self.card_insert(self.catalog,card,(card["name"],card["mana"],card["type"],counts.get(i,0)),iid=i,image=self.icons.strip(card["mana"]))
             self.result_label["text"]=f"{len(self.results)} risultati compatibili"+(" · collezione" if owned else "")
             if self.next_page is not None:self.more.state(["!disabled"])
             self.update_count()

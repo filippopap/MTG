@@ -111,8 +111,10 @@ def load_csv(path):
     except UnicodeDecodeError:txt=data.decode("cp1252")
     return parse_manabox(txt)
 
+from card_display import MARKET_KEYS
+
 def printing_metadata(card,qty=1):
-    return {"name":card["name"],"printing_id":card.get("printing_id",""),"set":card.get("set",""),"set_name":card.get("set_name",""),"collector":card.get("collector",""),"foil":"normal","language":"","condition":"","binder":"","quantity":qty}
+    return {"name":card["name"],"printing_id":card.get("printing_id",""),"set":card.get("set",""),"set_name":card.get("set_name",""),"collector":card.get("collector",""),"foil":"normal","language":"","condition":"","binder":"","quantity":qty,**{k:card[k] for k in MARKET_KEYS if k in card}}
 
 class CollectionStore:
     def __init__(self,db):
@@ -188,5 +190,7 @@ def resolve_import(db,api,parsed,online=True,progress=lambda x:None):
             for field in ("name","printing_id","set","set_name","collector"):
                 if not meta.get(field):meta[field]=card.get(field,"")
         if r["printing_id"] and r["printing_id"].lower() not in by_print or r["set"] and r["collector"] and (r["set"],r["collector"]) not in by_set:unverified+=1
+        if (meta.get("printing_id") and meta["printing_id"].lower()==str(card.get("printing_id","")).lower()) or (meta.get("set") and meta.get("collector") and meta["set"].lower()==str(card.get("set","")).lower() and str(meta["collector"])==str(card.get("collector",""))):
+            meta.update({k:card[k] for k in MARKET_KEYS if k in card})
         found.append((card,meta))
     return found,bad,unverified,errors

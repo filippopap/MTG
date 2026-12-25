@@ -1,5 +1,6 @@
 """Card previews, shared asynchronous disk cache, and custom mana badges."""
 from __future__ import annotations
+from card_display import price_text,game_changer_text
 import concurrent.futures
 import hashlib
 import json
@@ -266,6 +267,7 @@ class PreviewPanel(ttk.Frame):
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
+        if card.get("id") and not card.get("is_token"):info+="\nCardmarket: "+price_text(card.get("price_eur"))+" · Game Changer: "+game_changer_text(card)
         self.replace(self.oracle,card.get("mana","")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
         self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
         if not card.get("id") or (card.get("is_token") and not card.get("images")):

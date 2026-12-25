@@ -2,6 +2,8 @@
 from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog,simpledialog
+from card_display import MARKET_KEYS,price_text,game_changer_text,configure_card_list,column_dialog
+import json
 from collection_data import load_csv,resolve_import,printing_metadata,eligible_commander,commander_alone,compatible_pair,norm
 from commander_data import EDHREC,rankings_sort,inferred_tags
 from card_preview import PreviewPanel
@@ -27,7 +29,7 @@ class CollectionPanel(ttk.Frame):
         app.button(row,"Cerca",self.refresh_inventory).pack(side="left",padx=5)
         app.button(row,"Tutte",self.clear_inventory_filter).pack(side="left")
         self.inv_status=ttk.Label(left,text="",style="Muted.TLabel");self.inv_status.pack(anchor="w",pady=4)
-        self.inv_tree=app.tree(left,("Nome","Mana","Tipo","Copie"),(210,90,160,65));app.icons.tree_column(self.inv_tree,"Mana",112)
+        self.inv_tree=app.card_tree(left,("Nome","Mana","Tipo","Copie"),(210,90,160,65),"inventory",True,auto=lambda:self.online.get())
         self.inv_tree.bind("<<TreeviewSelect>>",lambda e:self.show_inventory())
         self.inv_tree.bind("<Double-1>",lambda e:self.lot_dialog())
         app.hover.bind(self.inv_tree,lambda row:self.inventory.get(row))
@@ -42,7 +44,7 @@ class CollectionPanel(ttk.Frame):
         self.online=tk.BooleanVar(value=True);ttk.Checkbutton(options,text="Ricerca online Scryfall",variable=self.online).pack(side="left")
         self.cat_more=app.button(options,"Altri risultati",self.more_catalog);self.cat_more.pack(side="right");self.cat_more.state(["disabled"])
         self.cat_status=ttk.Label(right,text="Es. Sol Ring, t:artifact id:c",style="Muted.TLabel");self.cat_status.pack(anchor="w",pady=4)
-        self.cat_tree=app.tree(right,("Nome","Mana","Tipo","Possedute"),(210,90,160,80));app.icons.tree_column(self.cat_tree,"Mana",112)
+        self.cat_tree=app.card_tree(right,("Nome","Mana","Tipo","Possedute"),(210,90,160,80),"collection_catalog",True,auto=lambda:self.online.get())
         self.cat_tree.bind("<<TreeviewSelect>>",lambda e:self.show_catalog())
         app.hover.bind(self.cat_tree,lambda row:self.results.get(row))
         self.cat_tree.bind("<Double-1>",lambda e:self.add_dialog())
@@ -67,7 +69,7 @@ class CollectionPanel(ttk.Frame):
             items,self.inv_next,counts=result
             for card in items:
                 i=card["id"];self.inventory[i]=card
-                if not self.inv_tree.exists(i):self.inv_tree.insert("","end",iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
+                if not self.inv_tree.exists(i):self.app.card_insert(self.inv_tree,card,iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
             self.inv_status["text"]=f"{len(self.inventory)} risultati · ricerca locale"
             self.inv_more.state(["!disabled"] if self.inv_next is not None else ["disabled"])
         def fail(e):
@@ -102,7 +104,7 @@ class CollectionPanel(ttk.Frame):
             items,self.cat_next=result;counts=self.store.counts()
             for card in items:
                 i=card["id"]
-                if i not in self.results:self.results[i]=card;self.cat_tree.insert("","end",iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
+                if i not in self.results:self.results[i]=card;self.app.card_insert(self.cat_tree,card,iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
             self.cat_status["text"]=f"{len(self.results)} risultati"
             self.cat_more.state(["!disabled"] if self.cat_next is not None else ["disabled"])
             self.app.update_count()
@@ -140,10 +142,27 @@ class CollectionPanel(ttk.Frame):
         win=tk.Toplevel(self);win.title(card["name"]+" · stampe");win.geometry("1000x420");win.transient(self.app)
         f=self.app.frame(win,padding=12);f.pack(fill="both",expand=True)
         ttk.Label(f,text=card["name"],style="Head.TLabel").pack(anchor="w")
-        t=self.app.tree(f,("Set","Numero","Finitura","Lingua","Condizione","Raccoglitore","Copie"),(80,80,85,80,100,200,70))
+        t=self.app.tree(f,("Set","Numero","Finitura","Lingua","Condizione","Raccoglitore","Copie","Cardmarket €","Game Changer"),(80,80,85,80,100,160,70,105,105))
+        configure_card_list(self.app,t,"collection_lots",False);t._required={"Set"};t._market_auto=lambda:False;self.app.card_lists.append(t)
         def reload():
             t.delete(*t.get_children())
-            for ident,m,q in self.store.lots(card["id"]):t.insert("","end",iid=ident,values=(m.get("set") or m.get("set_name",""),m.get("collector",""),m.get("foil",""),m.get("language",""),m.get("condition",""),m.get("binder",""),q))
+            for ident,m,q in self.store.lots(card["id"]):
+                exact=bool(m.get("printing_id") and m["printing_id"].lower()==str(card.get("printing_id","")).lower())
+                data={**(card if exact else {}),**m}
+                finish=str(m.get("foil","")).lower()
+                price_key="price_etched_eur" if "etched" in finish else "price_foil_eur" if finish in ("foil","true","yes","1") else "price_eur"
+                t.insert("","end",iid=ident,values=(m.get("set") or m.get("set_name",""),m.get("collector",""),m.get("foil",""),m.get("language",""),m.get("condition",""),m.get("binder",""),q,price_text(data.get(price_key)),game_changer_text(card)))
+        def refresh_prices():
+            lots=self.store.lots(card["id"])
+            def work():
+                keys=[{"id":m["printing_id"]} if m.get("printing_id") else {"set":m["set"].lower(),"collector_number":m["collector"]} for _,m,_ in lots if m.get("printing_id") or (m.get("set") and m.get("collector"))]
+                cards=self.app.api.resolve_identifiers(keys) if keys else []
+                for ident,m,q in lots:
+                    match=next((c for c in cards if (m.get("printing_id") and m["printing_id"].lower()==str(c.get("printing_id","")).lower()) or (not m.get("printing_id") and m.get("set") and m.get("collector") and m["set"].lower()==str(c.get("set","")).lower() and str(m["collector"])==str(c.get("collector","")))),None)
+                    if match:
+                        m.update({k:match[k] for k in MARKET_KEYS if k in match})
+                        self.app.db.write("UPDATE collection_lots SET details=? WHERE lot_id=?",(json.dumps(m,ensure_ascii=False),ident))
+            self.app.run_job("Aggiornamento prezzi delle stampe…",work,lambda result:reload() if win.winfo_exists() else None)
         def edit(remove=False):
             sel=t.selection()
             if not sel:return
@@ -153,7 +172,7 @@ class CollectionPanel(ttk.Frame):
             if n==0 and not messagebox.askyesno("Collezione","Rimuovere il lotto?",parent=win):return
             self.store.change_lot(sel[0],n);reload();self.collection_changed()
         row=self.app.frame(f);row.pack(fill="x",pady=8)
-        self.app.button(row,"Modifica quantità",edit).pack(side="left");self.app.button(row,"Rimuovi lotto",lambda:edit(True)).pack(side="left",padx=5)
+        self.app.button(row,"Opzioni visualizzazione",lambda:column_dialog(self.app,t)).pack(side="right");self.app.button(row,"Aggiorna prezzi stampe",refresh_prices).pack(side="right");self.app.button(row,"Modifica quantità",edit).pack(side="left");self.app.button(row,"Rimuovi lotto",lambda:edit(True)).pack(side="left",padx=5)
         reload()
     def import_csv(self):
         path=filedialog.askopenfilename(parent=self.app,filetypes=[("ManaBox / CSV","*.csv"),("Tutti","*.*")])
@@ -209,7 +228,7 @@ class CommanderExplorer(tk.Toplevel):
         app.button(row,"Filtra nome / tag",self.apply_filter).pack(side="left")
         self.status=ttk.Label(f,text="",style="Muted.TLabel",wraplength=1150);self.status.pack(anchor="w",pady=(0,6))
         self.loading=LoadingBanner(f,"Esplora comandanti");self.loading.pack(fill="x",pady=(0,4))
-        self.tree=app.tree(f,("Rank","Comandante","Mana","Mazzi EDHREC","Copie","Tag più usati","Fonte tag"),(70,280,100,105,65,420,155));app.icons.tree_column(self.tree,"Mana",130)
+        self.tree=app.card_tree(f,("Rank","Comandante","Mana","Mazzi EDHREC","Copie","Tag più usati","Fonte tag"),(70,280,100,105,65,420,155),"commanders",True)
         self.tree.column("Comandante",stretch=True);self.tree.column("Tag più usati",stretch=True)
         self.tree.bind("<<TreeviewSelect>>",lambda e:self.detail())
         app.hover.bind(self.tree,lambda row:self.cards.get(row))
@@ -280,7 +299,7 @@ class CommanderExplorer(tk.Toplevel):
             i=c["id"];self.cards[i]=c;r=self.ranks.get(norm(c["name"]),{});tag,source=self.tags_text(c)
             rank=r.get("rank") or (f"~{c['edhrec_rank']}" if c.get("edhrec_rank") else "—")
             title=c["name"]+(" [richiede coppia]" if not commander_alone(c) else "")
-            self.tree.insert("","end",iid=i,image=self.app.icons.strip(c.get("mana","")),values=(rank,title,c.get("mana",""),r.get("num_decks","—"),counts.get(i,0),tag,source))
+            self.app.card_insert(self.tree,c,iid=i,image=self.app.icons.strip(c.get("mana","")),values=(rank,title,c.get("mana",""),r.get("num_decks","—"),counts.get(i,0),tag,source))
         self.status["text"]=f"{len(self.filtered)} candidati · {self.rank_status} · ~ = rank generale Scryfall, non rank come comandante"
         maxpage=max(1,(len(self.filtered)+self.PAGE-1)//self.PAGE)
         self.page_label["text"]=f"Pagina {self.page+1}/{maxpage}";self.prev.state(["!disabled"] if self.page else ["disabled"]);self.next.state(["!disabled"] if self.page+1<maxpage else ["disabled"])
