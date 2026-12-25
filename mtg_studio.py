@@ -20,6 +20,7 @@ from collection_data import CollectionStore, context_for, candidate_error, ident
 from collection_ui import CollectionPanel
 from loading_ui import JobTracker, LoadingBanner
 from deck_stats import DeckStatsWindow
+from compare_ui import TypicalPanel,CompareWindow,source_from_deck
 from editor_view import CardGrid,load_layout,save_layout,group_entries
 from token_data import related_token_parts
 from practice_data import hydrate_loyalty,loyalty_missing
@@ -339,6 +340,7 @@ class Studio(tk.Tk):
         self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)
         self.nav.add(self.dashboard,text="Dashboard");self.nav.add(self.editor,text="Editor mazzo")
         self.collection_tab=CollectionPanel(self.nav,self);self.nav.add(self.collection_tab,text="Collezione")
+        self.typical_tab=TypicalPanel(self.nav,self);self.nav.add(self.typical_tab,text="Mazzi tipici")
         self.build_dashboard()
         self.nav.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.editor_loading=LoadingBanner(self.editor,"Editor pronto");self.editor_loading.pack(fill="x",padx=4,pady=(3,0))
@@ -356,6 +358,7 @@ class Studio(tk.Tk):
         self.button(actions,"Incolla lista",self.import_dialog).pack(side="left",padx=3)
         self.button(actions,"Copia lista",self.copy_list).pack(side="left",padx=3)
         self.button(actions,"Esporta TXT",self.export).pack(side="left",padx=3)
+        self.button(actions,"Compare",self.open_compare).pack(side="right",padx=3)
         self.button(actions,"EDHREC e statistiche",self.open_statistics,True).pack(side="right",padx=3)
         self.button(actions,"Test mazzo",self.test_deck,True).pack(side="right",padx=3)
         body=ttk.Panedwindow(self.editor,orient="horizontal");body.pack(fill="both",expand=True,padx=12,pady=4)
@@ -418,6 +421,12 @@ class Studio(tk.Tk):
     def open_statistics(self):
         if not self.get_deck():return
         DeckStatsWindow(self,self.deck_map[str(self.deck)],self.db.deck_entries(self.deck),self.collection.counts())
+    def open_compare(self,did=None,source=None):
+        if source is not None:return CompareWindow(self,source)
+        did=did if did is not None else self.get_deck()
+        if did is not None:
+            try:return CompareWindow(self,source_from_deck(self,did))
+            except ValueError as e:messagebox.showinfo("Compare",str(e),parent=self)
     def select_zone(self,zone):
         if zone not in self.zone_pages:return
         changed=zone!=self.active_zone
@@ -461,6 +470,7 @@ class Studio(tk.Tk):
         bottom=self.frame(self.dashboard);bottom.pack(fill="x",pady=(12,0))
         self.dash_selected=ttk.Label(bottom,text="Seleziona un mazzo",style="Muted.TLabel");self.dash_selected.pack(side="left")
         self.dash_open_btn=self.button(bottom,"Apri editor",self.dashboard_open);self.dash_open_btn.pack(side="right",padx=(6,0))
+        self.dash_compare_btn=self.button(bottom,"Compare",lambda:self.open_compare(int(self.dash_tree.selection()[0])));self.dash_compare_btn.pack(side="right",padx=6)
         self.dash_test_btn=self.button(bottom,"Test mazzo",self.dashboard_test,True);self.dash_test_btn.pack(side="right",padx=6)
         self.dashboard_selection()
     def refresh_dashboard(self):
@@ -492,7 +502,7 @@ class Studio(tk.Tk):
     def dashboard_selection(self):
         selected=self.dash_tree.selection()
         self.dash_selected["text"]=self.dash_tree.item(selected[0],"values")[0] if selected else "Seleziona un mazzo"
-        for b in (self.dash_open_btn,self.dash_test_btn):b.state(["!disabled"] if selected else ["disabled"])
+        for b in (self.dash_open_btn,self.dash_test_btn,self.dash_compare_btn):b.state(["!disabled"] if selected else ["disabled"])
     def dashboard_open(self):
         sel=self.dash_tree.selection()
         if not sel:return
@@ -510,7 +520,7 @@ class Studio(tk.Tk):
             messagebox.showinfo(APP,"Aggiungi almeno una carta al mazzo principale per avviare il test.",parent=self);return
         def open_table(result):
             cards,missing=result
-            win=VisualTestWindow(self,d["name"],d["format"],cards)
+            win=VisualTestWindow(self,d["name"],d["format"],cards);win.deck_id=deck
             if missing:messagebox.showinfo("Loyalty","Valore originale non disponibile per: "+", ".join(missing)+". Puoi impostarlo manualmente nei segnalini.",parent=win)
         if any(loyalty_missing(c) for c,z,q in entries):
             self.run_job("Preparazione planeswalker…",lambda:hydrate_loyalty(self.db,self.api,entries,self.report_progress),open_table)

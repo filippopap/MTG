@@ -1,0 +1,161 @@
+"""Shared read-only EDHREC average deck reader and quantity-aware comparison."""
+from collections import Counter
+import json,re,time
+from collection_data import norm,eligible_commander,commander_group_valid
+from commander_data import BASE
+from deck_stats import edhrec_slug_candidates
+from card_display import market_total,price_text
+
+ZONES=("Mazzo","Comandante","Sideboard","Companion","Maybeboard")
+SCOPES={"Main + Commander":("Mazzo","Comandante"),"Tutte le zone":ZONES,"Main":("Mazzo",),"Commander":("Comandante",),"Sideboard":("Sideboard",),"Companion":("Companion",),"Maybeboard":("Maybeboard",)}
+FILTERS=("Tutte","In comune","Solo A","Solo B","Quantità diverse","Zone diverse","Differenze")
+def commander_search(db,api,query,online=True):
+    query=query.strip()
+    if not query:return []
+    local=[json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0")]
+    found={c["id"]:c for c in local if eligible_commander(c) and norm(query) in norm(c["name"])}
+    error=""
+    if online:
+        safe=query.replace('"','').replace('\\','').replace('\n',' ').replace('\r',' ')
+        try:
+            rows,_=api.search('is:commander legal:commander name:"'+safe+'"')
+            novel=[c for c in rows if eligible_commander(c) and not db.find(c["name"])]
+            if novel:db.upsert(novel)
+            for c in rows:
+                if eligible_commander(c):found.setdefault(c["id"],db.find(c["name"]) or c)
+        except Exception as e:error=str(e)
+    if error and not found:raise RuntimeError("Ricerca online non disponibile: "+error)
+    return sorted(found.values(),key=lambda c:(norm(c["name"])!=norm(query),not norm(c["name"]).startswith(norm(query)),c["name"].casefold()))[:100]
+
+def parse_average(data,commanders):
+    """Parse only explicit list data, never derive an alleged average from rankings."""
+    containers=[data,data.get("container",{}),data.get("container",{}).get("json_dict",{}),data.get("data",{})]
+    candidates=[]
+    for d in containers:
+        if isinstance(d,dict):
+            candidates.extend(d[k] for k in ("deck","decklist","deck_list","cards") if k in d)
+            # Some average-deck responses contain an explicit grouped list.
+            sections=d.get("cardlists",[])
+            if isinstance(sections,list) and sections:
+                grouped=[]
+                for section in sections:
+                    for item in section.get("cardviews",[]):
+                        if isinstance(item,dict) and any(k in item for k in ("quantity","count","qty")):grouped.append(item)
+                if grouped:candidates.append(grouped)
+    def parse(value):
+        if isinstance(value,dict):
+            if any(k in value for k in ("main","mainboard","commander","commanders","deck","cards","creatures","lands","artifacts","enchantments","instants","sorceries","planeswalkers","battles")):
+                out=[]
+                for k in ("commander","commanders","main","mainboard","deck","cards","creatures","lands","artifacts","enchantments","instants","sorceries","planeswalkers","battles"):
+                    if k in value:out.extend(parse(value[k]))
+                return out
+            if value and all(isinstance(v,int) for v in value.values()):return [(k,v) for k,v in value.items()]
+            return []
+        if isinstance(value,str):
+            if value.lstrip().startswith(("[","{")):
+                try:return parse(json.loads(value))
+                except (ValueError,TypeError):pass
+            value=value.splitlines()
+        if not isinstance(value,list):return []
+        out=[]
+        for item in value:
+            if isinstance(item,str):
+                m=re.fullmatch(r"\s*(\d+)\s*x?\s+(.+?)\s*",item)
+                if m:out.append((m[2],int(m[1])))
+                elif item.strip() and not re.fullmatch(r"[#\s]*(deck|main|mainboard|commanders?|sideboard|companion|creatures?|lands?|artifacts?|enchantments?|instants?|sorceries|planeswalkers?|battles?)(?:\s*\(\d+\))?\s*:?",item,re.I) and not any(re.match(r"^\s*\d+\s+",str(v)) for v in value):out.append((item.strip(),1))
+            elif isinstance(item,dict):
+                name=item.get("name") or (item["card"].get("name") if isinstance(item.get("card"),dict) else item.get("card"))
+                q=item.get("quantity",item.get("count",item.get("qty",1)))
+                if isinstance(name,str):
+                    try:out.append((name,int(q)))
+                    except (ValueError,TypeError):pass
+            elif isinstance(item,(list,tuple)) and len(item)==2:
+                try:
+                    if isinstance(item[0],str):out.append((item[0],int(item[1])))
+                    else:out.append((str(item[1]),int(item[0])))
+                except (ValueError,TypeError):pass
+        return out
+    for value in candidates:
+        rows=parse(value)
+        if not rows or any(q<1 or q>100 or not name.strip() for name,q in rows):continue
+        quantities=Counter();names={}
+        for name,q in rows:
+            key=norm(name);quantities[key]+=q;names[key]=name
+        # Some responses include the commander(s); some list only the 99/98.
+        cmdkeys={norm(c["name"]):c for c in commanders}
+        if any(quantities[k]>1 for k in cmdkeys):continue
+        main=[(names[k],q) for k,q in quantities.items() if k not in cmdkeys]
+        if sum(q for _,q in main)+len(commanders)!=100:continue
+        return main
+    raise ValueError("EDHREC non ha restituito una lista tipica completa da 100 carte per questi comandanti.")
+
+def load_typical(service,db,api,commanders,progress=lambda _:None,force=False):
+    if not commander_group_valid(commanders):raise ValueError("Seleziona un comandante o una coppia valida.")
+    error="Mazzo tipico non disponibile."
+    main=None
+    for sl in edhrec_slug_candidates(commanders):
+        file="average_"+sl+".json";cached=service.read(file)
+        if cached and not force and time.time()-cached.get("at",0)<86400:
+            try:main=parse_average(cached["data"],commanders);source="EDHREC · cache locale";break
+            except (ValueError,KeyError):pass
+        try:
+            progress("EDHREC · caricamento mazzo tipico…")
+            data=service.get(BASE+"/pages/average-decks/"+sl+".json")
+            main=parse_average(data,commanders)
+            service.write(file,{"at":time.time(),"data":data})
+            source="EDHREC · Average Deck";break
+        except Exception as e:
+            error=str(e)
+            if cached:
+                try:main=parse_average(cached["data"],commanders);source="EDHREC · cache precedente";break
+                except (ValueError,KeyError):pass
+    if main is None:raise RuntimeError(error)
+    resolved={norm(n):db.find(n) for n,q in main}
+    missing=[n for n,q in main if not resolved[norm(n)]]
+    if missing:
+        progress(f"Scryfall · recupero dati di {len(missing)} carte…")
+        try:
+            fetched=api.resolve_identifiers([{"name":n} for n in missing])
+            if fetched:db.upsert(fetched)
+        except Exception:pass
+        for n in missing:resolved[norm(n)]=db.find(n)
+    unresolved=[];entries=[(c,"Comandante",1) for c in commanders]
+    for name,q in main:
+        c=resolved[norm(name)]
+        if not c:
+            unresolved.append(name)
+            c={"name":name,"id":"unresolved:"+norm(name),"type":"","unresolved":True}
+        entries.append((c,"Mazzo",q))
+    return {"name":"Mazzo tipico · "+" / ".join(c["name"] for c in commanders),"format":"Commander","source":source,"slug":sl,"url":"https://edhrec.com/commanders/"+sl+"/group-slug/average-deck","unresolved":unresolved,"commanders":[c["id"] for c in commanders],"entries":entries}
+
+def compare_decks(a,b,scope="Main + Commander"):
+    if scope not in SCOPES:raise ValueError("Zona di confronto non valida.")
+    # Both sides keyed by oracle id if available, then matched by normalized name for unresolved rows.
+    resolved={}
+    for c,z,q in list(a)+list(b):
+        if not c.get("unresolved") and c.get("id"):resolved[norm(c["name"])]=c["id"]
+    def collect(entries):
+        counts=Counter();cards={};zones={}
+        for c,z,q in entries:
+            if z not in SCOPES[scope]:continue
+            key=resolved.get(norm(c["name"]),c.get("id") or norm(c["name"]))
+            counts[key]+=q
+            if key not in cards or cards[key].get("unresolved"):cards[key]=c
+            zones.setdefault(key,Counter())[z]+=q
+        return counts,cards,zones
+    ac,ca,az=collect(a);bc,cb,bz=collect(b)
+    rows=[]
+    for key in ac.keys()|bc.keys():
+        x,y=ac[key],bc[key];c=ca.get(key) or cb[key]
+        if c.get("unresolved") and key in cb:c=cb[key]
+        status="Solo A" if not y else "Solo B" if not x else "Quantità diverse" if x!=y else "Zone diverse" if az.get(key)!=bz.get(key) else "In comune"
+        rows.append({"card":c,"a":x,"b":y,"common":min(x,y),"delta":y-x,"status":status,"zones_a":dict(az.get(key,{})),"zones_b":dict(bz.get(key,{}))})
+    rows.sort(key=lambda r:r["card"]["name"].casefold())
+    total_a=sum(ac.values());total_b=sum(bc.values());common=sum(r["common"] for r in rows);union=total_a+total_b-common
+    def totals(entries):
+        value,known,count=market_total([(c,z,q) for c,z,q in entries if z in SCOPES[scope]])
+        return {"price":price_text(value) if known else "—","priced":known,"total":count}
+    return {"rows":rows,"total_a":total_a,"total_b":total_b,"common":common,"only_a":total_a-common,"only_b":total_b-common,"similarity":round(common/union*100,1) if union else None,"value_a":totals(a),"value_b":totals(b)}
+
+def payload_typical(d,owned):
+    return {**d,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0)} for c,z,q in d["entries"]]}

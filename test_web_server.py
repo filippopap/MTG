@@ -89,6 +89,27 @@ class WebTests(unittest.TestCase):
         self.api.search.return_value=([],None)
         game=act("token",name="Unknown",kind="Token Creature",pt="1/1")
         self.assertEqual(game["zones"]["Campo"][-1]["card"]["art_status"],"unavailable")
+    def test_typical_and_compare_routes(self):
+        from unittest.mock import patch
+        self.login()
+        a=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"))
+        b=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
+        self.db.add_many(a,[("cmd","Comandante",1),("g","Mazzo",2)])
+        self.db.add_many(b,[("cmd","Comandante",1),("g","Mazzo",3)])
+        r=self.req("POST","/api/compare",{"source_deck":a,"target_deck":b})
+        self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["common"],3)
+        response=self.client.get("/api/typical/commanders",params={"q":"Leader","online":False})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["cards"][0]["id"],"cmd")
+        with patch("commander_data.EDHREC.get",return_value={"deck":["1 Leader","99 Green"]}):
+            r=self.client.get("/api/typical",params={"commanders":"cmd"})
+            self.assertEqual(r.status_code,200,r.text);self.assertEqual(sum(x["quantity"] for x in r.json()["entries"]),100)
+            r=self.req("POST","/api/compare",{"source_deck":a,"target_commanders":["cmd"]})
+            self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["total_b"],100);self.assertEqual(r.json()["common"],3)
+            r=self.req("POST","/api/compare",{"source_commanders":["cmd"],"target_deck":a})
+            self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["total_a"],100)
+        self.assertEqual(len(self.db.deck_entries(a)),2)
+        self.assertEqual(self.req("POST","/api/compare",{"source_deck":a,"scope":"invalid","target_deck":b}).status_code,400)
     def test_static_and_security_headers(self):
         r=self.client.get("/")
         self.assertEqual(r.status_code,200);self.assertIn("Content-Security-Policy",r.headers)

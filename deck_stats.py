@@ -154,7 +154,9 @@ class DeckStatsWindow(tk.Toplevel):
         super().__init__(app);self.app=app;self.deck=deck;self.entries=list(entries);self.owned=owned;self.rows={};self.card_map={};self.suggest_selection={};self.slug=None;self.seq=0
         self.title("EDHREC e statistiche · "+deck["name"]);self.geometry("1150x800");self.minsize(800,620);self.transient(app)
         outer=app.frame(self,padding=14);outer.pack(fill="both",expand=True)
-        ttk.Label(outer,text=deck["name"]+" · "+deck["format"],style="Hero.TLabel").pack(anchor="w")
+        header=app.frame(outer);header.pack(fill="x")
+        ttk.Label(header,text=deck["name"]+" · "+deck["format"],style="Hero.TLabel").pack(side="left")
+        app.button(header,"Compare",lambda:app.open_compare(deck["id"])).pack(side="right")
         self.tabs=ttk.Notebook(outer);self.tabs.pack(fill="both",expand=True,pady=(8,0))
         local=app.frame(self.tabs,padding=12);ed=app.frame(self.tabs,padding=12);self.tabs.add(local,text="Statistiche mazzo");self.tabs.add(ed,text="EDHREC · confronto");suggest=app.frame(self.tabs,padding=12);self.tabs.add(suggest,text="EDHREC · suggerimenti")
         self.build_local(local);self.build_edhrec(ed);self.build_suggestions(suggest);self.render_local();self.render_edhrec();self.render_suggestions();self.fetch()

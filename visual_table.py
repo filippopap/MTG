@@ -266,6 +266,7 @@ class VisualTestWindow(TextTestWindow):
         ttk.Label(top,text="Tavolo di prova",style="Hero.TLabel").pack(side="left")
         ttk.Label(top,text="  "+name+" · "+fmt,style="Head.TLabel").pack(side="left",padx=10)
         self.btn(top,"Ricomincia",self.restart).pack(side="right")
+        self.btn(top,"Compare",lambda:self.app.open_compare(source={"name":name,"format":fmt,"id":getattr(self,"deck_id",None),"entries":self.game.entries})).pack(side="right",padx=5)
         self.btn(top,"Registro",self.show_log).pack(side="right",padx=5)
         self.btn(top,"Ricarica immagini",self.retry_images).pack(side="right")
         metrics=self.frame(header);metrics.pack(fill="x",pady=(7,0))

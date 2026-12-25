@@ -1,5 +1,30 @@
-MTG DECK STUDIO WEB — 3.1
+MTG DECK STUDIO WEB — 3.2
 ========================
+
+NOVITÀ 3.2 — MAZZI TIPICI E COMPARE (DESKTOP E WEB)
+- Apri Mazzi tipici, cerca un comandante (anche online con Scryfall),
+  selezionalo e carica la lista Average Deck di EDHREC. È possibile
+  selezionare un secondo comandante, se la coppia è compatibile.
+- La lista è la lista media pubblicata da EDHREC, non una selezione
+  arbitraria delle raccomandazioni. Sono conservate le quantità delle
+  terre base e delle altre carte. Filtra per nome e tipo. Trovi anche
+  carte possedute, prezzi in euro, anteprime e ruling per carte risolte.
+- La lista viene memorizzata per 24 ore; Aggiorna forza il recupero.
+  Se la rete non è disponibile viene usata una cache precedente,
+  se presente. Se EDHREC non restituisce una lista riconoscibile e
+  completa, l'app mostra l'errore senza inventare carte.
+- Compare è disponibile in dashboard, editor, statistiche, tavolo
+  di prova e Mazzi tipici. Seleziona un altro mazzo salvato oppure
+  il mazzo tipico degli stessi comandanti (per un deck Commander).
+  Dai mazzi tipici puoi confrontare i tuoi mazzi salvati.
+- Filtra il confronto per zona, nome, tipo o esito. Le colonne
+  A/B mostrano il numero di copie, delta = B meno A. Il conteggio
+  comune usa il minimo delle quantità e la similarità usa
+  comune / unione delle copie. Le eccedenze sono conteggiate nei
+  totali Solo A e Solo B. Il prezzo indica solo le copie quotate.
+  Nessuna lista viene alterata dal confronto.
+- Il servizio JSON pubblico EDHREC non è un'API ufficiale documentata;
+  se cambia formato può essere necessario aggiornare il lettore.
 
 NOVITÀ 3.1 — TAVOLO DI PROVA (DESKTOP E WEB)
 - Ogni tipo di segnalino ha una riga separata sotto la carta, con
