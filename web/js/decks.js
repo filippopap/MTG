@@ -25,4 +25,38 @@ function searchCards(mode){const p=openModal(mode==="deck"?"Aggiungi carta":"Cer
  async function run(append){const current=++seq;if(!append){next=0;results.replaceChildren()}status.textContent="Ricerca in corso…";more.disabled=true;const params=new URLSearchParams({q:query.value,online:String(online.checked),owned:String(owned.checked),page:String(next)});if(mode==="deck"){params.set("deck_id",deck.id);params.set("zone",zone)}try{const r=await api("/search?"+params);if(current!==seq)return;for(const e of r.cards){const c=e.card,item=el("article","search-item"),qty=input("number","1");qty.min=1;qty.max=9999;qty.className="grow";add(item,button("",()=>showCardPopup(e),"card"),el("h3","",c.name),add(el("div","row small"),money(c),el("span","muted","Possedute "+e.owned)),add(el("div","row"),qty,button("+",async()=>{const n=Number(qty.value);if(!Number.isInteger(n)||n<1)throw Error("Quantità non valida");if(mode==="deck"){const old=deck.entries.find(x=>x.zone===zone&&x.card.id===c.id)?.quantity||0;deck=await api("/decks/"+deck.id+"/entries","PUT",{card_id:c.id,zone,quantity:old+n,collection_only:owned.checked});renderDeck()}else {await api("/collection","POST",{card_id:c.id,quantity:n});await showCollection()}toast("Carta aggiunta")},"primary")));item.firstChild.append(image(c));results.append(item)}next=r.next;more.hidden=next===null;more.disabled=false;status.textContent=results.children.length+" risultati"}catch(err){status.textContent=err.message;more.disabled=false}}
  query.onkeydown=e=>{if(e.key==="Enter")run(false)};query.focus()}
 function showCardPopup(e){const p=openModal(e.card.name);renderDetails(p,e,true)}
-function importDialog(mode){const p=openModal(mode==="deck"?"Importa lista":"Importa CSV ManaBox"),ta=el("textarea"),file=input("file"),[ol,online]=check("Risolvi carte online",true),[rl,replace]=check("Sostituisci lista esistente",false),result=el("div","stack");file.accept=mode==="deck"?".txt,.dec":".csv";file.onchange=async()=>{if(file.files[0])ta.value=await file.files[0].text()};ta.placeholder=mode==="deck"?"Commander\n1 Nome comandante\nMain\n1 Sol Ring":"Incolla il CSV oppure seleziona il file";const path=mode==="deck"?"/decks/"+deck.id+"/import":"/collection/import";async function preview(){result.replaceChildren(el("p","muted","Verifica in corso…"));const data={text:ta.value,online:online.checked,replace:replace.checked,commit:false};const r=await api(path,"POST",data);result.replaceChildren(el("p","accent",r.recognized.length+" righe riconosciute · "+r.missing.length+" non risolte"));const list=el("div","scroll-list");for(const x of r.recognized.slice(0,200))list.append(el("p","small",x.quantity+" × "+x.name+" "+(x.zone?Z[x.zone]||x.zone:"")));for(const x of r.missing.slice(0,100))list.append(el("p","error small",x));result.append(list);if(r.recognized.length)result.append(button("Importa carte riconosciute",async()=>{if(data.replace&&!confirm("Sostituire le carte attuali?"))return;await api(path,"POST",{...data,commit:true});modal.close();mode==="deck"?await refreshDeck():await showCollection();toast("Importazione completata")},"primary"))}add(p,add(el("div","stack"),file,ta,ol,rl,button("Verifica",preview,"primary"),result))}
+function importDialog(mode){
+ const p=openModal(mode==="deck"?"Importa lista":"Importa CSV ManaBox");modal.classList.add("import-modal");
+ const ta=el("textarea"),file=input("file"),[ol,online]=check("Risolvi carte online",true),[rl,replace]=check("Sostituisci lista esistente",false);
+ const stage=el("div","import-stage"),footer=el("div","import-footer"),status=el("p","muted");
+ file.accept=mode==="deck"?".txt,.dec":".csv";
+ file.onchange=async()=>{if(file.files[0])ta.value=await file.files[0].text()};
+ ta.placeholder=mode==="deck"?"Commander\n1 Nome comandante\nMain\n1 Sol Ring":"Incolla il CSV oppure seleziona il file";
+ const path=mode==="deck"?"/decks/"+deck.id+"/import":"/collection/import";
+ const verify=button("Verifica lista",preview,"primary");
+ function edit(){
+   stage.replaceChildren(file,ta);footer.replaceChildren(ol,rl,status,verify);
+   status.textContent="";verify.disabled=false;ta.focus();
+ }
+ async function preview(){
+   verify.disabled=true;status.textContent="Verifica in corso…";
+   const data={text:ta.value,online:online.checked,replace:replace.checked,commit:false};
+   try{
+     const r=await api(path,"POST",data);
+     const summary=el("p","accent",r.recognized.length+" righe riconosciute · "+r.missing.length+" non risolte"),list=el("div","import-result");
+     for(const x of r.recognized.slice(0,200))list.append(el("p","small",x.quantity+" × "+x.name+" "+(x.zone?Z[x.zone]||x.zone:"")));
+     for(const x of r.missing.slice(0,100))list.append(el("p","error small",x));
+     if(r.recognized.length>200||r.missing.length>100)list.append(el("p","muted","Anteprima limitata: l'importazione utilizza l'intera lista riconosciuta."));
+     stage.replaceChildren(summary,list);
+     const back=button("Modifica lista",edit),confirmButton=button("Importa carte riconosciute",async()=>{
+       if(data.replace&&!confirm("Sostituire le carte attuali?"))return;
+       confirmButton.disabled=true;back.disabled=true;status.textContent="Importazione in corso…";
+       try{await api(path,"POST",{...data,commit:true});modal.close();mode==="deck"?await refreshDeck():await showCollection();toast("Importazione completata")}
+       catch(e){confirmButton.disabled=false;back.disabled=false;status.textContent="Importazione non riuscita.";throw e}
+     },"primary");
+     confirmButton.disabled=!r.recognized.length;
+     status.textContent="";footer.replaceChildren(status,add(el("div","row"),back,confirmButton));
+   }catch(e){verify.disabled=false;status.textContent="Verifica non riuscita.";throw e}
+ }
+ add(p,stage,footer);edit();
+}

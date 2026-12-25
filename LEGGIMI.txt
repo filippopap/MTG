@@ -1,5 +1,19 @@
-MTG DECK STUDIO — versione 3.5
+MTG DECK STUDIO — versione 3.6
 ============================
+
+NOVITÀ 3.6 — TAVOLO DI PROVA PIÙ AMPIO E IMPORTAZIONE
+- Opzioni > Visualizzazione: Mostra barra mana manuale e Mostra barra
+  azioni carta sono indipendenti, entrambe disattivate come default.
+  Le preferenze sono condivise tra desktop e web e conservate nel DB.
+- Si possono continuare a usare doppio click, tasto destro e, sul web,
+  il pulsante Azioni carta quando una carta è selezionata.
+- Una sola riga compatta di controlli, con Dado e Scarta random a
+  sinistra e zoom −/+, Adatta e Opzioni a destra. Su schermi piccoli
+  i controlli si dispongono su più righe per non perdere pulsanti.
+- Le due finestre desktop di importazione lista sono più alte
+  (fino a 780 px), ridimensionabili e con elenco scorrevole e comandi
+  inferiori fissi. Sul web anche la verifica ha un footer dedicato.
+- Dati esistenti invariati; nessuna migrazione distruttiva necessaria.
 
 NOVITÀ 3.5 — MAZZI TIPICI, TAVOLO DI PROVA E MODULI
 - Mazzo tipico: stesse tre viste, cinque raggruppamenti, cinque

@@ -13,7 +13,7 @@ function check(text,checked=false){const e=input("checkbox");e.checked=checked;r
 function label(text,node){return add(el("label"),document.createTextNode(text),node)}
 function toast(text,err=false){const t=$("#toast");t.textContent=text;t.className=err?"error":"";t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,5500)}
 async function api(path,method="GET",data){const opts={method,credentials:"same-origin",headers:{"X-MTG-Request":"1"}};if(method!=="GET"){opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(data??{})}const r=await fetch("/api"+path,opts);let res;try{res=await r.json()}catch{throw Error("Risposta del server non valida.")}if(!r.ok){if(r.status===401&&path!=="/login")login();throw Error(typeof res.detail==="string"?res.detail:"Richiesta non valida.")}return res}
-function openModal(name){title.textContent=name;body.replaceChildren();if(!modal.open)modal.showModal();return body}
+function openModal(name){modal.classList.remove("import-modal");title.textContent=name;body.replaceChildren();if(!modal.open)modal.showModal();return body}
 $("#close-modal").onclick=()=>modal.close();
 function busy(parent,msg="Caricamento…"){const e=el("p","muted",msg);parent.append(e);return e}
 function price(c){const n=c?.price_eur;return n===null||n===undefined||n===""?"—":Number(n).toLocaleString("it-IT",{style:"currency",currency:"EUR"})}

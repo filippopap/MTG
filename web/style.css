@@ -3,3 +3,35 @@
 .dashboard-deck{display:flex;flex-direction:column;gap:6px;min-width:0}.dashboard-deck>.deck{width:100%;flex:1}.compare-table .compare-solo-a{color:#f0a29b}.compare-table .compare-solo-b{color:var(--accent)}.compare-table .compare-quantità-diverse{color:#f4d293}.compare-table td:first-child{min-width:190px}.compare-table td button{margin-top:4px;padding:3px 7px}.header nav{flex-wrap:wrap}
 .similar-row{flex-wrap:wrap}.similar-score{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent);min-width:3em;text-align:right}.stat-table td:nth-child(2),.stat-table td:nth-child(3),.stat-table td:nth-child(4){font-variant-numeric:tabular-nums;white-space:nowrap}.stat-table td:first-child{min-width:140px}.stat-bars{min-width:100px;width:25%}.stat-bars div{height:7px;min-width:0;border-radius:4px;margin:3px 0}.stat-a{background:#75b9e8}.stat-b{background:#79d9be}.stat-section{padding:12px}
 .commander-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));align-items:start}.identity-pips{margin:2px 0}.commander-grid .card-caption .identity-pips{align-self:flex-start}.commander-grid>.card:hover img{outline:2px solid var(--accent)}
+
+/* Table controls: compact desktop row with a responsive wrap at small widths. */
+.practice-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.practice-commands,.practice-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.practice-tools{margin-left:auto;justify-content:flex-end}
+.practice-toolbar button{font-size:12px;padding:6px 8px;min-width:0;white-space:nowrap}
+.practice-action-bar{margin-top:10px}
+.practice-action-bar .toolbar{margin:8px 0 0}
+.practice-mana{margin-top:10px}
+.practice-card-more{width:100%;font-size:11px;padding:4px}
+.practice-board.zoom-100 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,100px),100px))}
+.practice-board.zoom-120 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,120px),120px))}
+.practice-board.zoom-140 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),140px))}
+.practice-board.zoom-160 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),160px))}
+.practice-board.zoom-180 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),180px))}
+.practice-board.zoom-200 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),200px))}
+.practice-board.zoom-240 .lane .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),240px))}
+
+/* Import dialogs reserve their footer before allocating space to the list.
+   Only the editor/preview scrolls, so verification and confirmation stay visible. */
+dialog.import-modal[open]{display:flex;flex-direction:column;height:min(88vh,780px);height:min(88dvh,780px);max-height:calc(100vh - 24px);overflow:hidden}
+.import-modal .modal-top{flex:none}
+.import-modal #modal-body{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px;overflow:hidden}
+.import-stage{display:flex;flex-direction:column;flex:1;min-height:0;gap:8px;overflow:hidden}
+.import-stage textarea{flex:1;min-height:0;resize:none}
+.import-stage>p{margin:0;flex:none}
+.import-result{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px}
+.import-result p{margin:4px 0}
+.import-footer{display:flex;flex-direction:column;gap:7px;flex:none;padding-top:8px;border-top:1px solid var(--line)}
+.import-footer p:empty{display:none}
+.import-footer p{margin:0}
+.import-footer .row{justify-content:flex-end;flex-wrap:wrap}

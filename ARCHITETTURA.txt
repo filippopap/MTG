@@ -1,4 +1,4 @@
-MTG DECK STUDIO 3.5 — ARCHITETTURA
+MTG DECK STUDIO 3.6 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher compatibili.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
@@ -15,3 +15,6 @@ Desktop e web condividono il modello Rehearsal, SQLite, la risoluzione
 delle pedine, i gruppi/ordinamenti, EDHREC, Compare e il salvataggio
 atomico del mazzo tipico. Il DB rimane nella directory dati dell'utente.
 Non copiare il DB in questa cartella di sorgenti.
+
+Preferenze di visualizzazione del tavolo: practice/options.py.
+Test dei controlli web senza browser: node tests/test_practice_ui.js.

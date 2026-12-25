@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from practice.rehearsal import Rehearsal,HAND,LIBRARY
 from core.catalog import DB
-from practice.options import DEFAULT_AUTOMATION,load_automation,save_automation,META_KEY
+from practice.options import DEFAULT_AUTOMATION,load_automation,save_automation,META_KEY,DEFAULT_DISPLAY,DISPLAY_META_KEY,load_display,load_options,save_options
 from tests.test_rehearsal import FOREST
 
 class PracticeOptionsTests(unittest.TestCase):
@@ -42,3 +42,23 @@ class PracticeOptionsTests(unittest.TestCase):
             self.assertEqual(load_automation(DB(path)),settings)
             db.write("UPDATE meta SET value=? WHERE key=?",('{"draw_first":"false"}',META_KEY))
             self.assertEqual(load_automation(db),DEFAULT_AUTOMATION)
+
+
+    def test_display_preferences_defaults_and_migration(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"studio.db";db=DB(path)
+            save_automation(db,{"draw_first":False,"auto_draw":False,"free_mulligan":True})
+            self.assertEqual(load_display(db),DEFAULT_DISPLAY)
+            self.assertEqual(load_options(db)["draw_first"],False)
+            saved=save_options(db,{"show_mana":True})
+            self.assertTrue(saved["show_mana"]);self.assertFalse(saved["show_actions"])
+            self.assertFalse(saved["auto_draw"])
+            saved=save_options(DB(path),{"show_actions":True})
+            self.assertTrue(saved["show_mana"]);self.assertTrue(saved["show_actions"])
+            # Updating automation (including legacy API clients) does not erase visual preferences.
+            save_options(DB(path),{"auto_draw":True})
+            self.assertEqual(load_display(db),{"show_mana":True,"show_actions":True})
+            save_options(db,{"show_mana":False,"show_actions":False})
+            self.assertEqual(load_display(DB(path)),DEFAULT_DISPLAY)
+            db.write("UPDATE meta SET value=? WHERE key=?",('{"show_mana":"true","show_actions":1}',DISPLAY_META_KEY))
+            self.assertEqual(load_display(db),DEFAULT_DISPLAY)

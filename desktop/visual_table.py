@@ -7,7 +7,7 @@ from shared.card_preview import PreviewPanel
 from practice.tokens import token_specs, token_label, fetch_related, may_have_related
 from practice.metadata import resolve_token_art,apply_token_art
 from desktop.loading_ui import LoadingBanner
-from practice.options import save_automation, DEFAULT_AUTOMATION
+from practice.options import load_display, save_options, DEFAULT_AUTOMATION, DEFAULT_DISPLAY
 from practice.rehearsal import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
 from desktop.practice_window import TestWindow as TextTestWindow
 
@@ -261,6 +261,7 @@ class VisualTestWindow(TextTestWindow):
     def build(self,name,fmt):
         self.art=ArtCache(self,self.app.preview_service,self.art_updated,self.art_progress)
         self.card_size=tk.IntVar(value=DEFAULT_CARD);self.auto_fit=tk.BooleanVar(value=True);self.fit_job=None;self.ruling_window=None
+        prefs=load_display(self.app.db);self.show_mana=tk.BooleanVar(value=prefs["show_mana"]);self.show_actions=tk.BooleanVar(value=prefs["show_actions"])
         header=self.frame(self,10);header.pack(fill="x",padx=8,pady=(8,3))
         top=self.frame(header);top.pack(fill="x")
         ttk.Label(top,text="Tavolo di prova",style="Hero.TLabel").pack(side="left")
@@ -276,20 +277,41 @@ class VisualTestWindow(TextTestWindow):
         self.ghost_label=ttk.Label(metrics,text="",style="Head.TLabel");self.ghost_label.pack(side="left")
         self.life_buttons(metrics,"Ghost")
         self.info_label=ttk.Label(metrics,text="",style="Muted.TLabel");self.info_label.pack(side="right")
+        self.opening=ttk.Label(metrics,text="",style="Muted.TLabel");self.opening.pack(side="right",padx=8)
         self.loading=LoadingBanner(self,"Tavolo pronto");self.loading.pack(fill="x",padx=8,pady=(0,2))
-        toolbar=self.frame(self,6);toolbar.pack(fill="x",padx=8,pady=3)
-        self.mull_btn=self.btn(toolbar,"Mulligan",self.mulligan);self.mull_btn.pack(side="left",padx=3)
-        self.keep_btn=self.btn(toolbar,"Tieni mano",self.keep,True);self.keep_btn.pack(side="left",padx=3)
-        self.turn_btn=self.btn(toolbar,"Prossimo turno  ▶",lambda:self.do(self.game.next_turn,self.auto_draw.get()),True);self.turn_btn.pack(side="left",padx=9)
-        self.add_buttons(toolbar,[("Pesca · D",lambda:self.do(self.game.draw)),("Pesca N",self.draw_n),("Fase →",lambda:self.do(self.game.next_phase)),("STAP tutti",lambda:self.do(self.game.untap_all)),("+ Pedina",self.token),("Macina",lambda:self.do(self.game.mill)),("Macina N",self.mill)])
-        toolbar=self.frame(self,4);toolbar.pack(fill="x",padx=8,pady=(0,2))
-        self.add_buttons(toolbar,[("Dado",self.roll_dialog),("Scarta random",lambda:self.do(self.game.discard_random))])
-        self.btn(toolbar,"Opzioni",self.options).pack(side="right")
-        if not HD_AVAILABLE:ttk.Label(toolbar,text="Pillow non installato · qualità base",style="Muted.TLabel").pack(side="right",padx=6)
-        ttk.Button(toolbar,text="Adatta",command=self.fit_now).pack(side="right",padx=(4,0))
-        ttk.Button(toolbar,text="+",width=3,command=lambda:self.adjust_zoom(20)).pack(side="right",padx=2)
-        ttk.Button(toolbar,text="−",width=3,command=lambda:self.adjust_zoom(-20)).pack(side="right",padx=2)
-        self.zoom_label=ttk.Label(toolbar,text=f"Carte {DEFAULT_CARD} px",style="Muted.TLabel");self.zoom_label.pack(side="right",padx=6)
+        toolbar=self.frame(self,4);toolbar.pack(fill="x",padx=8,pady=3)
+        toolbar.columnconfigure(0,weight=1)
+        commands=self.frame(toolbar);commands.grid(row=0,column=0,sticky="w")
+        tools=self.frame(toolbar);tools.grid(row=0,column=1,sticky="e")
+        style=ttk.Style(self)
+        # Clam's default TButton is ten text units wide. Override the width
+        # and padding only in this toolbar, leaving other app buttons alone.
+        style.configure("PracticeCompact.TButton",padding=(6,5),width=0,font=("Segoe UI",9))
+        style.configure("PracticeCompact.Accent.TButton",padding=(6,5),width=0,font=("Segoe UI",9,"bold"))
+        def compact(parent,label,fn,accent=False):
+            b=ttk.Button(parent,text=label,command=fn,width=0,style="PracticeCompact.Accent.TButton" if accent else "PracticeCompact.TButton")
+            b.pack(side="left",padx=2)
+            return b
+        self.mull_btn=compact(commands,"Mulligan",self.mulligan)
+        self.keep_btn=compact(commands,"Tieni mano",self.keep,True)
+        self.turn_btn=compact(commands,"Prossimo turno ▶",lambda:self.do(self.game.next_turn,self.auto_draw.get()),True)
+        for label,fn in [("Pesca · D",lambda:self.do(self.game.draw)),("Pesca N",self.draw_n),("Fase →",lambda:self.do(self.game.next_phase)),("STAP tutti",lambda:self.do(self.game.untap_all)),("+ Pedina",self.token),("Macina",lambda:self.do(self.game.mill)),("Macina N",self.mill),("Dado",self.roll_dialog),("Scarta random",lambda:self.do(self.game.discard_random))]:
+            compact(commands,label,fn)
+        self.zoom_label=ttk.Label(tools,text=f"Carte {DEFAULT_CARD} px",style="Muted.TLabel",width=18,anchor="e");self.zoom_label.pack(side="left",padx=3)
+        compact(tools,"−",lambda:self.adjust_zoom(-20))
+        compact(tools,"+",lambda:self.adjust_zoom(20))
+        compact(tools,"Adatta",self.fit_now)
+        compact(tools,"Opzioni",self.options)
+        # At ordinary desktop widths everything occupies one line. On a
+        # narrower/high-DPI window keep controls accessible rather than clip.
+        self.toolbar_wrapped=False
+        def reflow(event=None):
+            wrap=toolbar.winfo_width()<commands.winfo_reqwidth()+tools.winfo_reqwidth()+8
+            if wrap!=self.toolbar_wrapped:
+                self.toolbar_wrapped=wrap
+                tools.grid(row=int(wrap),column=0 if wrap else 1,sticky="e")
+        toolbar.bind("<Configure>",reflow)
+        toolbar.after_idle(reflow)
         main=self.frame(self,4);main.pack(fill="both",expand=True,padx=8,pady=3)
         # One board, three rows. The side zones share the right column; the hand
         # spans the whole window. The board scrolls only if manual zoom requires it.
@@ -315,13 +337,12 @@ class VisualTestWindow(TextTestWindow):
         self.hand_lane=CardLane(board,self,"Mano",HAND,HANDMAT,height);self.hand_lane.grid(row=2,column=0,columnspan=2,sticky="nsew")
         self.field_lanes=(self.permanents,self.support,self.lands)
         self.lanes=[*self.field_lanes,self.command_lane,self.hand_lane]
-        action=self.frame(self,6);action.pack(fill="x",padx=8,pady=3)
+        action=self.action_bar=self.frame(self,6)
         self.add_buttons(action,[("Gioca",self.play),("TAP / STAP · T",self.tap),("Segnalini",self.counter),("Attacca Ghost",self.attack)])
         ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,*FIELD_DESTS,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=21).pack(side="left",padx=4)
         self.btn(action,"Sposta",self.move).pack(side="left")
         self.btn(action,"Altra faccia",self.flip_selected).pack(side="left",padx=4)
-        self.opening=ttk.Label(action,text="",style="Muted.TLabel");self.opening.pack(side="right")
-        mana=self.frame(self,5);mana.pack(fill="x",padx=8,pady=(0,6))
+        mana=self.mana_bar=self.frame(self,5)
         ttk.Label(mana,text="Mana",style="Head.TLabel").pack(side="left",padx=(0,5))
         self.mana_labels={}
         for c in "WUBRGC":
@@ -329,7 +350,12 @@ class VisualTestWindow(TextTestWindow):
             self.btn(fr,"−",lambda color=c:self.mana(color,-1)).pack(side="left")
             label=ttk.Label(fr,text="0",image=self.icons.icon(c),compound="left");label.pack(side="left",padx=2);self.mana_labels[c]=label
             self.btn(fr,"+",lambda color=c:self.mana(color,1)).pack(side="left")
-        ttk.Label(mana,text="Trascina · doppio clic gioca/TAP · destro per azioni e ruling",style="Muted.TLabel").pack(side="right",padx=8)
+        self.sync_toolbars()
+    def sync_toolbars(self):
+        # Pack in canonical order regardless of which checkbox changed.
+        self.action_bar.pack_forget();self.mana_bar.pack_forget()
+        if self.show_actions.get():self.action_bar.pack(fill="x",padx=8,pady=3)
+        if self.show_mana.get():self.mana_bar.pack(fill="x",padx=8,pady=(0,6))
     def life_buttons(self,parent,who):
         for label,delta in (("−",-1),("+",1)):
             ttk.Button(parent,text=label,width=3,command=lambda d=delta:self.do(self.game.life,who,d)).pack(side="left",padx=2)
@@ -360,6 +386,7 @@ class VisualTestWindow(TextTestWindow):
         first=tk.BooleanVar(win,value=self.draw_first.get());draw=tk.BooleanVar(win,value=self.auto_draw.get())
         free=tk.BooleanVar(win,value=self.free_mulligan.get());fit=tk.BooleanVar(win,value=self.auto_fit.get())
         size=tk.IntVar(win,value=self.current_size())
+        show_mana=tk.BooleanVar(win,value=self.show_mana.get());show_actions=tk.BooleanVar(win,value=self.show_actions.get())
         automation=ttk.LabelFrame(f,text="Automazioni di gioco",padding=12);automation.pack(fill="x",pady=(0,12))
         check=ttk.Checkbutton(automation,text="Pesca automaticamente quando clicco Tieni mano",variable=first);check.pack(anchor="w")
         if self.game.turn:check.state(["disabled"])
@@ -371,6 +398,9 @@ class VisualTestWindow(TextTestWindow):
         ttk.Label(automation,text="Opzioni salvate per i prossimi test. Prima pescata e mulligan si modificano prima del relativo passaggio.",style="Muted.TLabel",wraplength=460).pack(anchor="w",pady=(10,0))
         display=ttk.LabelFrame(f,text="Visualizzazione",padding=12);display.pack(fill="x",pady=(0,12))
         ttk.Checkbutton(display,text="Adatta tutte le carte allo spazio disponibile",variable=fit).pack(anchor="w")
+        ttk.Checkbutton(display,text="Mostra barra mana manuale",variable=show_mana).pack(anchor="w",pady=(5,0))
+        ttk.Checkbutton(display,text="Mostra barra azioni carta (Gioca, TAP/STAP, Sposta…)",variable=show_actions).pack(anchor="w",pady=(5,0))
+        ttk.Label(display,text="Le azioni restano disponibili con il tasto destro sulle carte.",style="Muted.TLabel",wraplength=460).pack(anchor="w",pady=(4,0))
         row=self.frame(display);row.pack(fill="x",pady=(8,0))
         ttk.Label(row,text="Dimensione comune delle carte (px)").pack(side="left",padx=(0,8))
         ttk.Spinbox(row,from_=MIN_ZOOM,to=MAX_ZOOM,increment=10,textvariable=size,width=7).pack(side="left")
@@ -379,12 +409,13 @@ class VisualTestWindow(TextTestWindow):
                 height=size.get()
                 if not MIN_ZOOM<=height<=MAX_ZOOM:raise ValueError
             except (ValueError,tk.TclError):messagebox.showinfo("Dimensioni","Valori da 100 a 340 pixel.",parent=win);return
-            prefs={"draw_first":first.get(),"auto_draw":draw.get(),"free_mulligan":free.get()}
-            try:save_automation(self.app.db,prefs)
+            prefs={"draw_first":first.get(),"auto_draw":draw.get(),"free_mulligan":free.get(),"show_mana":show_mana.get(),"show_actions":show_actions.get()}
+            try:save_options(self.app.db,prefs)
             except Exception as e:
                 messagebox.showerror("Opzioni",f"Impossibile salvare le preferenze: {e}",parent=win);return
             self.draw_first.set(prefs["draw_first"]);self.auto_draw.set(prefs["auto_draw"]);self.free_mulligan.set(prefs["free_mulligan"])
-            self.auto_fit.set(fit.get());win.destroy()
+            self.auto_fit.set(fit.get());self.show_mana.set(show_mana.get());self.show_actions.set(show_actions.get());win.destroy()
+            self.sync_toolbars();self.update_idletasks()
             if self.auto_fit.get():self.fit_now()
             else:self.apply_zoom(height)
             self.update_opening()
@@ -392,7 +423,7 @@ class VisualTestWindow(TextTestWindow):
             if not self.game.turn:first.set(DEFAULT_AUTOMATION["draw_first"])
             draw.set(DEFAULT_AUTOMATION["auto_draw"])
             if not self.game.turn and not self.game.mulligans:free.set(DEFAULT_AUTOMATION["free_mulligan"])
-            fit.set(True);size.set(DEFAULT_CARD)
+            fit.set(True);size.set(DEFAULT_CARD);show_mana.set(DEFAULT_DISPLAY["show_mana"]);show_actions.set(DEFAULT_DISPLAY["show_actions"])
         buttons=self.frame(f);buttons.pack(fill="x")
         self.btn(buttons,"Ripristina predefinite",defaults).pack(side="left")
         self.btn(buttons,"Applica e salva",apply,True).pack(side="right")

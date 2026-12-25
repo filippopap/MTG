@@ -17,7 +17,7 @@ from core.layout import group_entries, grouped_payload, load_layout, save_layout
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
-from practice.options import load_automation, save_automation
+from practice.options import load_automation, load_options, save_options
 from practice.tokens import token_specs, fetch_related, may_have_related
 from practice.metadata import hydrate_loyalty,resolve_token_art,apply_token_art
 from services.deck_compare import commander_search,load_typical,compare_decks,payload_typical,save_typical
@@ -370,7 +370,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             game=Rehearsal(e,d["format"]);game.loyalty_missing=missing;game.token_requests={};game.token_choices={};games[session_key(request)]=(did,game)
             return game_state(game)
     def game_state(g):
-        return {"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"zones":{z:[dataclasses.asdict(p) for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-30:],"options":load_automation(db),"lanes":FIELD_LANES}
+        return {"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"zones":{z:[dataclasses.asdict(p) for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-30:],"options":load_options(db),"lanes":FIELD_LANES}
     @app.get("/api/practice/tokens")
     def associated_tokens(request:Request,uid:int):
         with lock:
@@ -444,7 +444,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                     spec,source=g.token_requests[p.uid];metadata=resolve_token_art(preview,spec,source)
                     if apply_token_art(p,metadata):p.card["art_status"]="ready"
                     else:p.card["art_status"]="unavailable"
-            elif a=="options":save_automation(db,data.options)
+            elif a=="options":save_options(db,data.options)
             elif a=="reset":g.reset();g.token_requests.clear();g.token_choices.clear()
             else:raise ValueError("Comando non valido.")
             return game_state(g)

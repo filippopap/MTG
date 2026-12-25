@@ -65,6 +65,24 @@ class WebTests(unittest.TestCase):
         self.req("POST","/api/practice/action",{"action":"tap","uid":uid})
         game=self.req("POST","/api/practice/action",{"action":"turn"}).json()
         self.assertEqual(game["turn"],2);self.assertFalse(game["zones"]["Campo"][0]["tapped"])
+    def test_practice_visibility_settings_shared(self):
+        from practice.options import load_display
+        self.login();d=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test","Commander"))
+        self.db.add_many(d,[("cmd","Comandante",1),("g","Mazzo",20)])
+        game=self.req("POST",f"/api/decks/{d}/practice",{}).json()
+        self.assertFalse(game["options"]["show_mana"]);self.assertFalse(game["options"]["show_actions"])
+        def opt(prefs):
+            response=self.req("POST","/api/practice/action",{"action":"options","options":prefs})
+            self.assertEqual(response.status_code,200,response.text);return response.json()["options"]
+        self.assertTrue(opt({"show_mana":True})["show_mana"])
+        self.assertEqual(load_display(self.db),{"show_mana":True,"show_actions":False})
+        options=opt({"show_actions":True,"auto_draw":False})
+        self.assertTrue(options["show_mana"]);self.assertTrue(options["show_actions"])
+        self.assertFalse(options["auto_draw"])
+        reopened=self.req("POST",f"/api/decks/{d}/practice",{}).json()["options"]
+        self.assertEqual(reopened,options)
+        opt({"show_mana":False,"show_actions":False})
+        self.assertFalse(load_display(self.db)["show_mana"]);self.assertFalse(load_display(self.db)["show_actions"])
     def test_practice_new_actions(self):
         self.login();d=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test","Commander"))
         self.db.add_many(d,[("cmd","Comandante",1),("g","Mazzo",20)])

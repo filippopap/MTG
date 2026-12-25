@@ -610,14 +610,33 @@ class Studio(tk.Tk):
         if path:
             try:Path(path).write_text(txt,encoding="utf-8");self.status["text"]="Lista esportata"
             except OSError as e:messagebox.showerror(APP,str(e),parent=self)
+    def import_window(self,title):
+        """Tall, resizable import window bounded by the current display."""
+        win=tk.Toplevel(self);win.title(title);win.transient(self);win.configure(bg=PANEL)
+        # Leave room for title/taskbar; higher DPI/smaller displays can shrink.
+        width=max(320,min(820,win.winfo_screenwidth()-60))
+        height=max(320,min(780,win.winfo_screenheight()-110))
+        win.geometry(f"{width}x{height}");win.minsize(min(600,width),min(500,height))
+        win.grab_set()
+        frame=self.frame(win,padding=16);frame.pack(fill="both",expand=True)
+        footer=self.frame(frame);footer.pack(side="bottom",fill="x",pady=(8,0))
+        return win,frame,footer
+    def import_text(self,parent,wrap="word",size=11):
+        """Scrollable central area. The footer is reserved before this expands."""
+        area=self.frame(parent);area.pack(fill="both",expand=True,pady=(4,0))
+        text=tk.Text(area,bg=FIELD,fg=TEXT,insertbackground=TEXT,font=("Consolas",size),relief="flat",undo=True,wrap=wrap,padx=10,pady=10,height=8)
+        scroll=ttk.Scrollbar(area,orient="vertical",command=text.yview);text.configure(yscrollcommand=scroll.set);scroll.pack(side="right",fill="y")
+        if wrap=="none":
+            horizontal=ttk.Scrollbar(area,orient="horizontal",command=text.xview);text.configure(xscrollcommand=horizontal.set);horizontal.pack(side="bottom",fill="x")
+        text.pack(fill="both",expand=True)
+        return text
     def import_dialog(self):
         deck=self.get_deck()
         if not deck:return
-        win=tk.Toplevel(self);win.title("Importa lista");win.geometry("690x540");win.transient(self);win.grab_set();win.configure(bg=PANEL)
-        f=self.frame(win,padding=16);f.pack(fill="both",expand=True)
+        win,f,footer=self.import_window("Importa lista")
         ttk.Label(f,text="Incolla la lista in "+self.deck_map[str(deck)]["name"],style="Head.TLabel").pack(anchor="w")
         ttk.Label(f,text="Una carta per riga: 1 Sol Ring. Supporta sezioni Commander, Deck, Sideboard, Companion e Maybeboard.",style="Muted.TLabel",wraplength=620).pack(anchor="w",pady=7)
-        edit=tk.Text(f,bg=FIELD,fg=TEXT,insertbackground=TEXT,font=("Consolas",11),relief="flat",undo=True,wrap="none",padx=10,pady=10);edit.pack(fill="both",expand=True)
+        edit=self.import_text(f,"none")
         def paste():
             try:edit.delete("1.0","end");edit.insert("1.0",self.clipboard_get())
             except tk.TclError:pass
@@ -626,9 +645,9 @@ class Studio(tk.Tk):
             if p:
                 try:edit.delete("1.0","end");edit.insert("1.0",Path(p).read_text(encoding="utf-8-sig"))
                 except Exception as e:messagebox.showerror(APP,str(e),parent=win)
-        options=self.frame(f);options.pack(fill="x",pady=8)
+        options=self.frame(footer);options.pack(fill="x",pady=(0,5))
         self.button(options,"Incolla dagli appunti",paste).pack(side="left",padx=(0,5));self.button(options,"Apri file",file).pack(side="left")
-        online=tk.BooleanVar(value=self.online.get());ttk.Checkbutton(f,text="Cerca online le carte mancanti dal database",variable=online).pack(anchor="w")
+        online=tk.BooleanVar(value=self.online.get());ttk.Checkbutton(footer,text="Cerca online le carte mancanti dal database",variable=online).pack(anchor="w")
         def go():
             value=edit.get("1.0","end").strip()
             if not value:return
@@ -640,8 +659,8 @@ class Studio(tk.Tk):
                 verify.state(["!disabled"]);win.protocol("WM_DELETE_WINDOW",win.destroy)
                 messagebox.showerror(APP,str(e),parent=win)
             self.run_job("Verifica della lista · riconoscimento delle carte…",lambda:make_import(self.db,self.api,value,use_online),done,fail,scope=loading)
-        loading=LoadingBanner(f,"Pronto per verificare la lista");loading.pack(fill="x",pady=(5,0))
-        verify=self.button(f,"Verifica lista",go,True);verify.pack(fill="x",pady=(10,0));edit.focus_set()
+        loading=LoadingBanner(footer,"Pronto per verificare la lista");loading.pack(fill="x",pady=(5,0))
+        verify=self.button(footer,"Verifica lista",go,True);verify.pack(fill="x",pady=(10,0));edit.focus_set()
         try:
             clip=self.clipboard_get()
             if clip.strip():edit.insert("1.0",clip)
@@ -649,16 +668,15 @@ class Studio(tk.Tk):
     def import_preview(self,deck,result):
         found,missing,error=result;self.update_count()
         if str(deck) not in self.deck_map:messagebox.showinfo(APP,"Il mazzo di destinazione non esiste più.",parent=self);return
-        win=tk.Toplevel(self);win.title("Verifica importazione");win.geometry("640x490");win.transient(self);win.grab_set();win.configure(bg=PANEL)
-        f=self.frame(win,padding=16);f.pack(fill="both",expand=True)
+        win,f,footer=self.import_window("Verifica importazione")
         ttk.Label(f,text=f"{sum(q for _,_,q,_ in found)} carte riconosciute • {len(missing)} righe non risolte",style="Head.TLabel").pack(anchor="w")
         if error:ttk.Label(f,text=error,wraplength=580,foreground="#ffb38f").pack(anchor="w",pady=5)
-        t=tk.Text(f,bg=FIELD,fg=TEXT,font=("Consolas",10),relief="flat",wrap="word",padx=10,pady=10);t.pack(fill="both",expand=True,pady=10)
+        t=self.import_text(f,"word",10)
         t.insert("end","DA IMPORTARE\n"+"\n".join(f"{q} {n} [{z}]" for _,z,q,n in found)+"\n\nNON RISOLTE (non saranno aggiunte)\n"+"\n".join(missing));t.configure(state="disabled")
         mode=tk.StringVar(value="add")
-        ttk.Radiobutton(f,text="Aggiungi alla lista esistente",variable=mode,value="add").pack(anchor="w")
-        ttk.Radiobutton(f,text="Sostituisci tutto il contenuto del mazzo",variable=mode,value="replace").pack(anchor="w")
-        loading=LoadingBanner(f,"Pronto per importare");loading.pack(fill="x")
+        ttk.Radiobutton(footer,text="Aggiungi alla lista esistente",variable=mode,value="add").pack(anchor="w")
+        ttk.Radiobutton(footer,text="Sostituisci tutto il contenuto del mazzo",variable=mode,value="replace").pack(anchor="w")
+        loading=LoadingBanner(footer,"Pronto per importare");loading.pack(fill="x")
         def confirm():
             if not found:return
             replace=mode.get()=="replace"
@@ -676,7 +694,7 @@ class Studio(tk.Tk):
                 b.state(["!disabled"]);win.protocol("WM_DELETE_WINDOW",win.destroy)
                 messagebox.showerror(APP,str(e),parent=win)
             self.run_job("Salvataggio delle carte nel mazzo…",work,done,fail,scope=loading)
-        b=self.button(f,"Importa carte riconosciute",confirm,True);b.pack(fill="x",pady=8)
+        b=self.button(footer,"Importa carte riconosciute",confirm,True);b.pack(fill="x",pady=8)
         if not found:b.state(["disabled"])
     def sync(self):
         if getattr(self,"syncing",False):return
