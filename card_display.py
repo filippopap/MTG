@@ -64,7 +64,7 @@ def enrich_cards(db,api,cards,progress=lambda msg:None,force=False):
                 copy=dict(old)
                 if c.get("game_changer") is not None:copy["game_changer"]=c["game_changer"]
             elif old:
-                copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","card_colors","oracle","type","keywords") if k in c})
+                copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","card_colors","oracle","type","keywords","loyalty") if k in c})
                 # Fill metadata missing from older databases, keeping existing art.
                 for k,v in c.items():
                     if k not in copy or copy[k] in (None,""):copy[k]=v

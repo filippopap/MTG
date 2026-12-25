@@ -1,6 +1,7 @@
 """Non-rules-engine deck rehearsal: isolated, manual board and passive Ghost."""
 from dataclasses import dataclass, field
 import random
+from practice_data import printed_loyalty
 
 LIBRARY, HAND, FIELD, GRAVE, EXILE, COMMAND = "Biblioteca","Mano","Campo","Cimitero","Esilio","Comando"
 ZONES=(LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND)
@@ -103,7 +104,10 @@ class Rehearsal:
         if z==FIELD:
             p.tapped=False;p.counters.clear();p.attack=False;p.damage=0;p.field_lane=None
         if cast and z==COMMAND:p.casts+=1
-        if target==FIELD:p.field_lane=field_lane or default_field_lane(p.card)
+        if target==FIELD:
+            p.field_lane=field_lane or default_field_lane(p.card)
+            loyalty=printed_loyalty(p.card)
+            if loyalty is not None:p.counters["Loyalty"]=loyalty
         if target==LIBRARY and not bottom:self.zones[target].insert(0,p)
         else:self.zones[target].append(p)
         self.note(f"{p.name}: {z} → {target}"+(" (fondo)" if target==LIBRARY and bottom else ""))
@@ -160,18 +164,25 @@ class Rehearsal:
         # Keep a lightweight custom token or retain exact linked token metadata.
         data=dict(details or {})
         data.update(name=name.strip(),type=kind,mana="",pt=pt)
-        data.setdefault("oracle","")
+        data.setdefault("oracle","");data["is_token"]=True
         tapped=bool(data.pop("token_tapped",False))
+        created=[]
         for _ in range(qty):
             self.uid+=1
-            self.zones[FIELD].append(Piece(self.uid,dict(data),token=True,tapped=tapped,field_lane=default_field_lane(data)))
-        self.note(f"Create {qty} pedine {name}"+(f" ({pt})" if pt else ""))
+            p=Piece(self.uid,dict(data),token=True,tapped=tapped,field_lane=default_field_lane(data))
+            loyalty=printed_loyalty(p.card)
+            if loyalty is not None:p.counters["Loyalty"]=loyalty
+            self.zones[FIELD].append(p);created.append(p)
+        self.note(f"Create {qty} pedine {name}"+(f" ({pt})" if pt else ""));return created
     def counter(self,uid,label,delta):
         self.require_started();z,p=self.locate(uid)
         if z!=FIELD:raise ValueError("I segnalini sono gestiti sui permanenti del campo.")
-        if not label.strip():raise ValueError("Inserisci un nome per il segnalino.")
+        label=label.strip()
+        if not label:raise ValueError("Inserisci un nome per il segnalino.")
+        if label.casefold() in ("loyalty","fedeltà","fedelta"):label="Loyalty"
+        label=next((k for k in p.counters if k.casefold()==label.casefold()),label)
         value=max(0,p.counters.get(label,0)+delta)
-        if value:p.counters[label]=value
+        if value or label=="Loyalty":p.counters[label]=value
         else:p.counters.pop(label,None)
         self.note(f"{p.name}: {label} = {value}")
     def life(self,who,delta):

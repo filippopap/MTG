@@ -5,6 +5,7 @@ from tkinter import ttk, messagebox, simpledialog
 from image_render import render_photo, rotate_clockwise, HD_AVAILABLE
 from card_preview import PreviewPanel
 from token_data import token_specs, token_label, fetch_related, may_have_related
+from practice_data import resolve_token_art,apply_token_art
 from loading_ui import LoadingBanner
 from practice_options import save_automation, DEFAULT_AUTOMATION
 from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
@@ -26,12 +27,15 @@ def fit_card_height(width,height,row_overhead=58):
     horizontal=int((max(0,width)-90)/(5*0.716))
     return max(MIN_ZOOM,min(DEFAULT_CARD,vertical,horizontal))
 
-def lane_layout(items,height,gap=10):
+COUNTER_ROW=24
+def counter_overhead(items):return max((len(p.counters) for p in items),default=0)*COUNTER_ROW+ (6 if any(p.counters for p in items) else 0)
+def lane_layout(items,height,gap=10,with_counters=False):
     """Stable row slots sized to each rendered orientation."""
     x=12;positions=[]
     for p in items:
         w,h=card_bounds(height,p.tapped)
-        positions.append((p.uid,x,w,h));x+=w+gap
+        slot=max(w,132) if with_counters and p.counters else w
+        positions.append((p.uid,x+(slot-w)//2,w,h));x+=slot+gap
     return positions,max(1,x+2)
 
 class ArtCache:
@@ -76,7 +80,7 @@ class ArtCache:
 class CardLane(ttk.Frame):
     """Horizontal canvas for actual card images, interactive overlays and drag/drop."""
     def __init__(self,parent,board,title,zone,background=MAT,height=140,field_lane=None):
-        super().__init__(parent,padding=(0,0));self.board=board;self.zone=zone;self.field_lane=field_lane;self.background=background;self.height=height;self.items=[]
+        super().__init__(parent,padding=(0,0));self.board=board;self.zone=zone;self.field_lane=field_lane;self.background=background;self.height=height;self.items=[];self.counter_buttons={}
         header=ttk.Frame(self);header.pack(fill="x",pady=(0,2))
         self.title=ttk.Label(header,text=title,style="Head.TLabel");self.title.pack(side="left",padx=6)
         self.count=ttk.Label(header,text="0",style="Muted.TLabel");self.count.pack(side="left",padx=5)
@@ -104,21 +108,23 @@ class CardLane(ttk.Frame):
         return "break"
     def set(self,items,height=None):
         self.items=list(items)
-        if height is not None:self.height=height;self.canvas.configure(height=height+14)
+        if height is not None:self.height=height
+        self.canvas.configure(height=self.height+14+(counter_overhead(self.items) if self.zone==FIELD else 0))
         self.count["text"]=str(len(items));self.draw()
     def draw(self):
         c=self.canvas
         if not c.winfo_exists():return
-        c.delete("all")
-        positions,total=lane_layout(self.items,self.height)
-        ch=max(c.winfo_height(),self.height+12);cw=max(c.winfo_width(),10)
+        c.delete("all");self.counter_buttons={}
+        positions,total=lane_layout(self.items,self.height,with_counters=self.zone==FIELD)
+        extra=counter_overhead(self.items) if self.zone==FIELD else 0
+        ch=max(c.winfo_height(),self.height+12+extra);cw=max(c.winfo_width(),10)
         c.configure(scrollregion=(0,0,max(total,cw),ch))
         if not self.items:
             self.load_label["text"]=""
             c.create_text(18,max(25,c.winfo_height()//2),text="Trascina qui le carte" if self.zone in (FIELD,HAND) else "Nessuna carta",anchor="w",fill=DIM,font=("Segoe UI",11))
             return
         for p,(uid,x,w,h) in zip(self.items,positions):
-            y=(ch-h)//2;tag=f"p{uid}";selected=uid in self.board.selected_ids
+            y=(ch-extra-h)//2;tag=f"p{uid}";selected=uid in self.board.selected_ids
             c.create_rectangle(x-3,y-3,x+w+3,y+h+3,fill="#0b1821",outline=TEAL if selected else EDGE,width=3 if selected else 1,tags=(tag,"sel" if selected else "card"))
             art=self.board.art.get(p,self.height,self.board.faces.get(uid,0))
             if art:
@@ -129,17 +135,24 @@ class CardLane(ttk.Frame):
                 c.create_text(x+w//2,y+9,text=p.name,anchor="n",width=w-12,fill=WHITE,font=("Segoe UI",9,"bold"),tags=(tag,))
                 mana=self.board.icons.strip("".join("{"+c+"}" for c in p.card.get("colors","")) if p.token else p.card.get("mana",""))
                 if mana and mana.width()<=w-8:c.create_image(x+w//2,y+h//2,image=mana,tags=(tag,))
-                if not p.token or p.card.get("images"):
-                    state="Caricamento…" if p.card.get("id") in self.board.art.waiting else "Immagine non disponibile"
+                if not p.token or p.card.get("images") or p.card.get("art_status"):
+                    state="Caricamento…" if p.card.get("id") in self.board.art.waiting or p.card.get("art_status")=="loading" else "Immagine non disponibile"
                     c.create_text(x+w//2,y+h*0.72,text=state,width=max(20,w-12),fill=GOLD,font=("Segoe UI",8),tags=(tag,))
                 c.create_text(x+w//2,y+h-8,text=p.card.get("pt") or ("PEDINA" if p.token else p.card.get("type","").split(" — ")[0][:22]),width=w-8,anchor="s",fill=DIM,font=("Segoe UI",8),tags=(tag,))
             if p.tapped:
                 c.create_rectangle(x+3,y+3,x+43,y+23,fill="#704c23",outline="",tags=(tag,))
                 c.create_text(x+23,y+13,text="TAP",fill=GOLD,font=("Segoe UI",8,"bold"),tags=(tag,))
-            if p.counters:
-                text=" · ".join(f"{n} ×{v}" for n,v in p.counters.items())
-                c.create_rectangle(x+4,y+h-24,x+w-4,y+h-4,fill="#102425",outline=TEAL,tags=(tag,))
-                c.create_text(x+w//2,y+h-14,text=text,width=w-9,fill=WHITE,font=("Segoe UI",8,"bold"),tags=(tag,))
+            if p.counters and self.zone==FIELD:
+                rw=max(w,132);left=x+(w-rw)//2
+                for index,(label,value) in enumerate(p.counters.items()):
+                    top=y+h+5+index*COUNTER_ROW;bottom=top+COUNTER_ROW-3
+                    c.create_rectangle(left,top,left+rw,bottom,fill="#102425",outline=EDGE,tags=(tag,))
+                    c.create_text(left+rw//2,(top+bottom)//2,text=f"{label} {value}",width=rw-48,fill=WHITE,font=("Segoe UI",8,"bold"),tags=(tag,))
+                    for dx,sign,delta in ((0,"−",-1),(rw-23,"+",1)):
+                        bx=left+dx;control=f"counter:{uid}:{index}:{delta}"
+                        self.counter_buttons[control]=(uid,label,delta)
+                        c.create_rectangle(bx,top,bx+23,bottom,fill="#30545a",outline=TEAL,tags=(tag,control))
+                        c.create_text(bx+11,(top+bottom)//2,text=sign,fill=WHITE,font=("Segoe UI",11,"bold"),tags=(tag,control))
             if p.commander:
                 c.create_oval(x+w-24,y-5,x+w+3,y+22,fill="#88633b",outline=GOLD,tags=(tag,))
                 c.create_text(x+w-10,y+8,text=f"+{2*p.casts}",fill=WHITE,font=("Segoe UI",8,"bold"),tags=(tag,))
@@ -153,12 +166,22 @@ class CardLane(ttk.Frame):
         return None
     def insertion_before(self,canvas_x,excluded=()):
         """Choose the insertion point at the mouse; append past the last card."""
-        positions,_=lane_layout(self.items,self.height)
+        positions,_=lane_layout(self.items,self.height,with_counters=getattr(self,"zone",FIELD)==FIELD)
         ignored=set(excluded)
         for uid,x,w,_ in positions:
             if uid not in ignored and canvas_x<x+w/2:return uid
         return None
+    def counter_hit(self,x,y):
+        c=self.canvas;cx=c.canvasx(x);cy=c.canvasy(y)
+        for i in reversed(c.find_overlapping(cx-1,cy-1,cx+1,cy+1)):
+            for tag in c.gettags(i):
+                if tag in self.counter_buttons:return self.counter_buttons[tag]
+        return None
     def press(self,e):
+        control=self.counter_hit(e.x,e.y)
+        if control:
+            self.board.hide_hover();self.pressed=None;self.press_xy=None;self.dragging=False
+            self.board.do(self.board.game.counter,*control);return "break"
         self.board.hide_hover();uid=self.hit(e.x,e.y);self.press_xy=(e.x_root,e.y_root);self.pressed=uid;self.dragging=False
         if uid is not None:self.board.select_uid(uid,toggle=bool(e.state&0x0005))
         elif not e.state&0x0005:self.board.selected_ids=[];self.board.draw_lanes();self.board.update_opening()
@@ -171,6 +194,8 @@ class CardLane(ttk.Frame):
         if self.dragging:self.board.drop(e.x_root,e.y_root,self)
         self.dragging=False;self.pressed=None;self.press_xy=None;self.canvas.configure(cursor="")
     def double(self,e):
+        control=self.counter_hit(e.x,e.y)
+        if control:self.board.do(self.board.game.counter,*control);return "break"
         uid=self.hit(e.x,e.y)
         if uid is not None:
             self.board.select_uid(uid,force=True);self.board.quick_action(uid)
@@ -227,7 +252,7 @@ class Pile(tk.Canvas):
 class VisualTestWindow(TextTestWindow):
     """Visual replacement for the textual rehearsal; retains its model and actions."""
     def __init__(self,app,name,fmt,entries):
-        self.selected_ids=[];self.lanes=[];self.piles=[];self.faces={};self.drag_window=None;self.drag_ids=[];self.browser=None;self.browser_lane=None
+        self.selected_ids=[];self.lanes=[];self.piles=[];self.faces={};self.drag_window=None;self.drag_ids=[];self.browser=None;self.browser_lane=None;self.token_requests={};self.token_pending=set()
         super().__init__(app,name,fmt,entries)
         self.protocol("WM_DELETE_WINDOW",self.close_visual)
         self.bind("<KeyPress>",self.key)
@@ -242,7 +267,7 @@ class VisualTestWindow(TextTestWindow):
         ttk.Label(top,text="  "+name+" · "+fmt,style="Head.TLabel").pack(side="left",padx=10)
         self.btn(top,"Ricomincia",self.restart).pack(side="right")
         self.btn(top,"Registro",self.show_log).pack(side="right",padx=5)
-        self.btn(top,"Ricarica immagini",lambda:self.art.retry()).pack(side="right")
+        self.btn(top,"Ricarica immagini",self.retry_images).pack(side="right")
         metrics=self.frame(header);metrics.pack(fill="x",pady=(7,0))
         self.turn_label=ttk.Label(metrics,text="",style="Metric.TLabel");self.turn_label.pack(side="left",padx=(0,18))
         self.life_label=ttk.Label(metrics,text="",style="Head.TLabel");self.life_label.pack(side="left")
@@ -401,7 +426,7 @@ class VisualTestWindow(TextTestWindow):
         if self.browser_lane and self.browser_lane.winfo_exists():self.browser_lane.draw()
     def art_progress(self):
         if not hasattr(self,"loading"):return
-        n=len(self.art.waiting);failed=sum(1 for paths in self.art.paths.values() if not any(paths))
+        n=len(self.art.waiting)+len(self.token_pending);failed=sum(1 for paths in self.art.paths.values() if not any(paths))+sum(1 for p in self.game.zones[FIELD] if p.token and p.card.get("art_status")=="unavailable")
         if n:self.loading.show(f"Caricamento immagini delle carte… {n} in attesa")
         else:self.loading.finish(f"Immagini disponibili · {failed} non disponibili (Ricarica immagini)" if failed else "Tavolo pronto")
         if getattr(self,"browser_loading",None) and self.browser_loading.winfo_exists():
@@ -538,17 +563,17 @@ class VisualTestWindow(TextTestWindow):
         enabled="normal" if self.game.turn else "disabled"
         if len(specs)==1:
             spec=specs[0]
-            menu.add_command(label="Crea pedina: "+token_label(spec),command=lambda:self.create_related_token(spec),state=enabled)
+            menu.add_command(label="Crea pedina: "+token_label(spec),command=lambda:self.create_related_token(spec,p.card),state=enabled)
         elif specs:
             sub=tk.Menu(menu,tearoff=False)
-            for spec in specs:sub.add_command(label=token_label(spec),command=lambda s=spec:self.create_related_token(s))
+            for spec in specs:sub.add_command(label=token_label(spec),command=lambda s=spec:self.create_related_token(s,p.card))
             menu.add_cascade(label="Crea pedine…",menu=sub,state=enabled)
         # Newly indexed cards expose exact related token prints. Older cards
         # can retrieve associations on demand even if the local text is unusual.
         if not p.token and may_have_related(p.card):
             menu.add_command(label="Cerca pedine associate su Scryfall…",command=lambda:self.choose_related_token(p.card),state=enabled)
         if specs:menu.add_separator()
-    def create_related_token(self,spec):
+    def create_related_token(self,spec,source=None):
         if not self.game.turn:return self.do(self.game.require_started)
         qty=simpledialog.askinteger("Crea pedina",token_label(spec)+"\nQuante pedine vuoi creare sul campo?",initialvalue=spec.get("qty",1),minvalue=1,maxvalue=100,parent=self)
         if qty is None:return
@@ -559,7 +584,39 @@ class VisualTestWindow(TextTestWindow):
             if not pt.strip():pt=spec.get("pt","")
         data=dict(spec.get("metadata") or {})
         data.update(colors=spec.get("colors",""),oracle=spec.get("oracle",""),token_tapped=spec.get("tapped",False))
-        self.do(self.game.token,spec["name"],spec["type"],pt,qty,data)
+        self.do(self.create_token_with_art,spec["name"],spec["type"],pt,qty,data,spec,source)
+    def create_manual_token(self,name,kind,pt,qty):
+        self.create_token_with_art(name,kind,pt,qty,{},dict(name=name,type=kind,pt=pt))
+    def create_token_with_art(self,name,kind,pt,qty,data,spec,source=None):
+        pieces=self.game.token(name,kind,pt,qty,data)
+        if not pieces:return
+        if pieces[0].card.get("images"):
+            for p in pieces:apply_token_art(p,spec.get("metadata") or dict(p.card));p.card["art_status"]="ready"
+            return
+        key=pieces[0].uid;self.token_requests[key]=(pieces,dict(spec),dict(source or {}))
+        self.load_token_images(key)
+    def load_token_images(self,key):
+        request=self.token_requests.get(key)
+        if not request or key in self.token_pending:return
+        pieces,spec,source=request;self.token_pending.add(key)
+        for p in pieces:p.card["art_status"]="loading"
+        self.art_progress()
+        def work():return resolve_token_art(self.app.preview_service,spec,source)
+        def done(metadata):
+            if not self.winfo_exists() or self.token_requests.get(key) is not request:return
+            self.token_pending.discard(key)
+            for p in pieces:
+                p.card["art_status"]="ready" if apply_token_art(p,metadata) else "unavailable"
+            if metadata:self.token_requests.pop(key,None)
+            self.render();self.art_progress()
+        self.app.run_job("Ricerca immagini pedine…",work,done,lambda error:done(None))
+    def retry_images(self):
+        self.art.retry()
+        active={p.uid for p in self.game.zones[FIELD]}
+        for key,(pieces,spec,source) in list(self.token_requests.items()):
+            if not any(p.uid in active for p in pieces):self.token_requests.pop(key,None);continue
+            self.load_token_images(key)
+        self.render()
     def choose_related_token(self,card):
         if not self.game.turn:return self.do(self.game.require_started)
         win=tk.Toplevel(self);win.title("Pedine associate · "+card["name"]);win.geometry("660x430");win.transient(self)
@@ -574,7 +631,7 @@ class VisualTestWindow(TextTestWindow):
         def select():
             selection=tree.selection()
             if selection:
-                spec=rows[selection[0]];win.destroy();self.create_related_token(spec)
+                spec=rows[selection[0]];win.destroy();self.create_related_token(spec,card)
         self.btn(f,"Crea pedina selezionata",select,True).pack(fill="x",pady=(8,0))
         tree.bind("<Double-1>",lambda e:select())
         def work():
@@ -648,7 +705,7 @@ class VisualTestWindow(TextTestWindow):
         if action:action();return "break"
     def restart(self):
         if messagebox.askyesno("Test mazzo","Ricominciare da una nuova mano iniziale?",parent=self):
-            self.game.reset();self.selected_ids=[];self.faces={};self.close_ruling();self.hide_hover()
+            self.game.reset();self.token_requests.clear();self.token_pending.clear();self.selected_ids=[];self.faces={};self.close_ruling();self.hide_hover()
             if self.browser and self.browser.winfo_exists():self.browser.destroy()
             self.render()
     def close_visual(self):

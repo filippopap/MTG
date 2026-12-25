@@ -22,6 +22,7 @@ from loading_ui import JobTracker, LoadingBanner
 from deck_stats import DeckStatsWindow
 from editor_view import CardGrid,load_layout,save_layout,group_entries
 from token_data import related_token_parts
+from practice_data import hydrate_loyalty,loyalty_missing
 from card_display import market_metadata, EXTRA_COLUMNS, EXTRA_WIDTHS, extra_values, configure_card_list, column_dialog, enrich_cards, sortable, needs_refresh, market_total, price_text
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
@@ -39,7 +40,7 @@ def norm(s):
 def compact(c):
     faces = c.get("card_faces") or []
     return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
-                type=c.get("type_line", ""), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
+                type=c.get("type_line", ""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
                 cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),
@@ -507,7 +508,13 @@ class Studio(tk.Tk):
         entries=self.db.deck_entries(deck)
         if not any(z=="Mazzo" for _,z,_ in entries):
             messagebox.showinfo(APP,"Aggiungi almeno una carta al mazzo principale per avviare il test.",parent=self);return
-        VisualTestWindow(self,d["name"],d["format"],entries)
+        def open_table(result):
+            cards,missing=result
+            win=VisualTestWindow(self,d["name"],d["format"],cards)
+            if missing:messagebox.showinfo("Loyalty","Valore originale non disponibile per: "+", ".join(missing)+". Puoi impostarlo manualmente nei segnalini.",parent=win)
+        if any(loyalty_missing(c) for c,z,q in entries):
+            self.run_job("Preparazione planeswalker…",lambda:hydrate_loyalty(self.db,self.api,entries,self.report_progress),open_table)
+        else:open_table(hydrate_loyalty(self.db,self.api,entries))
     def update_count(self):self.countlabel["text"]=f"{self.db.catalog_count():,} carte nel catalogo locale".replace(",",".")
     def _render_loading(self,scope=None,result=None,error=False):
         for banner in (self.loading,scope):

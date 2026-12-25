@@ -194,20 +194,42 @@ class TestWindow(tk.Toplevel):
             ttk.Label(f,text=label).pack(anchor="w");v=tk.StringVar(value=default);ttk.Entry(f,textvariable=v,width=34).pack(fill="x",pady=(3,8));fields.append(v)
         def create():
             try:
-                self.game.token(fields[0].get(),fields[1].get(),fields[2].get(),int(fields[3].get()))
+                self.create_manual_token(fields[0].get(),fields[1].get(),fields[2].get(),int(fields[3].get()))
             except ValueError as e:messagebox.showinfo("Pedina",str(e),parent=win);return
             win.destroy();self.render()
         self.btn(f,"Crea sul campo",create,True).pack(fill="x")
+    def create_manual_token(self,name,kind,pt,qty):self.game.token(name,kind,pt,qty)
     def counter(self):
         try:ids=self.selected(FIELD)
         except ValueError as e:return messagebox.showinfo("Segnalini",str(e),parent=self)
-        label=simpledialog.askstring("Segnalini","Tipo di segnalino:",initialvalue="+1/+1",parent=self)
-        if not label:return
-        delta=simpledialog.askinteger("Segnalini","Aggiungi o rimuovi (es. -1):",initialvalue=1,parent=self)
-        if delta is not None:
-            def run():
-                for i in ids:self.game.counter(i,label.strip(),delta)
-            self.do(run)
+        win=tk.Toplevel(self);win.title("Segnalini");win.transient(self);win.grab_set()
+        f=self.frame(win,14);f.pack(fill="both",expand=True)
+        existing=self.frame(f);existing.pack(fill="x")
+        def update():
+            for child in existing.winfo_children():child.destroy()
+            for uid in ids:
+                _,p=self.game.locate(uid)
+                ttk.Label(existing,text=p.name,style="Head.TLabel").pack(anchor="w",pady=(4,2))
+                for label,value in p.counters.items():
+                    r=self.frame(existing);r.pack(fill="x",pady=2)
+                    ttk.Label(r,text=f"{label} · {value}").pack(side="left",expand=True,fill="x")
+                    self.btn(r,"−1",lambda i=uid,l=label:change(i,l,-1)).pack(side="right")
+                    self.btn(r,"+1",lambda i=uid,l=label:change(i,l,1)).pack(side="right",padx=4)
+        def change(uid,label,delta):self.do(self.game.counter,uid,label,delta);update()
+        ttk.Label(f,text="Tipo di segnalino").pack(anchor="w",pady=(8,2))
+        name=tk.StringVar(value="+1/+1");ttk.Entry(f,textvariable=name,width=32).pack(fill="x")
+        qty=tk.StringVar(value="1");ttk.Spinbox(f,from_=1,to=999,textvariable=qty,width=8).pack(anchor="w",pady=6)
+        def apply(sign):
+            try:
+                n=int(qty.get())
+                if n<1 or n>999:raise ValueError("Quantità da 1 a 999.")
+                for uid in ids:self.game.counter(uid,name.get(),sign*n)
+                self.render();update()
+            except ValueError as e:messagebox.showinfo("Segnalini",str(e),parent=win)
+        actions=self.frame(f);actions.pack(fill="x")
+        self.btn(actions,"Rimuovi",lambda:apply(-1)).pack(side="left")
+        self.btn(actions,"Aggiungi",lambda:apply(1),True).pack(side="left",padx=6)
+        self.btn(actions,"Chiudi",win.destroy).pack(side="right");update()
     def life(self,who):
         delta=simpledialog.askinteger("Punti vita",f"Variazione PV {who} (es. -3 o 5):",parent=self)
         if delta is not None:self.do(self.game.life,who,delta)

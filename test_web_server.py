@@ -13,7 +13,7 @@ class WebTests(unittest.TestCase):
         self.green=legal("g","Green","Creature — Elf","G")
         self.red=legal("r","Red","Creature","R")
         self.db.upsert([self.cmd,self.green,self.red])
-        self.app=create_app(self.db,credential("correct horse battery"),api=Mock())
+        self.api=Mock();self.app=create_app(self.db,credential("correct horse battery"),api=self.api)
         self.ctx=TestClient(self.app);self.client=self.ctx.__enter__()
     def tearDown(self):
         self.ctx.__exit__(None,None,None);self.temp.cleanup()
@@ -65,6 +65,30 @@ class WebTests(unittest.TestCase):
         self.req("POST","/api/practice/action",{"action":"tap","uid":uid})
         game=self.req("POST","/api/practice/action",{"action":"turn"}).json()
         self.assertEqual(game["turn"],2);self.assertFalse(game["zones"]["Campo"][0]["tapped"])
+    def test_practice_counters_and_token_art(self):
+        from test_practice_upgrade import PW,SOLDIER
+        self.login();self.db.upsert([PW])
+        d=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test","Commander"))
+        self.db.add_many(d,[("pw","Comandante",1),("g","Mazzo",15)])
+        game=self.req("POST",f"/api/decks/{d}/practice",{}).json()
+        uid=game["zones"]["Comando"][0]["uid"]
+        def act(action,**extra):
+            r=self.req("POST","/api/practice/action",{"action":action,**extra})
+            self.assertEqual(r.status_code,200,r.text);return r.json()
+        act("keep");game=act("play",uid=uid)
+        self.assertEqual(game["zones"]["Campo"][0]["counters"],{"Loyalty":4})
+        act("counter",uid=uid,name="Loyalty",number=-1)
+        game=act("counter",uid=uid,name="+1/+1",number=2)
+        self.assertEqual(game["zones"]["Campo"][0]["counters"],{"Loyalty":3,"+1/+1":2})
+        self.api.search.return_value=([SOLDIER],None)
+        game=act("token",name="Soldato",kind="Token Creature",pt="1/1",number=2)
+        tokens=[x for x in game["zones"]["Campo"] if x["token"]]
+        self.assertEqual(len(tokens),2)
+        self.assertTrue(all(x["card"]["images"]==SOLDIER["images"] for x in tokens))
+        self.assertTrue(all(x["card"]["art_status"]=="ready" for x in tokens))
+        self.api.search.return_value=([],None)
+        game=act("token",name="Unknown",kind="Token Creature",pt="1/1")
+        self.assertEqual(game["zones"]["Campo"][-1]["card"]["art_status"],"unavailable")
     def test_static_and_security_headers(self):
         r=self.client.get("/")
         self.assertEqual(r.status_code,200);self.assertIn("Content-Security-Policy",r.headers)

@@ -1,5 +1,23 @@
-MTG DECK STUDIO WEB — 3.0
+MTG DECK STUDIO WEB — 3.1
 ========================
+
+NOVITÀ 3.1 — TAVOLO DI PROVA (DESKTOP E WEB)
+- Ogni tipo di segnalino ha una riga separata sotto la carta, con
+  pulsanti − e +. Dal menu Segnalini si possono anche aggiungere
+  o rimuovere quantità maggiori. Non si scende sotto zero.
+- I planeswalker entrano sul campo con la loyalty stampata, se
+  disponibile. Per i vecchi cataloghi il programma tenta il recupero
+  da Scryfall; se non riesce, il valore si può inserire manualmente.
+  La loyalty a zero rimane visibile: il tavolo è un test manuale,
+  quindi non sposta automaticamente la carta al cimitero.
+- Le pedine associate cercano prima le stampe collegate alla carta;
+  quelle create manualmente cercano una pedina ufficiale per nome,
+  tipo e forza/costituzione, e colore/abilità quando noti.
+  Le immagini vengono recuperate e memorizzate nella cache.
+  Una pedina personalizzata o senza corrispondenza resta giocabile
+  senza immagine; usa Ricarica immagini per riprovare.
+- Il motore di gioco e il recupero dei metadati sono condivisi.
+  Aggiorna entrambi i client usando lo stesso pacchetto.
 
 ARCHITETTURA
 Il server Python FastAPI/Uvicorn offre un'interfaccia Web responsive

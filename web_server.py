@@ -18,7 +18,8 @@ from commander_data import EDHREC, rankings_sort, eligible_commander, inferred_t
 from deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES
 from deck_test import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
 from practice_options import load_automation, save_automation
-from token_data import token_specs, fetch_related
+from token_data import token_specs, fetch_related, may_have_related
+from practice_data import hydrate_loyalty,resolve_token_art,apply_token_art
 
 ASSETS=Path(__file__).with_name("web")
 COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
@@ -302,18 +303,37 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def practice(did:int,request:Request):
         d=deck(did);e=db.deck_entries(did)
         if sum(q for _,z,q in e if z in ("Mazzo","Comandante"))>1000:raise ValueError("Troppe carte per la prova.")
+        e,missing=hydrate_loyalty(db,api,e)
         with lock:
-            game=Rehearsal(e,d["format"]);games[session_key(request)]=(did,game)
+            game=Rehearsal(e,d["format"]);game.loyalty_missing=missing;game.token_requests={};game.token_choices={};games[session_key(request)]=(did,game)
             return game_state(game)
     def game_state(g):
-        return {"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"zones":{z:[dataclasses.asdict(p) for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-30:],"options":load_automation(db),"lanes":FIELD_LANES}
+        return {"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"zones":{z:[dataclasses.asdict(p) for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-30:],"options":load_automation(db),"lanes":FIELD_LANES}
     @app.get("/api/practice/tokens")
     def associated_tokens(request:Request,uid:int):
         with lock:
             current=games.get(session_key(request))
             if not current:raise HTTPException(404,"Avvia un test mazzo.")
             _,piece=current[1].locate(uid)
-            return token_specs(piece.card)
+            g=current[1];source=dict(piece.card)
+        parsed=token_specs(source)
+        linked=[]
+        if may_have_related(source):
+            try:linked=fetch_related(source,api)
+            except Exception:pass
+        specs=linked+[s for s in parsed if not any(x["name"].casefold()==s["name"].casefold() and x["pt"]==s["pt"] and x["colors"]==s["colors"] for x in linked)]
+        with lock:
+            if games.get(session_key(request), (None,None))[1] is g:g.token_choices[uid]=specs
+        return specs
+    @app.get("/api/practice/piece/{uid}/image")
+    def piece_image(uid:int,request:Request):
+        with lock:
+            current=games.get(session_key(request))
+            if not current:raise HTTPException(404,"Avvia un test mazzo.")
+            _,piece=current[1].locate(uid);data=dict(piece.card)
+        paths=preview.load_art(data)
+        if not paths or not paths[0]:raise HTTPException(404,"Immagine non disponibile.")
+        return FileResponse(paths[0],media_type="image/png",headers={"Cache-Control":"no-store"})
     @app.post("/api/practice/action")
     def action(data:GameAction,request:Request):
         with lock:
@@ -339,14 +359,28 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                 if data.target not in g.mana:raise ValueError("Colore non valido.")
                 g.mana[data.target]=max(0,g.mana[data.target]+n)
             elif a=="token" or a=="related_token":
-                if len(g.zones[FIELD])>=1000:raise ValueError("Limite pedine raggiunto.")
+                g.require_started()
+                if len(g.zones[FIELD])+max(1,min(100,n))>1000:raise ValueError("Limite pedine raggiunto.")
+                source={}
                 if a=="related_token":
-                    _,piece=g.locate(data.uid);specs=token_specs(piece.card)
+                    _,piece=g.locate(data.uid);source=piece.card;specs=g.token_choices.get(data.uid,token_specs(source))
                     if not 0<=data.spec<len(specs):raise ValueError("Pedina non disponibile.")
-                    spec=specs[data.spec];g.token(spec["name"],spec["type"],data.pt if data.pt!="1/1" else spec["pt"],max(1,min(100,n)),{**spec,"token_tapped":spec.get("tapped",False)})
-                else:g.token(data.name,data.kind,data.pt,max(1,min(100,n)))
+                    spec=specs[data.spec];pt=data.pt if data.pt!="1/1" else spec["pt"]
+                    details={**spec,"token_tapped":spec.get("tapped",False)}
+                else:
+                    spec=dict(name=data.name,type=data.kind,pt=data.pt);pt=data.pt;details={}
+                pieces=g.token(spec["name"],spec["type"],pt,max(1,min(100,n)),details)
+                metadata=resolve_token_art(preview,spec,source)
+                for p in pieces:
+                    p.card["art_status"]="ready" if apply_token_art(p,metadata) else "unavailable"
+                    if not metadata:g.token_requests[p.uid]=(spec,source)
+            elif a=="retry_token":
+                _,p=g.locate(data.uid)
+                if p.token and p.uid in g.token_requests:
+                    spec,source=g.token_requests[p.uid];metadata=resolve_token_art(preview,spec,source)
+                    if apply_token_art(p,metadata):p.card["art_status"]="ready";g.token_requests.pop(p.uid,None)
             elif a=="options":save_automation(db,data.options)
-            elif a=="reset":g.reset()
+            elif a=="reset":g.reset();g.token_requests.clear();g.token_choices.clear()
             else:raise ValueError("Comando non valido.")
             return game_state(g)
     return app
