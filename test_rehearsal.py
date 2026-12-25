@@ -26,7 +26,7 @@ class TestRehearsal(unittest.TestCase):
         self.assertEqual(len(self.g.zones[HAND]),7)
         with self.assertRaises(ValueError):self.g.keep()
         selected=[p.uid for p in self.g.zones[HAND][:2]]
-        self.g.keep(selected)
+        self.g.keep(selected,draw_first=False)
         self.assertEqual(len(self.g.zones[HAND]),5)
         self.assertEqual([p.uid for p in self.g.zones[LIBRARY][-2:]],selected)
         self.assertEqual(self.g.turn,1);self.assertEqual(self.total(),41)

@@ -65,7 +65,7 @@ class Rehearsal:
         self._draw(7);self.mulligans+=1
         self.bottom_due=min(len(self.zones[HAND]),max(0,self.mulligans-int(free_first)))
         self.note(f"Mulligan {self.mulligans}: scegli {self.bottom_due} carte da mettere in fondo quando tieni la mano.")
-    def keep(self,selected=(),draw_first=False):
+    def keep(self,selected=(),draw_first=True):
         if self.turn:raise ValueError("La partita è già iniziata.")
         if len(set(selected))!=self.bottom_due:raise ValueError(f"Seleziona esattamente {self.bottom_due} carte della mano da mettere in fondo.")
         for uid in selected:
@@ -74,7 +74,7 @@ class Rehearsal:
             p=self.locate(uid)[1];self.zones[HAND].remove(p);self.zones[LIBRARY].append(p)
         self.bottom_due=0;self.turn=1;self.phase="Principale 1";self.note("Mano tenuta. Turno 1 — STAP e mantenimento.")
         if draw_first:self.draw()
-        else:self.note("Prima pescata saltata (opzione 1 vs 1).")
+        else:self.note("Prima pescata saltata (automazione disattivata).")
     def next_turn(self,auto_draw=True):
         self.require_started()
         self.turn+=1;self.land_plays=0;self.phase="Principale 1"

@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 1.9
+MTG DECK STUDIO — versione 2.0
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -385,3 +385,22 @@ NOVITÀ VERSIONE 1.9 — TAVOLO DI PROVA COMPATTO
   Le anteprime nell'Editor e nella Collezione sono invariati.
 - Trascinamento tra le tre corsie, ordine manuale, TAP/STAP,
   mulligan, pescata, pedine e altre azioni sono conservati.
+
+NOVITÀ VERSIONE 2.0 — AUTOMAZIONI TAVOLO DI PROVA
+==================================================
+- Opzioni > Automazioni di gioco: Pesca automaticamente quando
+  clicco Tieni mano (attiva di default). La prima carta viene
+  pescata una sola volta, dopo aver messo in fondo le eventuali
+  carte previste dal mulligan. Senza mulligan la mano passa da
+  7 a 8 carte se il grimorio contiene almeno una carta.
+- Impostazioni separate per pescata all'inizio dei turni successivi
+  (attiva di default) e primo mulligan gratuito (disattivato di
+  default, come nella versione precedente). Lo STAP automatico
+  dei permanenti all'inizio del nuovo turno è sempre mantenuto.
+- Applica e salva mantiene le preferenze nel database locale
+  anche per i test futuri. Annulla non applica le modifiche.
+  Ripristina predefinite ripropone i valori iniziali.
+- Prima della conferma mano, la barra del tavolo indica se la
+  pescata iniziale è attiva. Le opzioni di visualizzazione sono
+  raggruppate separatamente e rimangono relative alla sessione.
+- Nessuna modifica alle carte, ai mazzi o alla collezione.

@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from card_preview import PreviewPanel, HoverPreview
+from practice_options import load_automation
 from deck_test import Rehearsal, LIBRARY, HAND, FIELD, GRAVE, EXILE, COMMAND, ZONES
 
 class TestWindow(tk.Toplevel):
@@ -10,7 +11,8 @@ class TestWindow(tk.Toplevel):
         self.app=app;self.icons=app.icons;self.hover=HoverPreview(self,app.preview_service,self.icons);self.game=Rehearsal(entries,fmt);self.title("Test mazzo · "+name);self.geometry("1340x860");self.minsize(1000,690)
         self.configure(bg="#10151e");self.selected_tree=None;self.reveal=False
         self.protocol("WM_DELETE_WINDOW",self.destroy)
-        self.draw_first=tk.BooleanVar(value=False);self.auto_draw=tk.BooleanVar(value=True);self.free_mulligan=tk.BooleanVar(value=False)
+        prefs=load_automation(app.db)
+        self.draw_first=tk.BooleanVar(value=prefs["draw_first"]);self.auto_draw=tk.BooleanVar(value=prefs["auto_draw"]);self.free_mulligan=tk.BooleanVar(value=prefs["free_mulligan"])
         self.zone=tk.StringVar(value=COMMAND);self.dest=tk.StringVar(value=GRAVE)
         self.build(name,fmt);self.render()
     def frame(self,p,padding=0):return ttk.Frame(p,padding=padding)
@@ -48,7 +50,7 @@ class TestWindow(tk.Toplevel):
         self.add_buttons(line,[("Pesca",lambda:self.do(self.game.draw)),("Pesca N",self.draw_n),("Prossima fase",lambda:self.do(self.game.next_phase)),("STAP tutti",lambda:self.do(self.game.untap_all))])
         opts=self.frame(toolbar);opts.pack(fill="x",pady=(8,0))
         self.free_check=ttk.Checkbutton(opts,text="Primo mulligan gratuito",variable=self.free_mulligan);self.free_check.pack(side="left")
-        self.first_check=ttk.Checkbutton(opts,text="Pesca anche al turno 1",variable=self.draw_first);self.first_check.pack(side="left",padx=12)
+        self.first_check=ttk.Checkbutton(opts,text="Pesca automaticamente dopo Tieni mano",variable=self.draw_first);self.first_check.pack(side="left",padx=12)
         ttk.Checkbutton(opts,text="Pesca automatica ai nuovi turni",variable=self.auto_draw).pack(side="left")
         self.opening=ttk.Label(opts,text="",style="Muted.TLabel");self.opening.pack(side="right")
         board=ttk.Panedwindow(self,orient="horizontal");board.pack(fill="both",expand=True,padx=10,pady=4)

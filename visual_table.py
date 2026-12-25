@@ -5,6 +5,7 @@ from tkinter import ttk, messagebox
 from image_render import render_photo, rotate_clockwise, HD_AVAILABLE
 from card_preview import PreviewPanel
 from loading_ui import LoadingBanner
+from practice_options import save_automation, DEFAULT_AUTOMATION
 from deck_test import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
 from test_window import TestWindow as TextTestWindow
 
@@ -300,23 +301,51 @@ class VisualTestWindow(TextTestWindow):
             self.btn(fr,"+",lambda color=c:self.mana(color,1)).pack(side="left")
         ttk.Label(mana,text="Trascina · doppio clic gioca/TAP · destro per azioni e ruling",style="Muted.TLabel").pack(side="right",padx=8)
     def options(self):
-        win=tk.Toplevel(self);win.title("Opzioni tavolo");win.transient(self);f=self.frame(win,15);f.pack(fill="both",expand=True)
-        check=ttk.Checkbutton(f,text="Primo mulligan gratuito",variable=self.free_mulligan);check.pack(anchor="w")
-        if self.game.turn or self.game.mulligans:check.state(["disabled"])
-        check=ttk.Checkbutton(f,text="Pesca anche al turno 1",variable=self.draw_first);check.pack(anchor="w",pady=5)
+        win=tk.Toplevel(self);win.title("Opzioni tavolo di prova");win.transient(self);win.resizable(False,False);win.grab_set()
+        f=self.frame(win,18);f.pack(fill="both",expand=True)
+        ttk.Label(f,text="Opzioni tavolo di prova",style="Hero.TLabel").pack(anchor="w",pady=(0,12))
+        # Draft values: Annula or closing the window leaves the current settings intact.
+        first=tk.BooleanVar(win,value=self.draw_first.get());draw=tk.BooleanVar(win,value=self.auto_draw.get())
+        free=tk.BooleanVar(win,value=self.free_mulligan.get());fit=tk.BooleanVar(win,value=self.auto_fit.get())
+        size=tk.IntVar(win,value=self.current_size())
+        automation=ttk.LabelFrame(f,text="Automazioni di gioco",padding=12);automation.pack(fill="x",pady=(0,12))
+        check=ttk.Checkbutton(automation,text="Pesca automaticamente quando clicco Tieni mano",variable=first);check.pack(anchor="w")
         if self.game.turn:check.state(["disabled"])
-        ttk.Checkbutton(f,text="Pesca automatica ai nuovi turni",variable=self.auto_draw).pack(anchor="w")
-        ttk.Checkbutton(f,text="Adatta tutte le carte allo spazio disponibile",variable=self.auto_fit).pack(anchor="w",pady=(9,2))
-        ttk.Label(f,text="Dimensione comune delle carte (px)").pack(anchor="w")
-        ttk.Spinbox(f,from_=MIN_ZOOM,to=MAX_ZOOM,increment=10,textvariable=self.card_size,width=7).pack(anchor="w")
+        ttk.Label(automation,text="Dopo eventuali carte in fondo per il mulligan, pesca 1 carta e inizia il turno 1.",style="Muted.TLabel",wraplength=460).pack(anchor="w",padx=(24,0),pady=(2,10))
+        ttk.Checkbutton(automation,text="Pesca automaticamente a inizio dei turni successivi",variable=draw).pack(anchor="w")
+        ttk.Label(automation,text="Prossimo turno effettua sempre lo STAP; con questa opzione pesca anche 1 carta.",style="Muted.TLabel",wraplength=460).pack(anchor="w",padx=(24,0),pady=(2,10))
+        check=ttk.Checkbutton(automation,text="Primo mulligan gratuito",variable=free);check.pack(anchor="w")
+        if self.game.turn or self.game.mulligans:check.state(["disabled"])
+        ttk.Label(automation,text="Opzioni salvate per i prossimi test. Prima pescata e mulligan si modificano prima del relativo passaggio.",style="Muted.TLabel",wraplength=460).pack(anchor="w",pady=(10,0))
+        display=ttk.LabelFrame(f,text="Visualizzazione",padding=12);display.pack(fill="x",pady=(0,12))
+        ttk.Checkbutton(display,text="Adatta tutte le carte allo spazio disponibile",variable=fit).pack(anchor="w")
+        row=self.frame(display);row.pack(fill="x",pady=(8,0))
+        ttk.Label(row,text="Dimensione comune delle carte (px)").pack(side="left",padx=(0,8))
+        ttk.Spinbox(row,from_=MIN_ZOOM,to=MAX_ZOOM,increment=10,textvariable=size,width=7).pack(side="left")
         def apply():
             try:
-                if not MIN_ZOOM<=self.card_size.get()<=MAX_ZOOM:raise ValueError
+                height=size.get()
+                if not MIN_ZOOM<=height<=MAX_ZOOM:raise ValueError
             except (ValueError,tk.TclError):messagebox.showinfo("Dimensioni","Valori da 100 a 340 pixel.",parent=win);return
-            win.destroy()
+            prefs={"draw_first":first.get(),"auto_draw":draw.get(),"free_mulligan":free.get()}
+            try:save_automation(self.app.db,prefs)
+            except Exception as e:
+                messagebox.showerror("Opzioni",f"Impossibile salvare le preferenze: {e}",parent=win);return
+            self.draw_first.set(prefs["draw_first"]);self.auto_draw.set(prefs["auto_draw"]);self.free_mulligan.set(prefs["free_mulligan"])
+            self.auto_fit.set(fit.get());win.destroy()
             if self.auto_fit.get():self.fit_now()
-            else:self.apply_zoom(self.card_size.get())
-        self.btn(f,"Applica",apply,True).pack(fill="x",pady=10)
+            else:self.apply_zoom(height)
+            self.update_opening()
+        def defaults():
+            if not self.game.turn:first.set(DEFAULT_AUTOMATION["draw_first"])
+            draw.set(DEFAULT_AUTOMATION["auto_draw"])
+            if not self.game.turn and not self.game.mulligans:free.set(DEFAULT_AUTOMATION["free_mulligan"])
+            fit.set(True);size.set(DEFAULT_CARD)
+        buttons=self.frame(f);buttons.pack(fill="x")
+        self.btn(buttons,"Ripristina predefinite",defaults).pack(side="left")
+        self.btn(buttons,"Applica e salva",apply,True).pack(side="right")
+        self.btn(buttons,"Annulla",win.destroy).pack(side="right",padx=6)
+        win.bind("<Escape>",lambda e:win.destroy())
     def board_resized(self,e):
         self.mat_view.itemconfigure(self.mat_window,width=e.width)
         if self.auto_fit.get():
@@ -400,7 +429,10 @@ class VisualTestWindow(TextTestWindow):
 
     def update_opening(self):
         g=self.game
-        self.opening["text"]=(f"Seleziona {g.bottom_due} carte in mano (Ctrl)" if g.bottom_due else f"Mulligan {g.mulligans}") if not g.turn else f"Selezionate: {len(self.selected_ids)}"
+        if not g.turn:
+            hint=f"Seleziona {g.bottom_due} carte in mano (Ctrl)" if g.bottom_due else f"Mulligan {g.mulligans}"
+            self.opening["text"]=hint+(" · Prima pescata automatica: Sì" if self.draw_first.get() else " · Prima pescata automatica: No")
+        else:self.opening["text"]=f"Selezionate: {len(self.selected_ids)}"
     def keep(self):
         ids=[i for i in self.selected_ids if self.game.locate(i)[0]==HAND] if self.game.bottom_due else []
         self.do(self.game.keep,ids,self.draw_first.get())
