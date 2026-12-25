@@ -21,6 +21,7 @@ from practice_options import load_automation, save_automation
 from token_data import token_specs, fetch_related, may_have_related
 from practice_data import hydrate_loyalty,resolve_token_art,apply_token_art
 from deck_compare import commander_search,load_typical,compare_decks,payload_typical
+from commander_similarity import discover_similar
 
 ASSETS=Path(__file__).with_name("web")
 COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
@@ -298,6 +299,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     @app.get("/api/typical/commanders")
     def typical_commanders(q:str=Query("",max_length=150),online:bool=True):
         return {"cards":commander_search(db,api,q,online)}
+    @app.get("/api/typical/similar")
+    def typical_similar(commanders:list[str]=Query(...,max_length=2),online:bool=True):
+        return discover_similar(db,api,edhrec,[card(cid) for cid in commanders],online)
     @app.get("/api/typical")
     def typical(commanders:list[str]=Query(...,max_length=2),force:bool=False):
         result=load_typical(edhrec,db,api,[card(cid) for cid in commanders],force=force)
@@ -310,8 +314,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             raise ValueError("Seleziona un solo mazzo per lato.")
         a=resolve(data.source_deck,data.source_commanders)
         b=resolve(data.target_deck,data.target_commanders)
-        result=compare_decks(a["entries"],b["entries"],data.scope)
         counts=store.counts()
+        result=compare_decks(a["entries"],b["entries"],data.scope,counts)
         for row in result["rows"]:row["owned"]=counts.get(row["card"]["id"],0)
         return {**result,"name_a":a["name"],"name_b":b["name"],"source_a":a.get("source"),"source_b":b.get("source")}
     @app.get("/api/layout")

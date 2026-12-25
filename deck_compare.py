@@ -5,6 +5,7 @@ from collection_data import norm,eligible_commander,commander_group_valid
 from commander_data import BASE
 from deck_stats import edhrec_slug_candidates
 from card_display import market_total,price_text
+from compare_analytics import statistics,statistic_groups
 
 ZONES=("Mazzo","Comandante","Sideboard","Companion","Maybeboard")
 SCOPES={"Main + Commander":("Mazzo","Comandante"),"Tutte le zone":ZONES,"Main":("Mazzo",),"Commander":("Comandante",),"Sideboard":("Sideboard",),"Companion":("Companion",),"Maybeboard":("Maybeboard",)}
@@ -128,7 +129,7 @@ def load_typical(service,db,api,commanders,progress=lambda _:None,force=False):
         entries.append((c,"Mazzo",q))
     return {"name":"Mazzo tipico · "+" / ".join(c["name"] for c in commanders),"format":"Commander","source":source,"slug":sl,"url":"https://edhrec.com/commanders/"+sl+"/group-slug/average-deck","unresolved":unresolved,"commanders":[c["id"] for c in commanders],"entries":entries}
 
-def compare_decks(a,b,scope="Main + Commander"):
+def compare_decks(a,b,scope="Main + Commander",owned=None):
     if scope not in SCOPES:raise ValueError("Zona di confronto non valida.")
     # Both sides keyed by oracle id if available, then matched by normalized name for unresolved rows.
     resolved={}
@@ -155,7 +156,8 @@ def compare_decks(a,b,scope="Main + Commander"):
     def totals(entries):
         value,known,count=market_total([(c,z,q) for c,z,q in entries if z in SCOPES[scope]])
         return {"price":price_text(value) if known else "—","priced":known,"total":count}
-    return {"rows":rows,"total_a":total_a,"total_b":total_b,"common":common,"only_a":total_a-common,"only_b":total_b-common,"similarity":round(common/union*100,1) if union else None,"value_a":totals(a),"value_b":totals(b)}
+    stats_a=statistics(a,SCOPES[scope],owned or {});stats_b=statistics(b,SCOPES[scope],owned or {})
+    return {"stats_a":stats_a,"stats_b":stats_b,"statistics":statistic_groups(stats_a,stats_b),"rows":rows,"total_a":total_a,"total_b":total_b,"common":common,"only_a":total_a-common,"only_b":total_b-common,"similarity":round(common/union*100,1) if union else None,"value_a":totals(a),"value_b":totals(b)}
 
 def payload_typical(d,owned):
     return {**d,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0)} for c,z,q in d["entries"]]}

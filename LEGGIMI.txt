@@ -1,5 +1,34 @@
-MTG DECK STUDIO — versione 3.2
+MTG DECK STUDIO — versione 3.3
 ============================
+
+NOVITÀ 3.3 — STATISTICHE COMPARE E COMMANDER SIMILI
+- In Compare, apri la scheda Statistiche A / B. Ogni metrica
+  mostra A, B, differenza B−A e barre comparative quando utili.
+  Cambia zona o categoria per analizzare le statistiche desiderate.
+- Riepilogo, MVM (media pesata delle non terre), mediana, curva,
+  mana value complessivo, terre base/non base, carte distinte,
+  tipi principali e multipli, sottotipi, colori effettivi,
+  combinazioni e identità, simboli mana, fonti mana, rarità,
+  zone, valore, collezione, Game Changer e probabilità di terre
+  nella mano iniziale di 7 carte senza mulligan.
+- Ramp, pescata, tutor, rimozioni, counterspell, protezione,
+  recursion e altre funzioni sono indicatori non esclusivi
+  stimati dal testo Oracle, non un'analisi di gioco certa.
+  I dati mancanti non sono sostituiti con mana value zero.
+  La produzione mana usa il dato Scryfall quando presente,
+  altrimenti sottotipi delle terre e testo esplicito.
+- In Mazzi tipici, seleziona un comandante, poi apri Commander
+  simili. Il punteggio di affinità è una stima pesata delle
+  meccaniche condivise, non una percentuale di popolarità.
+  Le eventuali raccomandazioni esplicite EDHREC sono indicate
+  separatamente; in assenza della rete si usa il catalogo locale
+  e la cache. La ricerca online può ampliare il catalogo.
+  Filtra per nome, meccanica, identità uguale, colori condivisi
+  o fonte EDHREC; scegli un risultato per consultare il suo
+  mazzo tipico. Sono mostrati fino a 200 risultati.
+- Le stesse statistiche e lo stesso algoritmo di affinità
+  sono condivisi tra desktop e web. Non vengono modificati
+  i mazzi salvati durante queste consultazioni.
 
 NOVITÀ 3.2 — MAZZI TIPICI E COMPARE (DESKTOP E WEB)
 - Apri Mazzi tipici, cerca un comandante (anche online con Scryfall),

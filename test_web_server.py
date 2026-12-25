@@ -110,6 +110,26 @@ class WebTests(unittest.TestCase):
             self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["total_a"],100)
         self.assertEqual(len(self.db.deck_entries(a)),2)
         self.assertEqual(self.req("POST","/api/compare",{"source_deck":a,"scope":"invalid","target_deck":b}).status_code,400)
+    def test_compare_analytics_and_similar_api(self):
+        from test_compare_analytics import CMD,LAND,SPELL
+        self.login()
+        # Separate IDs avoid relying on the fixture commander.
+        leader={**CMD,"id":"land-leader","name":"Land Leader"}
+        second={**leader,"id":"similar-leader","name":"Land Ally"}
+        self.db.upsert([leader,second,LAND,SPELL])
+        a=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"))
+        b=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
+        self.db.add_many(a,[("land-leader","Comandante",1),("f","Mazzo",35),("a","Mazzo",3)])
+        self.db.add_many(b,[("similar-leader","Comandante",1),("f","Mazzo",39),("a","Mazzo",1)])
+        r=self.req("POST","/api/compare",{"source_deck":a,"target_deck":b})
+        self.assertEqual(r.status_code,200,r.text);data=r.json()
+        self.assertEqual(data["stats_a"]["lands"],35);self.assertEqual(data["stats_b"]["lands"],39)
+        self.assertAlmostEqual(data["stats_a"]["avg"],2.5)
+        self.assertTrue(any(g["label"]=="Curva di mana (non terre)" for g in data["statistics"]))
+        r=self.client.get("/api/typical/similar",params={"commanders":"land-leader","online":False})
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(r.json()["rows"][0]["card"]["id"],"similar-leader")
+        self.assertEqual(r.json()["rows"][0]["score"],100)
     def test_static_and_security_headers(self):
         r=self.client.get("/")
         self.assertEqual(r.status_code,200);self.assertIn("Content-Security-Policy",r.headers)
