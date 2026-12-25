@@ -1,0 +1,197 @@
+"""SQLite repository, common settings, Scryfall client and list imports."""
+from __future__ import annotations
+import json,os,re,sqlite3,time,threading,urllib.request,urllib.parse,urllib.error
+from pathlib import Path
+from core.collection_data import norm, FORMAT_KEYS
+from practice.tokens import related_token_parts
+from shared.card_display import market_metadata
+from shared.card_preview import preview_metadata
+
+APP = "MTG Deck Studio"
+ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "MTGDeckStudio"
+API = "https://api.scryfall.com"
+ZONES = ("Mazzo", "Sideboard", "Comandante", "Companion", "Maybeboard")
+ZONE_LABELS = {"Mazzo":"Main","Sideboard":"Sideboard","Comandante":"Commander","Companion":"Companion","Maybeboard":"Maybeboard"}
+FORMATS = ("Commander", "Modern", "Standard", "Pioneer", "Pauper", "Legacy", "Vintage", "Brawl", "Casual")
+def compact(c):
+    faces = c.get("card_faces") or []
+    return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
+                type=c.get("type_line", ""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
+                produced_mana=c.get("produced_mana"), cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
+                oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
+                rarity=c.get("rarity",""), set=c.get("set","").upper(),
+                url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
+                aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c), **market_metadata(c))
+
+class DB:
+    def __init__(self, path):
+        self.path=path
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with self.connect() as c:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.executescript("""
+            CREATE TABLE IF NOT EXISTS decks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL, type TEXT, oracle TEXT, colors TEXT, cmc REAL, rarity TEXT, data TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS card_key ON cards(key);
+            CREATE TABLE IF NOT EXISTS aliases(key TEXT, card_id TEXT REFERENCES cards(id), PRIMARY KEY(key,card_id));
+            CREATE TABLE IF NOT EXISTS entries(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE, card_id TEXT REFERENCES cards(id), zone TEXT, qty INTEGER CHECK(qty>0), PRIMARY KEY(deck_id,card_id,zone));
+            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+            """)
+    def connect(self):
+        c=sqlite3.connect(self.path,timeout=60)
+        c.row_factory=sqlite3.Row
+        c.execute("PRAGMA foreign_keys=ON")
+        return c
+    def rows(self,sql,args=()):
+        with self.connect() as c:return c.execute(sql,args).fetchall()
+    def write(self,sql,args=()):
+        with self.connect() as c:return c.execute(sql,args).lastrowid
+    def upsert(self,cards, progress=None):
+        with self.connect() as c:
+            for i, card in enumerate(cards):
+                data=json.dumps(card,ensure_ascii=False)
+                c.execute("""INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,key=excluded.key,type=excluded.type,oracle=excluded.oracle,colors=excluded.colors,cmc=excluded.cmc,rarity=excluded.rarity,data=excluded.data""",
+                    (card["id"],card["name"],norm(card["name"]),card["type"],card["oracle"],card["colors"],card["cmc"],card["rarity"],data))
+                c.executemany("INSERT OR IGNORE INTO aliases VALUES(?,?)",[(norm(a),card["id"]) for a in [card["name"]]+card["aliases"] if a])
+                if progress and i%5000==0:progress(f"Indicizzazione: {i:,} carte")
+    def find(self,name):
+        rows=self.rows("SELECT data FROM cards WHERE key=?",(norm(name),))
+        if not rows:rows=self.rows("SELECT c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key=?",(norm(name),))
+        return json.loads(rows[0]["data"]) if len(rows)==1 else None
+    def catalog_count(self):return self.rows("SELECT COUNT(*) AS n FROM cards")[0]["n"]
+    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None):
+        # A deliberately limited local syntax; full syntax is delegated to Scryfall.
+        tokens=re.findall(r'(?:[^\s"]|"[^"]*")+',q)
+        clauses=[]; args=[]
+        for t in tokens:
+            neg=t.startswith("-")
+            if neg:t=t[1:]
+            m=re.fullmatch(r'(cmc|mv)(:|<=|>=|=|<|>)(\d+(?:\.\d+)?)',t,re.I)
+            if m:
+                clause=f"cmc {m[2].replace(':','=')} ?"; val=[float(m[3])]
+            else:
+                field,sep,value=t.partition(":")
+                if sep:
+                    value=value.strip('"')
+                    column={"t":"type","type":"type","o":"oracle","oracle":"oracle","r":"rarity","rarity":"rarity","name":"key"}.get(field.lower())
+                    if field.lower() in ("id","ci","identity"):
+                        colors=value.upper()
+                        if not colors or any(c not in "WUBRGC" for c in colors) or ("C" in colors and len(colors)>1):raise ValueError("Identità colore non valida.")
+                        forbidden=[c for c in "WUBRG" if c not in colors]
+                        clause=" AND ".join("instr(colors,?)=0" for _ in forbidden) or "1"; val=forbidden
+                    elif field.lower() in ("f","format","legal"):
+                        if value.lower() not in set(FORMAT_KEYS.values()):raise ValueError("Formato locale non supportato.")
+                        clause="json_extract(data,?) IN ('legal','restricted')";val=["$.legalities."+value.lower()]
+                    elif field.lower()=="is" and value.lower()=="commander":
+                        clause="(instr(type,'Legendary')>0 AND (instr(type,'Creature')>0 OR instr(type,'Background')>0)) OR instr(lower(oracle),'can be your commander')>0";val=[]
+                    elif column:
+                        clause=f"instr(lower({column}),?)>0"; val=[norm(value) if column=="key" else value.lower()]
+                    else:raise ValueError(f"Operatore locale non supportato: {field}. Usa la ricerca online.")
+                else:
+                    if t.upper() in ("OR","AND") or any(x in t for x in "()"):raise ValueError("Sintassi avanzata: usa la ricerca online.")
+                    clause="instr(key,?)>0"; val=[norm(t.strip('"'))]
+            clauses.append(("NOT (" if neg else "(")+clause+")"); args+=val
+        if collection_only:clauses.append("EXISTS (SELECT 1 FROM collection_lots l WHERE l.card_id=cards.id)")
+        if legal_format:
+            clauses.append("json_extract(data,?) IN ('legal','restricted')");args.append("$.legalities."+legal_format)
+        if color_identity is not None:
+            for c in "WUBRG":
+                if c not in color_identity:clauses.append("instr(colors,?)=0");args.append(c)
+        where=" AND ".join(clauses) or "1"
+        if predicate:
+            rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name",args)
+            cards=[card for r in rows if predicate(card:=json.loads(r["data"]))]
+            return cards[offset:offset+100],offset+100 if len(cards)>offset+100 else None
+        rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name LIMIT 101 OFFSET ?",(*args,offset))
+        return [json.loads(r["data"]) for r in rows[:100]],offset+100 if len(rows)>100 else None
+    def add_many(self,deck,entries):
+        with self.connect() as c:
+            c.executemany("""INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty""",[(deck,card,zone,qty) for card,zone,qty in entries])
+            c.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(deck,))
+    def deck_entries(self,deck):
+        return [(json.loads(r["data"]),r["zone"],r["qty"]) for r in self.rows("SELECT c.data,e.zone,e.qty FROM entries e JOIN cards c ON c.id=e.card_id WHERE e.deck_id=? ORDER BY CASE e.zone WHEN 'Comandante' THEN 0 WHEN 'Mazzo' THEN 1 ELSE 2 END,c.name",(deck,))]
+    def move(self,deck,card,source,target,qty):
+        if source==target:return
+        with self.connect() as c:
+            c.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(deck,card,source))
+            c.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(deck,card,target,qty))
+
+class Scryfall:
+    def __init__(self):self.lock=threading.Lock();self.last=0
+    def request(self,url,body=None):
+        headers={"User-Agent":"MTGDeckStudio/1.0 (desktop deck manager)","Accept":"application/json;q=0.9,*/*;q=0.8"}
+        if body is not None:headers["Content-Type"]="application/json"
+        req=urllib.request.Request(url,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+        if urllib.parse.urlsplit(url).hostname=="api.scryfall.com":
+            with self.lock:
+                time.sleep(max(0,.12-(time.monotonic()-self.last)))
+                self.last=time.monotonic()
+                return self._get(req)
+        return self._get(req)
+    def _get(self,req):
+        try:
+            with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code==404:return {"data":[]}
+            raise RuntimeError(f"Scryfall: errore HTTP {e.code}. Riprova più tardi.") from e
+        except urllib.error.URLError as e:raise RuntimeError(f"Connessione a Scryfall non riuscita: {e.reason}") from e
+    def search(self,q,next_url=None):
+        result=self.request(next_url or API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":"name"}))
+        return [compact(c) for c in result.get("data",[])],result.get("next_page") if result.get("has_more") else None
+    def resolve(self,names):
+        # Collection endpoint: max 75 identifiers per request.
+        found=[]
+        for i in range(0,len(names),75):
+            result=self.request(API+"/cards/collection",{"identifiers":[{"name":n} for n in names[i:i+75]]})
+            found.extend(compact(c) for c in result.get("data",[]))
+        return found
+    def resolve_identifiers(self,identifiers):
+        found=[]
+        for i in range(0,len(identifiers),75):
+            result=self.request(API+"/cards/collection",{"identifiers":identifiers[i:i+75]})
+            found.extend(compact(c) for c in result.get("data",[]))
+        return found
+    def bulk(self,progress):
+        progress("Lettura del catalogo Scryfall…")
+        meta=self.request(API+"/bulk-data")
+        item=next(x for x in meta["data"] if x["type"]=="oracle_cards")
+        progress("Download del catalogo completo (può richiedere alcuni minuti)…")
+        raw=self.request(item["download_uri"])
+        return [compact(c) for c in raw],item["updated_at"]
+
+def parse_list(text):
+    """Supports plain lists, Arena, Forge and common section headings."""
+    rows=[]; invalid=[]; zone="Mazzo"
+    headings={"deck":"Mazzo","main":"Mazzo","mainboard":"Mazzo","mazzo":"Mazzo","commander":"Comandante","commanders":"Comandante","comandante":"Comandante","sideboard":"Sideboard","maybeboard":"Maybeboard","considering":"Maybeboard","companion":"Companion"}
+    for raw in text.splitlines():
+        s=raw.strip().lstrip("\ufeff")
+        if not s:continue
+        h=s.strip("[]:#/ ").lower()
+        if h in headings:zone=headings[h];continue
+        if s.startswith(("#","//",";")):continue
+        z=zone
+        if s.upper().startswith("SB:"):z="Sideboard";s=s[3:].strip()
+        m=re.match(r"^(\d+)\s*[xX]?\s+(.+)$",s)
+        qty=int(m[1]) if m else 1
+        name=m[2] if m else s
+        name=name.split("|")[0].strip()
+        name=re.sub(r"\s+\([A-Za-z0-9]{2,8}\)\s+\S+(?:\s+\*F\*)?$","",name).strip()
+        name=re.sub(r"\s+\[([A-Za-z0-9]{2,8})\]\s*$","",name).strip()
+        if not name or qty<1 or qty>9999:invalid.append(raw);continue
+        rows.append((qty,name,z))
+    return rows,invalid
+
+def make_import(db,api,text,online):
+    rows,invalid=parse_list(text)
+    missing=list(dict.fromkeys(name for _,name,_ in rows if not db.find(name)))
+    error=None
+    if missing and online:
+        try:db.upsert(api.resolve(missing))
+        except Exception as e:error=str(e)
+    resolved=[]; unresolved=list(invalid)
+    for qty,name,zone in rows:
+        card=db.find(name)
+        if card:resolved.append((card["id"],zone,qty,card["name"]))
+        else:unresolved.append(f"{qty} {name} [{zone}]")
+    return resolved,unresolved,error
+

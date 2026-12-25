@@ -1,0 +1,17 @@
+MTG DECK STUDIO 3.5 — ARCHITETTURA
+===================================
+mtg_studio.py / web_server.py: launcher compatibili.
+core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
+services/: EDHREC, mazzi tipici, confronto e statistiche.
+practice/: modello di partita, token, loyalty, automazioni.
+desktop/: schermate Tkinter, tavolo, catalogo, dashboard, comparazione.
+shared/: componenti riutilizzabili, prezzi, anteprime e statistiche.
+webapp/: API FastAPI, autenticazione, sessioni e configurazione.
+web/: frontend statico, web/js/ contiene componenti comuni e moduli per
+      editor, collezione, statistiche, mazzi tipici, compare e partita.
+tests/: test automatici, eseguibili con python -m unittest discover.
+
+Desktop e web condividono il modello Rehearsal, SQLite, la risoluzione
+delle pedine, i gruppi/ordinamenti, EDHREC, Compare e il salvataggio
+atomico del mazzo tipico. Il DB rimane nella directory dati dell'utente.
+Non copiare il DB in questa cartella di sorgenti.

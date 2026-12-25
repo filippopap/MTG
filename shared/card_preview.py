@@ -1,0 +1,382 @@
+"""Card previews, shared asynchronous disk cache, and custom mana badges."""
+from __future__ import annotations
+from shared.card_display import price_text,game_changer_text
+import concurrent.futures
+import hashlib
+import json
+import math
+from shared.image_render import render_photo
+import re
+import time
+import threading
+import uuid
+import urllib.parse
+import urllib.request
+import webbrowser
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+
+SYMBOLS = {"W":"#f5f0d7","U":"#83c8ff","B":"#423a50","R":"#ec746c","G":"#76c895","C":"#bdc9d4"}
+BG="#222f40"; TEXT="#edf3fb"; MUTED="#9aa9bd"
+# A tiny original bitmap font, so Tk alone can render labelled icon strips.
+FONT = {
+ "0":("111","101","101","101","111"),"1":("010","110","010","010","111"),
+ "2":("111","001","111","100","111"),"3":("111","001","111","001","111"),
+ "4":("101","101","111","001","001"),"5":("111","100","111","001","111"),
+ "6":("111","100","111","101","111"),"7":("111","001","010","010","010"),
+ "8":("111","101","111","101","111"),"9":("111","101","111","001","111"),
+ "W":("101","101","101","111","101"),"U":("101","101","101","101","111"),
+ "B":("110","101","110","101","110"),"R":("110","101","110","101","101"),
+ "G":("111","100","101","101","111"),"C":("111","100","100","100","111"),
+ "X":("101","101","010","101","101"),"Y":("101","101","010","010","010"),
+ "Z":("111","001","010","100","111"),"T":("111","010","010","010","010"),
+ "Q":("111","101","101","111","001"),"S":("111","100","111","001","111"),
+ "E":("111","100","110","100","111"),"P":("110","101","110","100","100"),
+ "A":("010","101","111","101","101"),"D":("110","101","101","101","110"),
+ "H":("101","101","111","101","101"),"F":("111","100","110","100","100"),
+ "L":("100","100","100","100","111"),"M":("101","111","111","101","101"),
+ "N":("101","111","111","111","101"),"O":("111","101","101","101","111"),
+ "V":("101","101","101","101","010"),"I":("111","010","010","010","111"),
+ "K":("101","101","110","101","101"),"J":("001","001","001","101","111"),
+ "/":("001","001","010","100","100"),"+":("000","010","111","010","000"),
+ "-":("000","000","111","000","000"),"?":("111","001","010","000","010"),
+ "∞":("000","101","111","101","000"),
+}
+def split_symbols(text):
+    """Yield (literal/symbol, contents); preserve unknown ordinary text."""
+    for part in re.split(r"(\{[^{}]+\})",text or ""):
+        if part:yield (part.startswith("{") and part.endswith("}"),part[1:-1] if part.startswith("{") and part.endswith("}") else part)
+def symbol_colors(symbol):
+    parts=symbol.upper().split("/")
+    colors=[SYMBOLS[p[-1:]] for p in parts if p in SYMBOLS or (len(p)==2 and p.startswith("H") and p[-1] in SYMBOLS)]
+    if not colors:return ("#d5dce5","#d5dce5")
+    if len(parts)>1 and len(colors)==1:
+        return (colors[0],"#d5dce5") if parts[0] in SYMBOLS else ("#d5dce5",colors[0])
+    return colors[0],colors[-1]
+def symbol_label(symbol):
+    s=symbol.upper()
+    if s=="CHAOS":return "CH"
+    if s=="PW":return "PW"
+    if s=="TK":return "TK"
+    return s if len(s)<=3 else s.replace("/","")[:3]
+def preview_metadata(raw):
+    faces=raw.get("card_faces") or []
+    images=[]
+    if raw.get("image_uris",{}).get("png"):images=[raw["image_uris"]["png"]]
+    else:images=[f["image_uris"]["png"] for f in faces if f.get("image_uris",{}).get("png")]
+    return {"images":images,"rulings_uri":raw.get("rulings_uri",""),
+            "face_names":[f.get("name","") for f in faces] if len(images)>1 else [raw.get("name","")]}
+
+class ManaIcons:
+    def __init__(self,master,size=20):
+        self.master=master;self.size=size;self.icons={};self.strips={}
+    def _badge(self,symbol):
+        n=self.size;colors=symbol_colors(symbol);label=symbol_label(symbol)
+        # 3x5 glyphs, two-pixel strokes for single-character mana.
+        scale=2 if len(label)==1 else 1
+        glyph_width=len(label)*4*scale-scale
+        if glyph_width>n-4:label=label[:3];scale=1;glyph_width=len(label)*4-1
+        ox=(n-glyph_width)//2;oy=(n-5*scale)//2
+        pixels={}
+        for y in range(n):
+            for x in range(n):
+                radius=math.hypot(x-(n-1)/2,y-(n-1)/2)
+                if radius>(n-1)/2:continue
+                color=colors[0] if x<=y else colors[1]
+                pixels[x,y]="#a5adbb" if radius>(n-3)/2 else color
+        for i,ch in enumerate(label):
+            grid=FONT.get(ch,FONT["?"])
+            for dy,row in enumerate(grid):
+                for dx,val in enumerate(row):
+                    if val=="1":
+                        for yy in range(scale):
+                            for xx in range(scale):
+                                x=ox+i*4*scale+dx*scale+xx;y=oy+dy*scale+yy
+                                if (x,y) in pixels:
+                                    pixels[x,y]="#f6f7fb" if pixels[x,y]==SYMBOLS["B"] else "#171b25"
+        return pixels
+    def icon(self,symbol):
+        key=symbol.upper()
+        if key not in self.icons:
+            n=self.size;img=tk.PhotoImage(master=self.master,width=n,height=n)
+            for (x,y),color in self._badge(key).items():img.put(color,(x,y))
+            self.icons[key]=img
+        return self.icons[key]
+    def strip(self,cost):
+        """One transparent image for a Tk tree column (symbols + face divider)."""
+        if not cost:return ""
+        if cost in self.strips:return self.strips[cost]
+        items=[part if is_sym else "|" for is_sym,part in split_symbols(cost) if is_sym or "//" in part]
+        if not items:return ""
+        n=self.size;w=sum(8 if x=="|" else n+1 for x in items)
+        out=tk.PhotoImage(master=self.master,width=w,height=n);left=0
+        for x in items:
+            if x=="|":
+                out.put("#9aa9bd",(left+3,3,left+5,n-3));left+=8
+            else:
+                img=self.icon(x)
+                out.tk.call(str(out),"copy",str(img),"-to",left,0)
+                left+=n+1
+        self.strips[cost]=out
+        return out
+    def insert(self,textwidget,text):
+        for sym,part in split_symbols(text):
+            if sym:
+                textwidget.image_create("end",image=self.icon(part),align="center",padx=1)
+            else:textwidget.insert("end",part)
+    def tree_column(self,tree,cost_column=None,width=132):
+        tree.configure(show="tree headings")
+        tree.heading("#0",text="Mana")
+        tree.column("#0",width=width,minwidth=60,stretch=False)
+        if cost_column is not None:tree.configure(displaycolumns=[x for x in tree["columns"] if x!=cost_column])
+
+class PreviewService:
+    """Network/disk operations only. No Tk calls in worker threads."""
+    def __init__(self,root,api):
+        self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
+        self.api=api;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.art_pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.jobs={};self.art_jobs={};self.meta_locks={};self.lock=threading.Lock()
+    def cachepath(self,kind,key,suffix):return self.root/(kind+"_"+hashlib.sha256(key.encode()).hexdigest()+suffix)
+    def read_json(self,path):
+        try:return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError,ValueError):return None
+    def write_json(self,path,data):
+        tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8");tmp.replace(path)
+    def request(self,card):
+        key=card.get("id") or card.get("name","")
+        previous=self.jobs.get(key)
+        if previous:
+            f,started=previous
+            if not f.done() or time.monotonic()-started<120:return f
+        if len(self.jobs)>256:
+            self.jobs={k:v for k,v in self.jobs.items() if not v[0].done() or time.monotonic()-v[1]<120}
+        f=self.pool.submit(self.load,dict(card));self.jobs[key]=(f,time.monotonic());return f
+    def image(self,url):
+        parsed=urllib.parse.urlsplit(url)
+        if parsed.scheme!="https" or not parsed.hostname or not parsed.hostname.endswith(".scryfall.io"):raise ValueError("URL immagine non valido.")
+        path=self.cachepath("img",url,".png")
+        if not path.exists():
+            req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/1.2 (desktop deck manager)","Accept":"image/png,*/*;q=0.8"})
+            with urllib.request.urlopen(req,timeout=18) as r:data=r.read(8_000_001)
+            if len(data)>8_000_000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("Immagine PNG non disponibile.")
+            tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_bytes(data);tmp.replace(path)
+        return str(path)
+    def metadata(self,card):
+        if "images" in card and "rulings_uri" in card:return card
+        key=card["id"];path=self.cachepath("meta",key,".json")
+        with self.lock:
+            guard=self.meta_locks.setdefault(key,threading.Lock())
+        with guard:
+            meta=self.read_json(path)
+            if meta:return meta
+            raw=self.api.request("https://api.scryfall.com/cards/named?"+urllib.parse.urlencode({"exact":card["name"]}))
+            if not raw.get("id"):raise ValueError("Carta non trovata.")
+            meta=preview_metadata(raw);meta["url"]=raw.get("scryfall_uri","");self.write_json(path,meta)
+            return meta
+    def request_art(self,card):
+        """Only images; no ruling requests while rendering the table."""
+        key=card.get("id")
+        if not key:return None
+        f=self.art_jobs.get(key)
+        if f is not None and f.done():
+            try:failed=not any(f.result())
+            except Exception:failed=True
+            if failed:f=None
+        if f is None:
+            f=self.art_pool.submit(self.load_art,dict(card));self.art_jobs[key]=f
+        return f
+    def load_art(self,card):
+        try:meta=self.metadata(card)
+        except Exception:return []
+        paths=[]
+        for url in meta.get("images",[]):
+            try:paths.append(self.image(url))
+            except Exception:paths.append(None)
+        return paths
+    def load(self,card):
+        result={"paths":[],"rules":None,"warnings":[],"face_names":[],"url":card.get("url","")}
+        if not card.get("id") or (card.get("is_token") and not card.get("images")):return {**result,"rules":[],"warnings":["Pedina personalizzata: nessuna immagine o ruling ufficiale."]}
+        key=card["id"]
+        try:meta=self.metadata(card)
+        except Exception:
+            result["warnings"].append("Metadati anteprima non disponibili: connessione necessaria per il primo caricamento.")
+            return result
+        result["face_names"]=meta.get("face_names",[]);result["url"]=meta.get("url") or result["url"]
+        # Rulings cached separately with stale fallback when offline.
+        rules_path=self.cachepath("rules",key,".json");cached=self.read_json(rules_path)
+        fresh=cached is not None and time.time()-rules_path.stat().st_mtime<14*86400
+        if fresh:result["rules"]=cached
+        elif meta.get("rulings_uri"):
+            try:
+                uri=meta["rulings_uri"];parsed=urllib.parse.urlsplit(uri)
+                if parsed.scheme!="https" or parsed.hostname!="api.scryfall.com":raise ValueError("URL ruling non valido.")
+                data=self.api.request(uri)
+                rules=[{"date":r.get("published_at",""),"text":r.get("comment",""),"source":r.get("source","")} for r in data["data"]]
+                self.write_json(rules_path,rules);result["rules"]=rules
+            except Exception:
+                result["rules"]=cached;result["warnings"].append("Ruling non aggiornabili (cache utilizzata, se presente).")
+        else:result["warnings"].append("Nessun endpoint ruling disponibile.")
+        for url in meta.get("images",[]):
+            try:result["paths"].append(self.image(url))
+            except Exception:result["paths"].append(None)
+        if not any(result["paths"]):result["warnings"].append("Immagine non disponibile.")
+        return result
+    def shutdown(self):self.pool.shutdown(wait=False,cancel_futures=True);self.art_pool.shutdown(wait=False,cancel_futures=True)
+
+from desktop.loading_ui import LoadingBanner
+
+class PreviewPanel(ttk.Frame):
+    """Shared click panel and hover popup; always show local text immediately."""
+    def __init__(self,parent,service,icons,large=False):
+        super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None
+        left=ttk.Frame(self,width=230 if large else 132,height=393 if large else 225);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
+        self.picture=ttk.Label(left,text="Anteprima",anchor="center",justify="center",wraplength=105);self.picture.pack(fill="both",expand=True)
+        self.market_label=ttk.Label(left,text="",anchor="center",style="Metric.TLabel" if large else "Muted.TLabel");self.market_label.pack(fill="x",pady=(3,2))
+        self.flip=ttk.Button(left,text="Altra faccia",command=self.flip_face);self.flip.pack(fill="x");self.flip.state(["disabled"])
+        right=ttk.Frame(self);right.pack(side="left",fill="both",expand=True)
+        row=ttk.Frame(right);row.pack(fill="x")
+        self.title=ttk.Label(row,text="Seleziona una carta",style="Head.TLabel");self.title.pack(side="left",fill="x",expand=True)
+        self.link=ttk.Button(row,text="Scryfall",command=self.open_link);self.link.pack(side="right");self.link.state(["disabled"])
+        if large:
+            self.nb=None
+            oracle=ttk.Frame(right);oracle.pack(fill="both",expand=True,pady=(5,2))
+            self.oracle=self.make_text(oracle,5)
+            self.rules_title=ttk.Label(right,text="Ruling",style="Head.TLabel");self.rules_title.pack(anchor="w",pady=(4,2))
+            rules=ttk.Frame(right);rules.pack(fill="both",expand=True)
+            self.rules=self.make_text(rules,6)
+        else:
+            self.nb=ttk.Notebook(right);self.nb.pack(fill="both",expand=True,pady=(5,0))
+            oracle=ttk.Frame(self.nb);rules=ttk.Frame(self.nb);self.nb.add(oracle,text="Carta");self.nb.add(rules,text="Ruling")
+            self.oracle=self.make_text(oracle,6)
+            self.rules=self.make_text(rules,6)
+        self.status=ttk.Label(right,text="",style="Muted.TLabel",wraplength=430 if large else 490);self.status.pack(anchor="w",fill="x",pady=(4,0))
+        self.loading=LoadingBanner(right,"",compact=True);self.loading.pack(fill="x")
+        self.bind("<Destroy>",self.on_destroy,add="+")
+    def ruling_title(self,text):
+        if self.nb:self.nb.tab(1,text=text)
+        else:self.rules_title["text"]=text
+    def make_text(self,p,h):
+        t=tk.Text(p,height=h,width=24,bg=BG,fg=TEXT,relief="flat",wrap="word",font=("Segoe UI",10),padx=7,pady=5,state="disabled")
+        bar=ttk.Scrollbar(p,orient="vertical",command=t.yview);t.configure(yscrollcommand=bar.set);bar.pack(side="right",fill="y");t.pack(fill="both",expand=True);return t
+    def replace(self,t,text):
+        t.configure(state="normal");t.delete("1.0","end");self.icons.insert(t,text);t.configure(state="disabled");t.yview_moveto(0)
+    def clear(self):
+        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
+    def show(self,card,extra=""):
+        if not card:self.clear();return
+        if self.card==card and getattr(self,"extra","")==extra:return
+        self.serial+=1;serial=self.serial;self.card=dict(card);self.extra=extra;self.result=None;self.face=0
+        if self.nb:self.nb.select(0)
+        self.title["text"]=card["name"];self.market_label["text"]="Cardmarket: "+price_text(card.get("price_eur")) if card.get("id") and not card.get("is_token") else "";self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
+        self.link.state(["!disabled"] if card.get("url") else ["disabled"])
+        identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
+        info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
+        if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
+        if card.get("id") and not card.get("is_token"):info+="\nGame Changer: "+game_changer_text(card)
+        self.replace(self.oracle,card.get("mana","")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
+        self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
+        if not card.get("id") or (card.get("is_token") and not card.get("images")):
+            self.finish({"paths":[],"rules":[],"warnings":["Pedina personalizzata: nessun ruling ufficiale."],"url":""},serial);return
+        future=self.service.request(card)
+        self.await_result(future,serial)
+    def await_result(self,future,serial):
+        if serial!=self.serial:return
+        if not future.done():
+            self.pending=self.after(70,lambda:self.await_result(future,serial));return
+        self.pending=None
+        try:self.finish(future.result(),serial)
+        except Exception:self.finish({"paths":[],"rules":None,"warnings":["Anteprima temporaneamente non disponibile."],"url":""},serial)
+    def finish(self,res,serial):
+        if serial!=self.serial:return
+        self.result=res;rules=res.get("rules")
+        if rules is None:self.replace(self.rules,"Ruling non disponibili. Verifica la connessione o riprova selezionando la carta.")
+        elif not rules:self.replace(self.rules,"Nessun ruling registrato per questa carta.")
+        else:self.replace(self.rules,"\n\n".join(f"{r['date']} · {r['source'].upper()}\n{r['text']}" for r in rules))
+        self.ruling_title(f"Ruling ({len(rules)})" if rules is not None else "Ruling (—)")
+        self.status["text"]=" · ".join(res.get("warnings",[]));self.loading.finish("Anteprima disponibile" if not res.get("warnings") else "Caricamento terminato · vedi avvisi")
+        self.link.state(["!disabled"] if res.get("url") or self.card.get("url") else ["disabled"])
+        self.flip.state(["!disabled"] if len(res.get("paths",[]))>1 else ["disabled"])
+        self.show_face()
+    def show_face(self):
+        paths=self.result.get("paths",[]) if self.result else []
+        path=paths[self.face] if self.face<len(paths) else None
+        self.photo=None
+        if path:
+            try:
+                self.photo=render_photo(self,path,220 if self.large else 124,318 if self.large else 175)
+                self.picture.configure(image=self.photo,text="");return
+            except (tk.TclError,OSError,ValueError):pass
+        self.picture.configure(image="",text="Immagine\nnon disponibile")
+    def flip_face(self):
+        self.face=(self.face+1)%max(1,len(self.result.get("paths",[])));self.show_face()
+    def open_link(self):
+        url=(self.result or {}).get("url") or (self.card or {}).get("url")
+        if url:webbrowser.open(url)
+    def on_destroy(self,e):
+        if e.widget is self:
+            self.serial+=1
+            if self.pending:
+                try:self.after_cancel(self.pending)
+                except tk.TclError:pass
+
+class HoverPreview:
+    """Delayed hover window anchored beside a row. Remains open over popup."""
+    def __init__(self,owner,service,icons):
+        self.owner=owner;self.service=service;self.icons=icons;self.popup=None;self.panel=None;self.target=None;self.job=None;self.leave_job=None
+        owner.bind("<Destroy>",self.on_destroy,add="+")
+    def bind(self,tree,lookup):
+        tree.bind("<Motion>",lambda e:self.motion(tree,lookup,e),add="+")
+        tree.bind("<Leave>",lambda e:self.schedule_hide(),add="+")
+        tree.bind("<ButtonPress-1>",lambda e:self.hide(),add="+")
+        tree.bind("<MouseWheel>",lambda e:self.hide(),add="+")
+    def motion(self,tree,lookup,event):
+        row=tree.card_at(event.x,event.y) if hasattr(tree,"card_at") else tree.identify_row(event.y)
+        if not row or (not hasattr(tree,"card_at") and tree.identify_region(event.x,event.y) not in ("tree","cell")):
+            self.hide();return
+        if self.leave_job:
+            self.owner.after_cancel(self.leave_job);self.leave_job=None
+        target=(tree,row)
+        if target==self.target:return
+        self.hide();self.target=target
+        self.job=self.owner.after(420,lambda:self.open(tree,row,lookup))
+    def open(self,tree,row,lookup):
+        self.job=None
+        if self.target!=(tree,row) or not tree.winfo_exists() or not tree.exists(row):return
+        card=lookup(row)
+        if not card:return
+        win=tk.Toplevel(self.owner);win.withdraw();win.overrideredirect(True)
+        try:win.attributes("-topmost",True)
+        except tk.TclError:pass
+        self.popup=win;self.panel=PreviewPanel(win,self.service,self.icons,large=True);self.panel.pack(fill="both",expand=True)
+        w,h=720,407
+        x=tree.winfo_pointerx()+24;y=tree.winfo_pointery()-35
+        # Avoid covering hovered row.
+        if x+w>tree.winfo_screenwidth():x=tree.winfo_pointerx()-w-24
+        x=max(0,x);y=max(0,min(y,tree.winfo_screenheight()-h-50))
+        win.geometry(f"{w}x{h}+{x}+{y}");win.deiconify();self.panel.show(card)
+        win.bind("<Enter>",lambda e:self.cancel_hide(),add="+")
+        win.bind("<Leave>",lambda e:self.schedule_hide(),add="+")
+        win.bind("<Escape>",lambda e:self.hide(),add="+")
+    def cancel_hide(self):
+        if self.leave_job:self.owner.after_cancel(self.leave_job);self.leave_job=None
+    def schedule_hide(self):
+        self.cancel_hide();self.leave_job=self.owner.after(250,self.check_hide)
+    def check_hide(self):
+        self.leave_job=None
+        if self.popup:
+            try:
+                x,y=self.popup.winfo_pointerxy()
+                w=self.popup.winfo_containing(x,y)
+                if w and w.winfo_toplevel()==self.popup:return
+            except tk.TclError:pass
+        self.hide()
+    def hide(self):
+        self.cancel_hide()
+        if self.job:self.owner.after_cancel(self.job);self.job=None
+        if self.popup:
+            self.popup.destroy();self.popup=None;self.panel=None
+        self.target=None
+    def on_destroy(self,e):
+        if e.widget is self.owner:
+            try:self.hide()
+            except tk.TclError:pass

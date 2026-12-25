@@ -1,5 +1,27 @@
-MTG DECK STUDIO WEB — 3.4
+MTG DECK STUDIO WEB — 3.5
 ========================
+
+NOVITÀ 3.5 — MAZZI TIPICI, TAVOLO DI PROVA E MODULI
+- Mazzo tipico: stesse tre viste, cinque raggruppamenti, cinque
+  ordinamenti e direzione, colonne configurabili come nell'editor.
+  Le preferenze di Mazzi tipici sono indipendenti dall'editor.
+- Salva nei miei mazzi crea una copia modificabile della lista
+  completa visualizzata, non soltanto le carte filtrate. Se esistono
+  carte non risolte, risolvile prima del salvataggio.
+- Commander simili: rimosso il filtro testuale, restano quelli per
+  identità, colori condivisi e fonte EDHREC.
+- Tavolo di prova: clic Biblioteca = pesca una carta; destro per
+  aprire, pescare, mescolare, macinare una carta o N carte.
+  Pulsanti rapidi Macina, Macina N, Scarta random, PV + / - e Dado.
+  Testa/croce, D4, D6, D8, D10, D12, D20, D100 e dado personalizzato
+  da 2 a 1.000.000 facce. Risultati nel Registro.
+- Pedine: corretta la corrispondenza delle abilità con reminder text
+  e punteggiatura Oracle, inclusa Phyrexian Mite. Riprova il download
+  con Ricarica immagini se l'immagine o la connessione non è disponibile.
+- Il codice è organizzato in cartelle. DB e cache restano invariati;
+  Avvia.bat e AvviaWeb.bat sono ancora i punti di avvio.
+  Estrai in una NUOVA cartella, non sovrascrivere i vecchi sorgenti:
+  non occorre spostare il database in %LOCALAPPDATA%\MTGDeckStudio.
 
 NOVITÀ 3.4 — MAZZI TIPICI E VISTE COMMANDER
 - Corretto il parser del formato attuale EDHREC: gruppi per tipo,
