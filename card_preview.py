@@ -135,7 +135,7 @@ class PreviewService:
     """Network/disk operations only. No Tk calls in worker threads."""
     def __init__(self,root,api):
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
-        self.api=api;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.jobs={};self.art_jobs={};self.meta_locks={};self.lock=threading.Lock()
+        self.api=api;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.art_pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.jobs={};self.art_jobs={};self.meta_locks={};self.lock=threading.Lock()
     def cachepath(self,kind,key,suffix):return self.root/(kind+"_"+hashlib.sha256(key.encode()).hexdigest()+suffix)
     def read_json(self,path):
         try:return json.loads(path.read_text(encoding="utf-8"))
@@ -179,7 +179,7 @@ class PreviewService:
         if not key:return None
         f=self.art_jobs.get(key)
         if f is None:
-            f=self.pool.submit(self.load_art,dict(card));self.art_jobs[key]=f
+            f=self.art_pool.submit(self.load_art,dict(card));self.art_jobs[key]=f
         return f
     def load_art(self,card):
         try:meta=self.metadata(card)
@@ -217,7 +217,7 @@ class PreviewService:
             except Exception:result["paths"].append(None)
         if not any(result["paths"]):result["warnings"].append("Immagine non disponibile.")
         return result
-    def shutdown(self):self.pool.shutdown(wait=False,cancel_futures=True)
+    def shutdown(self):self.pool.shutdown(wait=False,cancel_futures=True);self.art_pool.shutdown(wait=False,cancel_futures=True)
 
 from loading_ui import LoadingBanner
 
@@ -225,8 +225,9 @@ class PreviewPanel(ttk.Frame):
     """Shared click panel and hover popup; always show local text immediately."""
     def __init__(self,parent,service,icons,large=False):
         super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None
-        left=ttk.Frame(self,width=230 if large else 132,height=360 if large else 198);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
+        left=ttk.Frame(self,width=230 if large else 132,height=393 if large else 225);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
         self.picture=ttk.Label(left,text="Anteprima",anchor="center",justify="center",wraplength=105);self.picture.pack(fill="both",expand=True)
+        self.market_label=ttk.Label(left,text="",anchor="center",style="Metric.TLabel" if large else "Muted.TLabel");self.market_label.pack(fill="x",pady=(3,2))
         self.flip=ttk.Button(left,text="Altra faccia",command=self.flip_face);self.flip.pack(fill="x");self.flip.state(["disabled"])
         right=ttk.Frame(self);right.pack(side="left",fill="both",expand=True)
         row=ttk.Frame(right);row.pack(fill="x")
@@ -256,18 +257,18 @@ class PreviewPanel(ttk.Frame):
     def replace(self,t,text):
         t.configure(state="normal");t.delete("1.0","end");self.icons.insert(t,text);t.configure(state="disabled");t.yview_moveto(0)
     def clear(self):
-        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
+        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
     def show(self,card,extra=""):
         if not card:self.clear();return
         if self.card==card and getattr(self,"extra","")==extra:return
         self.serial+=1;serial=self.serial;self.card=dict(card);self.extra=extra;self.result=None;self.face=0
         if self.nb:self.nb.select(0)
-        self.title["text"]=card["name"];self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
+        self.title["text"]=card["name"];self.market_label["text"]="Cardmarket: "+price_text(card.get("price_eur")) if card.get("id") and not card.get("is_token") else "";self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
         self.link.state(["!disabled"] if card.get("url") else ["disabled"])
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
-        if card.get("id") and not card.get("is_token"):info+="\nCardmarket: "+price_text(card.get("price_eur"))+" · Game Changer: "+game_changer_text(card)
+        if card.get("id") and not card.get("is_token"):info+="\nGame Changer: "+game_changer_text(card)
         self.replace(self.oracle,card.get("mana","")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
         self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
         if not card.get("id") or (card.get("is_token") and not card.get("images")):
@@ -325,8 +326,8 @@ class HoverPreview:
         tree.bind("<ButtonPress-1>",lambda e:self.hide(),add="+")
         tree.bind("<MouseWheel>",lambda e:self.hide(),add="+")
     def motion(self,tree,lookup,event):
-        row=tree.identify_row(event.y)
-        if not row or tree.identify_region(event.x,event.y) not in ("tree","cell"):
+        row=tree.card_at(event.x,event.y) if hasattr(tree,"card_at") else tree.identify_row(event.y)
+        if not row or (not hasattr(tree,"card_at") and tree.identify_region(event.x,event.y) not in ("tree","cell")):
             self.hide();return
         if self.leave_job:
             self.owner.after_cancel(self.leave_job);self.leave_job=None

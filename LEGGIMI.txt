@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 2.2
+MTG DECK STUDIO — versione 2.3
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -455,3 +455,25 @@ NOVITÀ VERSIONE 2.2 — SUGGERIMENTI EDHREC E PREZZI
 - Nessuna migrazione distruttiva: mazzi e collezione restano nel
   database locale esistente. Per aggiornare, estrarre tutti i file,
   sovrascrivendo quelli applicativi precedenti.
+
+
+NOVITÀ VERSIONE 2.3 — VISTE E ORGANIZZAZIONE EDITOR
+- Editor mazzo > Opzioni visualizzazione: Elenco o Griglia.
+  La griglia mostra le immagini complete delle carte, con
+  caricamento progressivo, ridimensionamento delle colonne
+  in base alla finestra, selezione, anteprima e quantità.
+  I comandi +1, -1, Rimuovi e Sposta in funzionano in entrambe.
+- Suddivisione: Default (Creature, Non creature, Terre), Tipo,
+  Sottotipo, Mana value o Colore. Una carta si trova in un solo
+  gruppo: i tipi e sottotipi multipli sono mantenuti insieme;
+  per carte a più facce si usa il tipo della prima faccia.
+- Ordinamento dentro ogni gruppo: Nome, Mana value, Prezzo,
+  Rarità o Colore, crescente o decrescente. Valori mancanti
+  in fondo in entrambe le direzioni. Colore effettivo, con
+  fallback all'identità colore per i dati precedenti al 2.3,
+  fino a quando vengono aggiornati dal catalogo Scryfall.
+- Il prezzo indicativo Cardmarket non foil compare sotto
+  l'immagine in Dettagli carta e nelle altre anteprime condivise.
+- Preferenze di layout e colonne memorizzate localmente,
+  condivise tra i tab dell'editor; nessuna modifica distruttiva
+  a mazzi o collezione.

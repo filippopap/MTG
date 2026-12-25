@@ -31,7 +31,7 @@ def extra_values(card):
     cmc=card.get("cmc")
     return (price_text(card.get("price_eur")),game_changer_text(card),price_text(card.get("price_foil_eur")),printing or "—",card.get("rarity") or "—",cmc if cmc is not None else "—")
 def needs_refresh(card):
-    return not card.get("market_checked_at") or time.time()-card["market_checked_at"]>86400
+    return not card.get("market_checked_at") or time.time()-card["market_checked_at"]>86400 or (bool(card.get("id")) and "card_colors" not in card)
 def market_total(entries):
     value=Decimal(0);known=0;total=0
     for c,z,q in entries:
@@ -64,7 +64,7 @@ def enrich_cards(db,api,cards,progress=lambda msg:None,force=False):
                 copy=dict(old)
                 if c.get("game_changer") is not None:copy["game_changer"]=c["game_changer"]
             elif old:
-                copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","oracle","type","keywords") if k in c})
+                copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","card_colors","oracle","type","keywords") if k in c})
                 # Fill metadata missing from older databases, keeping existing art.
                 for k,v in c.items():
                     if k not in copy or copy[k] in (None,""):copy[k]=v
@@ -96,6 +96,16 @@ def configure_card_list(app,tree,key,has_mana):
 def column_dialog(app,tree):
     win=tk.Toplevel(tree);win.title("Opzioni visualizzazione");win.transient(tree.winfo_toplevel());win.resizable(False,False);win.grab_set()
     f=app.frame(win,padding=16);f.pack(fill="both",expand=True)
+    editor_vars={}
+    if tree._column_key=="editor":
+        from editor_view import CHOICES,DEFAULTS
+        ttk.Label(f,text="Layout editor mazzo",style="Head.TLabel").pack(anchor="w",pady=(0,8))
+        for key,label in (("view","Vista"),("group","Suddivisione"),("sort","Ordinamento nel gruppo"),("direction","Direzione")):
+            r=app.frame(f);r.pack(fill="x",pady=2)
+            ttk.Label(r,text=label).pack(side="left")
+            v=tk.StringVar(win,value=app.editor_layout[key]);editor_vars[key]=v
+            ttk.Combobox(r,textvariable=v,values=CHOICES[key],state="readonly",width=17).pack(side="right",padx=(14,0))
+        ttk.Separator(f).pack(fill="x",pady=8)
     ttk.Label(f,text="Informazioni da mostrare",style="Head.TLabel").pack(anchor="w",pady=(0,8))
     current=set(tree["displaycolumns"])
     if str(tree["show"]).find("tree")>=0:current.add("#0")
@@ -107,13 +117,21 @@ def column_dialog(app,tree):
     ttk.Label(f,text="— = dato non disponibile · prezzo per stampa non foil",style="Muted.TLabel",wraplength=390).pack(anchor="w",pady=8)
     def save():
         visible=[c for c,v in vars.items() if v.get() or c in tree._required]
-        try:save_columns(app.db,tree._column_key,visible)
+        try:
+            save_columns(app.db,tree._column_key,visible)
+            if editor_vars:
+                from editor_view import save_layout
+                layout={k:v.get() for k,v in editor_vars.items()}
+                save_layout(app.db,layout);app.editor_layout=layout
         except Exception as e:messagebox.showerror("Opzioni",str(e),parent=win);return
         for other in app.card_lists:
             if other.winfo_exists() and other._column_key==tree._column_key:apply_columns(other,visible)
         win.destroy()
+        if editor_vars:app.refresh_entries()
     def defaults():
         for c,v in vars.items():v.set(c in tree._defaults)
+        if editor_vars:
+            for k,v in editor_vars.items():v.set(DEFAULTS[k])
     row=app.frame(f);row.pack(fill="x")
     app.button(row,"Predefinite",defaults).pack(side="left")
     app.button(row,"Salva",save,True).pack(side="right",padx=3)

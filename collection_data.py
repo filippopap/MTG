@@ -168,7 +168,7 @@ def resolve_import(db,api,parsed,online=True,progress=lambda x:None):
                 for c in cards:
                     old=db.find(c["name"])
                     if old and old["id"]==c["id"]:
-                        old.update({k:c[k] for k in ("legalities","colors","oracle","type","mana","cmc","edhrec_rank","keywords") if k in c})
+                        old.update({k:c[k] for k in ("legalities","colors","card_colors","oracle","type","mana","cmc","edhrec_rank","keywords") if k in c})
                         updates.append(old)
                     else:updates.append(c)
                 db.upsert(updates)

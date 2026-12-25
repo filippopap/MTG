@@ -20,6 +20,7 @@ from collection_data import CollectionStore, context_for, candidate_error, ident
 from collection_ui import CollectionPanel
 from loading_ui import JobTracker, LoadingBanner
 from deck_stats import DeckStatsWindow
+from editor_view import CardGrid,load_layout,save_layout,group_entries
 from token_data import related_token_parts
 from card_display import market_metadata, EXTRA_COLUMNS, EXTRA_WIDTHS, extra_values, configure_card_list, column_dialog, enrich_cards, sortable, needs_refresh, market_total, price_text
 from card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
@@ -38,7 +39,7 @@ def norm(s):
 def compact(c):
     faces = c.get("card_faces") or []
     return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
-                type=c.get("type_line", ""), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
+                type=c.get("type_line", ""), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
                 cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),
@@ -292,6 +293,7 @@ class Studio(tk.Tk):
                     c.update(new)
                     for name,v in zip(EXTRA_COLUMNS,extra_values(c)):other.set(iid,name,v)
             if getattr(self,"deck",None) and fresh:
+                if any(c.get("id") in fresh for c,z,q in self.entries.values()):self.refresh_entries()
                 entries=self.db.deck_entries(self.deck)
                 value,known,total=market_total([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")])
                 if "  •  Cardmarket: " in self.stats["text"]:
@@ -301,6 +303,24 @@ class Studio(tk.Tk):
             self.market_pending.difference_update(candidates);self.status["text"]="Prezzi non aggiornabili · riprova"
         self.run_job("Aggiornamento prezzi Cardmarket e dati carte…",work,done,fail)
     def sort_tree(self,t,col):
+        if getattr(t,"_column_key",None)=="editor":
+            mode={"Nome":"Nome","MV":"Mana value","Cardmarket €":"Prezzo","Rarità":"Rarità"}.get(col)
+            if mode:
+                p=self.editor_layout
+                p["direction"]="Decrescente" if p["sort"]==mode and p["direction"]=="Crescente" else "Crescente";p["sort"]=mode
+                save_layout(self.db,p);self.refresh_entries()
+            else:
+                # Preserve group boundaries for the remaining sortable columns.
+                reverse=getattr(t,"sort_col",None)==col and not getattr(t,"sort_reverse",False)
+                children=list(t.get_children());ordered=[];rows=[]
+                for iid in children:
+                    if iid.startswith("group:"):
+                        ordered.extend(sorted(rows,key=lambda i:sortable(t.set(i,col)),reverse=reverse));rows=[];ordered.append(iid)
+                    else:rows.append(iid)
+                ordered.extend(sorted(rows,key=lambda i:sortable(t.set(i,col)),reverse=reverse))
+                for n,iid in enumerate(ordered):t.move(iid,"",n)
+                t.sort_col=col;t.sort_reverse=reverse
+            return
         def key(i):
             v=t.set(i,col)
             return sortable(v)
@@ -346,13 +366,15 @@ class Studio(tk.Tk):
         ttk.Entry(row,textvariable=self.filter).pack(fill="x",expand=True,side="left")
         self.filter.trace_add("write",lambda *_:self.refresh_entries())
         self.zone_tabs=ttk.Notebook(mid,style="Zone.TNotebook");self.zone_tabs.pack(fill="both",expand=True)
-        self.zone_pages={};self.zone_trees={};self.active_zone="Mazzo"
+        self.zone_pages={};self.zone_trees={};self.zone_grids={};self.active_zone="Mazzo";self.editor_layout=load_layout(self.db);self.rendered_deck_zone=None
         for zone in ZONES:
             page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
             tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True,lambda:self.online.get())
             tree.column("Nome",stretch=True);tree.column("Tipo",stretch=True)
             tree.bind("<<TreeviewSelect>>",lambda e,t=tree:self.detail_from_deck() if t is self.deck_cards else None)
             self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)
+            tree.tag_configure("group",background="#222f40",foreground=ACCENT,font=("Segoe UI",10,"bold"))
+            grid=CardGrid(page,self,lambda key,z=zone:self.select_grid_card(z,key));self.zone_grids[zone]=grid
             self.zone_trees[zone]=tree
         self.deck_cards=self.zone_trees["Mazzo"]
         self.zone_tabs.bind("<<NotebookTabChanged>>",self.zone_changed)
@@ -575,12 +597,30 @@ class Studio(tk.Tk):
     def delete_deck(self):
         if self.get_deck() and messagebox.askyesno(APP,f"Eliminare il mazzo «{self.deck_map[str(self.deck)]['name']}»? Le carte del catalogo resteranno disponibili.",parent=self):
             self.db.write("DELETE FROM decks WHERE id=?",(self.deck,));self.deck=None;self.refresh_decks()
+    def select_grid_card(self,zone,key):
+        if zone!=self.active_zone or key not in self.entries:return
+        self.deck_cards.selection_set(key);self.deck_cards.focus(key);self.detail_from_deck()
+    def apply_editor_view(self,groups,counts,selected,reset):
+        tree=self.deck_cards;grid=self.zone_grids[self.active_zone]
+        if self.editor_layout["view"]=="Griglia":
+            tree.master.pack_forget();grid.pack(fill="both",expand=True)
+            visible=set(tree["displaycolumns"])
+            if "tree" in str(tree["show"]):visible.add("#0")
+            grid.set_data(groups,counts,visible,selected,reset)
+        else:
+            grid.pack_forget();tree.master.pack(fill="both",expand=True)
     def refresh_entries(self):
-        self.deck_cards.delete(*self.deck_cards.get_children());self.entries={}
+        tree=self.deck_cards;context=(self.deck,self.active_zone)
+        reset=context!=self.rendered_deck_zone;self.rendered_deck_zone=context
+        sel=tree.selection();selected=sel[0] if sel and not reset else None
+        yview=tree.yview()
+        self.hover.hide()
+        tree.delete(*tree.get_children());tree._card_rows.clear();self.entries={}
+
         if not self.deck:
             self.deck_title["text"]="Nessun mazzo selezionato";self.stats["text"]="Crea o apri un mazzo dalla dashboard."
             for zone,page in self.zone_pages.items():self.zone_tabs.tab(page,text=ZONE_LABELS[zone]+" (0)")
-            self.add_card_btn.state(["disabled"]);self.preview.clear();return
+            self.add_card_btn.state(["disabled"]);self.preview.clear();self.apply_editor_view([],{},None,True);return
         self.add_card_btn.state(["!disabled"]);d=self.deck_map[str(self.deck)];self.deck_title["text"]=d["name"]+"  ·  "+d["format"]
         cards=self.db.deck_entries(self.deck);main=sum(q for c,z,q in cards if z=="Mazzo");cmd=sum(q for c,z,q in cards if z=="Comandante");lands=sum(q for c,z,q in cards if z=="Mazzo" and "Land" in c["type"].split(" // ")[0]);side=sum(q for c,z,q in cards if z=="Sideboard")
         avgcards=[(c,q) for c,z,q in cards if z in ("Mazzo","Comandante") and "Land" not in c["type"].split(" // ")[0]]
@@ -597,7 +637,18 @@ class Studio(tk.Tk):
         for i,(card,zone,qty) in enumerate(cards):
             if zone!=self.active_zone:continue
             if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
-            k=str(i);self.entries[k]=(card,zone,qty);self.card_insert(self.deck_cards,card,(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)),iid=k,image=self.icons.strip(card["mana"]))
+            k=str(card["id"]);self.entries[k]=(card,zone,qty)
+        prefs=self.editor_layout
+        groups=group_entries(self.entries,prefs["group"],prefs["sort"],prefs["direction"])
+        for n,(label,rows) in enumerate(groups):
+            tree.insert("","end",iid="group:"+str(n),values=("",f"{label}  ·  {sum(q for _,_,q in rows)}",*[""]*(len(tree["columns"])-2)),tags=("group",))
+            for k,card,qty in rows:
+                self.card_insert(tree,card,(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)),iid=k,image=self.icons.strip(card["mana"]))
+        if selected in self.entries:
+            tree.selection_set(selected);tree.focus(selected);self.show_card(self.entries[selected][0])
+        else:self.preview.clear()
+        if not reset and yview:tree.yview_moveto(yview[0])
+        self.apply_editor_view(groups,counts,selected,reset)
     def selected_entry(self):
         sel=self.deck_cards.selection()
         return self.entries.get(sel[0]) if sel else None
@@ -707,7 +758,10 @@ class Studio(tk.Tk):
         if card:self.catalog_preview.show(card)
     def detail_from_deck(self):
         entry=self.selected_entry()
-        if entry:self.show_card(entry[0])
+        if entry:
+            self.zone_grids[self.active_zone].select(self.deck_cards.selection()[0]);self.show_card(entry[0])
+        else:
+            self.zone_grids[self.active_zone].select(None);self.preview.clear()
     def show_card(self,c):
         self.preview.show(c)
     def list_text(self):
