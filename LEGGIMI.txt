@@ -1,4 +1,4 @@
-MTG DECK STUDIO — versione 2.4
+MTG DECK STUDIO — versione 3.0
 ============================
 
 Applicazione desktop indipendente per la gestione dei mazzi Magic.
@@ -495,3 +495,12 @@ NOVITÀ VERSIONE 2.4 — GRIGLIA COMPATTA E PRIORITÀ TIPI
   classificabili precedono le Terre.
 - La vista Griglia del 2.3 viene riconosciuta e mantenuta
   come Griglia dettagliata. Le altre preferenze restano.
+
+
+NOVITÀ VERSIONE 3.0 — MTG DECK STUDIO WEB
+- Nuovo AvviaWeb.bat per accedere da browser in rete locale.
+- Backend FastAPI/Uvicorn e database SQLite condiviso con il desktop.
+- Accesso con password, configurazione per collegamento HTTPS
+  protetto tramite Tailscale o Cloudflare Tunnel.
+- Leggi GUIDA_WEB.txt per installazione, indirizzo LAN, sicurezza,
+  funzioni Web disponibili e percorso futuro multiutente.

@@ -1,0 +1,72 @@
+import tempfile,unittest
+from pathlib import Path
+from unittest.mock import Mock
+from fastapi.testclient import TestClient
+from mtg_studio import DB
+from test_collection import legal
+from web_server import create_app,credential
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.db=DB(Path(self.temp.name)/"studio.sqlite3")
+        self.cmd=legal("cmd","Leader","Legendary Creature — Elf","G")
+        self.green=legal("g","Green","Creature — Elf","G")
+        self.red=legal("r","Red","Creature","R")
+        self.db.upsert([self.cmd,self.green,self.red])
+        self.app=create_app(self.db,credential("correct horse battery"),api=Mock())
+        self.ctx=TestClient(self.app);self.client=self.ctx.__enter__()
+    def tearDown(self):
+        self.ctx.__exit__(None,None,None);self.temp.cleanup()
+    def req(self,method,path,data=None):
+        return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
+    def login(self):
+        self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_auth_csrf_logout(self):
+        self.assertEqual(self.client.get("/api/decks").status_code,401)
+        self.assertEqual(self.client.post("/api/login",json={"password":"correct horse battery"}).status_code,403)
+        self.assertEqual(self.req("POST","/api/login",{"password":"wrong"}).status_code,401)
+        self.login()
+        self.assertEqual(self.client.get("/api/decks").status_code,200)
+        self.assertEqual(self.client.post("/api/decks",json={"name":"X"}).status_code,403)
+        self.assertEqual(self.req("POST","/api/logout",{}).status_code,200)
+        self.assertFalse(self.client.get("/api/session").json()["authenticated"])
+        self.assertEqual(self.client.get("/api/decks").status_code,401)
+    def test_shared_db_search_and_legality(self):
+        self.login();did=self.req("POST","/api/decks",{"name":"From web","format":"Commander"}).json()["id"]
+        self.assertEqual(self.db.rows("SELECT name FROM decks WHERE id=?",(did,))[0]["name"],"From web")
+        base="/api/decks/"+str(did)
+        self.assertEqual(self.req("PUT",base+"/entries",{"card_id":"cmd","zone":"Comandante","quantity":1}).status_code,200)
+        self.assertEqual(self.req("PUT",base+"/entries",{"card_id":"r","quantity":1}).status_code,400)
+        self.assertEqual(self.req("PUT",base+"/entries",{"card_id":"g","quantity":1}).status_code,200)
+        self.assertEqual(len(self.db.deck_entries(did)),2)
+        self.assertEqual(self.client.get(base).json()["groups"]["Mazzo"][0]["label"],"Creature")
+        self.assertEqual(self.req("PUT",base+"/entries",{"card_id":"g","quantity":0}).status_code,200)
+        res=self.client.get("/api/search",params={"deck_id":did,"online":False,"q":"t:creature"}).json()
+        self.assertEqual([x["card"]["id"] for x in res["cards"]],["g"])
+    def test_collection_and_import(self):
+        self.login()
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":2}).status_code,200)
+        self.assertEqual(self.client.get("/api/collection").json()["cards"][0]["owned"],2)
+        d=self.req("POST","/api/decks",{"name":"Import","format":"Commander"}).json()["id"]
+        path=f"/api/decks/{d}/import";data={"text":"Commander\n1 Leader\nMain\n1 Green","online":False}
+        self.assertEqual(len(self.req("POST",path,data).json()["recognized"]),2)
+        self.assertEqual(self.db.deck_entries(d),[])
+        self.assertEqual(self.req("POST",path,{**data,"commit":True}).status_code,200)
+        self.assertEqual(len(self.db.deck_entries(d)),2)
+    def test_practice_turn(self):
+        self.login();d=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test","Commander"))
+        self.db.add_many(d,[("cmd","Comandante",1),("g","Mazzo",15)])
+        game=self.req("POST",f"/api/decks/{d}/practice",{}).json()
+        self.assertEqual(game["turn"],0);self.assertEqual(len(game["zones"]["Mano"]),7)
+        game=self.req("POST","/api/practice/action",{"action":"keep"}).json()
+        self.assertEqual(game["turn"],1);self.assertEqual(len(game["zones"]["Mano"]),8)
+        uid=game["zones"]["Mano"][0]["uid"]
+        self.req("POST","/api/practice/action",{"action":"play","uid":uid})
+        self.req("POST","/api/practice/action",{"action":"tap","uid":uid})
+        game=self.req("POST","/api/practice/action",{"action":"turn"}).json()
+        self.assertEqual(game["turn"],2);self.assertFalse(game["zones"]["Campo"][0]["tapped"])
+    def test_static_and_security_headers(self):
+        r=self.client.get("/")
+        self.assertEqual(r.status_code,200);self.assertIn("Content-Security-Policy",r.headers)
+        self.assertEqual(self.client.get("/static/app.js").status_code,200)
+        self.assertEqual(self.client.get("/static/../web_auth.json").status_code,404)

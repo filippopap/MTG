@@ -1,0 +1,134 @@
+MTG DECK STUDIO WEB — 3.0
+========================
+
+ARCHITETTURA
+Il server Python FastAPI/Uvicorn offre un'interfaccia Web responsive
+e API JSON. Il browser esegue il rendering: non è uno streaming
+del desktop e non richiede un client Python sugli altri dispositivi.
+Sul computer host, l'app desktop e il server Web usano lo stesso
+database SQLite (studio.sqlite3) e le stesse cache. Il database è
+già in modalità WAL. NON copiare il DB in una cartella di rete:
+i dispositivi remoti devono accedere al server, non al file SQLite.
+Il server è pensato per un singolo proprietario, con più sessioni.
+Non è ancora un servizio multiutente con dati separati.
+
+1. AVVIO IN RETE LOCALE (WINDOWS)
+- Estrai tutto lo ZIP, inclusa la cartella web, nella cartella
+  dell'app. L'app desktop resta avviabile con Avvia.bat.
+- Doppio clic su AvviaWeb.bat. Al primo avvio, installa le
+  dipendenze Web (richiede Internet) e imposta una password
+  di almeno 12 caratteri, non riutilizzata altrove.
+- Lascia aperta la finestra del server e il PC acceso.
+- Sul PC: http://127.0.0.1:8000
+- Da telefono/tablet/altro PC collegato alla stessa rete:
+  http://INDIRIZZO_IP_DEL_PC:8000
+  Il server cerca di stampare l'indirizzo LAN utile. Se non
+  compare, apri il prompt Windows, esegui ipconfig e leggi
+  Indirizzo IPv4 della scheda Wi-Fi/Ethernet in uso.
+- Se Windows Firewall chiede il permesso, consenti solo sulle
+  reti Private di cui ti fidi. Non aprire la porta 8000 sul
+  router; non abilitare l'accesso sulle reti pubbliche.
+- HTTP sulla LAN non cifra password o traffico. Usalo solo su
+  una rete fidata. Per accesso remoto usa sempre HTTPS.
+
+Alternativa da terminale, anche su macOS/Linux con Tkinter installato:
+    python -m pip install -r requirements-web.txt
+    python web_server.py --lan
+Per porta diversa:
+    python web_server.py --lan --port 8080
+Per avviare solo sul PC host:
+    python web_server.py
+Per reimpostare la password:
+    python web_server.py --reset-password --lan
+La password viene salvata come hash scrypt, non in chiaro; file
+web_auth.json nella cartella dati dell'utente, escluso dallo ZIP.
+Riavviare il server revoca le sessioni Web in memoria.
+
+2. ACCESSO PRIVATO DA FUORI CASA — CONSIGLIATO
+Tailscale Serve permette l'accesso via HTTPS soltanto ai dispositivi
+autorizzati nella tailnet. Installa Tailscale sul computer e sul
+telefono/PC remoto, accedi allo stesso account e autorizza i dispositivi.
+Configura MagicDNS e HTTPS secondo la documentazione Tailscale.
+Documentazione:
+https://tailscale.com/docs/features/tailscale-serve
+https://tailscale.com/docs/reference/tailscale-cli/serve
+
+Avvia prima il server solo sul PC (non --lan), in modalità proxy HTTPS:
+    python web_server.py --https-proxy --allowed-host NOME-PC.TAILNET.ts.net
+Sostituisci il nome con quello reale restituito dalla configurazione
+Tailscale. Avvia Serve secondo la guida ufficiale, ad esempio:
+    tailscale serve 8000
+Usa l'URL HTTPS .ts.net restituito. Il client Tailscale deve essere
+connesso sui dispositivi remoti. Non usare Funnel per questo caso.
+Nessuna porta del router deve essere inoltrata.
+
+3. DOMINIO SU INTERNET — ACCESSO PROTETTO
+L'approccio più semplice per ospitare il server sul PC senza IP
+pubblico né port forwarding è Cloudflare Tunnel con Cloudflare Access.
+Richiede un dominio configurato su Cloudflare e il connettore
+cloudflared sul PC. Configurare una policy Access che autorizzi
+solo identità specifiche (non "Everyone" o "Bypass").
+Documentazione ufficiale:
+https://developers.cloudflare.com/tunnel/
+https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/
+
+Esempio (sostituisci il dominio con il tuo):
+    python web_server.py --https-proxy --allowed-host mtg.example.com
+La modalità --https-proxy ascolta solo 127.0.0.1, usa cookie Secure,
+HttpOnly, SameSite=Strict, controlla il nome host, e attiva HSTS.
+Nel Tunnel collega il dominio HTTPS al servizio locale
+http://127.0.0.1:8000; crea prima la policy Access restrittiva.
+Lascia la password dell'app attiva come ulteriore protezione.
+Non usare contemporaneamente --lan e --https-proxy.
+Il dominio non è configurato dallo ZIP: serve un account e una
+configurazione sul tuo computer. Non esporre Uvicorn direttamente
+a Internet. Il computer host deve rimanere acceso.
+
+4. EVENTUALE PIATTAFORMA PUBBLICA MULTIUTENTE
+Questa versione è un'app personale, non un sito da aprire a utenti
+anonimi: chi accede ha accesso ai mazzi e alla collezione del
+proprietario. Per pubblicazione generale serviranno:
+- identità separate, registrazione, ruoli e autorizzazioni per risorsa;
+- database con proprietà per utente, preferibilmente PostgreSQL
+  quando la concorrenza lo richiederà;
+- hosting sempre attivo, HTTPS/proxy, rate limiting, backup e
+  verifica di sicurezza.
+Le API e il frontend separati permettono l'evoluzione senza
+riscrivere l'interfaccia desktop né partire da zero.
+Non pubblicare questa versione con accesso anonimo.
+
+5. FUNZIONI WEB DISPONIBILI
+Dashboard, filtri, gestione mazzi, editor con zone e tre viste,
+raggruppamento/ordinamento, aggiunta/rimozione/spostamento carte,
+ricerca locale o Scryfall e filtro collezione/compatibilità,
+importazione lista e copia, prezzo e aggiornamento,
+collezione e CSV ManaBox, dettagli lotti, esplora comandanti,
+statistiche/EDHREC, suggerimenti, tavolo di prova manuale,
+mulligan, pescata, turni con STAP, pedine (anche parsing testo
+della carta), segnalini, vita/mana, spostamento tra zone e opzioni.
+Il server usa le funzioni Python condivise con il desktop.
+Il catalogo, mazzi e collezione rimangono nel database originale.
+Il browser carica le immagini su richiesta, usando URL Scryfall e
+cache locale come fallback; alcune immagini e EDHREC richiedono rete.
+
+La versione Web non è ancora una replica completa di ogni dettaglio
+desktop: per sincronizzare il catalogo completo, configurare le
+colonne avanzate, gestire le stampe più dettagliatamente o usare
+il trascinamento avanzato nel tavolo, resta disponibile Avvia.bat.
+I tag dei comandanti sono quelli EDHREC già in cache, oppure
+indicazioni dedotte dal testo chiaramente contrassegnate.
+La prova mazzo Web è isolata per sessione e non altera il mazzo.
+Non viene ripresa dopo il riavvio del server.
+Modifiche condivise visibili ricaricando la pagina o riaprendo
+il mazzo desktop; non è ancora una sincronizzazione live.
+Evita modifiche simultanee allo stesso mazzo in entrambi i client.
+
+6. BACKUP E VERIFICHE
+Chiudi server e app desktop prima di fare un backup manuale
+dell'intera cartella dati %LOCALAPPDATA%\MTGDeckStudio.
+Non condividere il file web_auth.json o la cartella dati.
+I test automatici verificano anche le API, password, cookie,
+vincoli di ricerca e la condivisione dello schema SQLite.
+Per eseguire i test Web installa anche httpx:
+    python -m pip install httpx
+    python -m unittest -q
