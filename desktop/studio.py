@@ -202,6 +202,7 @@ class Studio(tk.Tk):
             self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)
             tree.tag_configure("group",background="#222f40",foreground=ACCENT,font=("Segoe UI",10,"bold"))
             grid=CardGrid(page,self,lambda key,z=zone:self.select_grid_card(z,key));self.zone_grids[zone]=grid
+            grid.context_menu=self.editor_card_menu;grid.canvas.bind("<Button-3>",grid.open_context)
             self.zone_trees[zone]=tree
         self.deck_cards=self.zone_trees["Mazzo"]
         self.zone_tabs.bind("<<NotebookTabChanged>>",self.zone_changed)
@@ -477,13 +478,23 @@ class Studio(tk.Tk):
     def select_grid_card(self,zone,key):
         if zone!=self.active_zone or key not in self.entries:return
         self.deck_cards.selection_set(key);self.deck_cards.focus(key);self.detail_from_deck()
+    def editor_card_menu(self,event,key):
+        menu=tk.Menu(self,tearoff=False)
+        menu.add_command(label="Dettagli carta",command=self.detail_from_deck)
+        menu.add_separator()
+        menu.add_command(label="Aggiungi una copia",command=lambda:self.change_qty(1))
+        menu.add_command(label="Togli una copia",command=lambda:self.change_qty(-1))
+        menu.add_command(label="Sposta in…",command=self.move_zone)
+        menu.add_command(label="Rimuovi",command=lambda:self.change_qty(None))
+        try:menu.tk_popup(event.x_root,event.y_root)
+        finally:menu.grab_release()
     def apply_editor_view(self,groups,counts,selected,reset):
         tree=self.deck_cards;grid=self.zone_grids[self.active_zone]
-        if self.editor_layout["view"] in ("Griglia","Griglia dettagliata"):
+        if self.editor_layout["view"]!="Elenco dettagliato":
             tree.master.pack_forget();grid.pack(fill="both",expand=True)
             visible=set(tree["displaycolumns"])
             if "tree" in str(tree["show"]):visible.add("#0")
-            grid.set_data(groups,counts,visible,selected,reset,detailed=self.editor_layout["view"]=="Griglia dettagliata")
+            grid.set_data(groups,counts,visible,selected,reset,detailed=self.editor_layout["view"]=="Griglia dettagliata",compact=self.editor_layout["view"]=="Elenco compatto")
         else:
             grid.pack_forget();tree.master.pack(fill="both",expand=True)
     def refresh_entries(self):

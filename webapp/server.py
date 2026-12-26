@@ -14,7 +14,7 @@ from core.catalog import DB, ROOT, Scryfall, FORMATS, ZONES, ZONE_LABELS, make_i
 from core.collection_data import CollectionStore, context_for, candidate_error, commander_group_valid, identity, FORMAT_KEYS, parse_manabox, resolve_import, printing_metadata
 from shared.card_display import market_total, price_text, enrich_cards, load_columns, save_columns, EXTRA_COLUMNS, DEFAULT_HIDDEN
 from shared.card_preview import PreviewService,commander_art_url
-from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES
+from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES, normalize_view
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
@@ -213,13 +213,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def get_pref(section:str):
         if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker"):raise ValueError("Sezione non valida.")
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_view:"+section,))
-        return {"view":rows[0]["value"] if rows else None}
+        return {"view":normalize_view(rows[0]["value"]) if rows else None}
     @register(app,"PUT","/api/preferences")
     def set_pref(data:ViewForm):
         get_pref(data.section)
-        if data.view not in CHOICES["view"]:raise ValueError("Vista non valida.")
-        prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,data.view))
-        return {"view":data.view}
+        view=normalize_view(data.view)
+        if view not in CHOICES["view"]:raise ValueError("Vista non valida.")
+        prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,view))
+        return {"view":view}
     @register(app,"GET","/api/practice/display")
     def practice_display():
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_practice_display",))
@@ -246,6 +247,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return load_columns(prefs(),key,columns,[c for c in columns if c not in DEFAULT_HIDDEN])
     def persist_layout(data,key):
         settings=data.model_dump(exclude={"columns"})
+        settings["view"]=normalize_view(settings["view"])
         if any(v not in CHOICES[k] for k,v in settings.items()):raise ValueError("Opzioni non valide.")
         if data.columns is not None:
             allowed={"#0","Q.tà","Nome","Tipo","Possedute",*EXTRA_COLUMNS}

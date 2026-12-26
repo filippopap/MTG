@@ -48,7 +48,7 @@ export class Practice implements OnInit{
  ui=inject(Studio);game:any;pending=false;selected:number[]=[];faces:Record<number,number>={};zoom=0;artVersion=0;dragUid:number|null=null;customSides=30;sides=[2,4,6,8,10,12,20,100];browseItems:any[]=[];browseQ='';tokenSpecs:any[]=[];tokenUid=0;
  @ViewChild('diceTpl') diceTpl!:TemplateRef<any>;@ViewChild('browseTpl') browseTpl!:TemplateRef<any>;@ViewChild('tokensTpl') tokensTpl!:TemplateRef<any>;
  commands=[{label:'Pesca',run:()=>this.act('draw')},{label:'Pesca N',run:()=>this.number('draw','Pesca')},{label:'STAP tutti',run:()=>this.act('untap')},{label:'+ Pedina',run:()=>this.token()},{label:'Macina',run:()=>this.act('mill')},{label:'Macina N',run:()=>this.number('mill','Macina')},{label:'Dado',run:()=>this.ui.open('Lancia dado',this.diceTpl)},{label:'Scarta random',run:()=>this.act('discard_random')}];
- source:any;choice='common';commanderQ='';commanderOnline=true;commanderRows:any[]=[];chosenCommanders:any[]=[];pickerView='Elenco';views=VIEWS;
+ source:any;choice='common';commanderQ='';commanderOnline=true;commanderRows:any[]=[];chosenCommanders:any[]=[];pickerView='Elenco dettagliato';views=VIEWS;
  commanderId(c:any){return c.id}
  get choices(){return this.ui.deckList().filter(d=>!!d.community===(this.choice==='common'))}
  ngOnInit(){this.choice=this.ui.auth()?'personal':'common';this.ui.run(async()=>{await this.ui.loadDecks();this.pickerView=await this.ui.getView('practice_picker',this.pickerView)});const ids=this.ui.practiceCommanders();this.ui.practiceCommanders.set([]);if(ids.length)this.startTypical(ids);else if(this.ui.deck())this.startDeck(this.ui.deck().id)}

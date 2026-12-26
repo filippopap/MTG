@@ -96,3 +96,25 @@ studio-art{position:relative}
 .combo-results h4{color:#8ce5c7}
 .combo-panel .oracle{white-space:normal}
 @media(max-width:680px){.combo-layout{grid-template-columns:1fr;gap:10px}.combo-cards{display:flex;overflow-x:auto;gap:8px;padding-bottom:6px}.combo-card{width:109px;flex:0 0 109px}.combo-heading h3{font-size:15px}.combo-section{padding:8px 4px}.combo-results{padding:10px}.analysis-tabs{top:-10px}}
+
+/* Compact deck list: preserve group order, dense rows and adaptive columns. */
+.compact-mode,.compact-card-list{columns:3 340px;column-gap:12px}
+.compact-card-list.single{columns:unset}
+.compact-mode .deck-card-group{break-inside:avoid;display:inline-block;width:100%;margin-bottom:7px;vertical-align:top}
+.compact-mode .group-head{padding:5px 8px;margin:0 0 3px;font-size:12px;gap:6px}
+.compact-mode .group-head span{white-space:nowrap;font-size:11px}
+.compact-card-row{display:flex;align-items:center;gap:5px;padding:2px 5px;min-height:27px;background:#1b2a38;border-bottom:1px solid #304052;break-inside:avoid;cursor:pointer;font-size:12px;user-select:none;-webkit-touch-callout:none}
+.compact-card-row:hover,.compact-card-row.selected{background:#304858}
+.compact-card-row.selected,.compact-card-row:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.compact-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.compact-qty,.compact-meta{color:var(--muted);font-variant-numeric:tabular-nums}
+.compact-qty{min-width:14px}.compact-meta{max-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+.compact-price{white-space:nowrap;color:#c9ded9;font-variant-numeric:tabular-nums}
+.compact-card-row .mana{gap:1px;max-width:95px;justify-content:flex-end}
+.compact-card-row .mana-pip{min-width:14px;height:14px;padding:0 2px;font-size:9px}
+.compact-more{min-height:23px;min-width:23px;padding:0 3px;flex-shrink:0}
+@media(pointer:coarse){.compact-card-row{min-height:40px}.compact-more{min-height:36px;min-width:36px}}
+@media(max-width:600px){.compact-mode,.compact-card-list{columns:1}.compact-card-row{gap:4px}.compact-card-row .compact-meta{max-width:32px}.compact-card-row .mana{max-width:74px}}
+
+.compact-mode .deck-card-group.long-group{display:block;break-inside:auto}
+.compact-mode .group-head{break-after:avoid}

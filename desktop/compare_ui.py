@@ -11,7 +11,8 @@ from desktop.loading_ui import LoadingBanner
 from services.commander_similarity import discover_similar
 from shared.editor_view import CardGrid,load_layout,group_entries
 
-COMMANDER_VIEWS=("Elenco","Griglia","Griglia dettagliata")
+from core.layout import VIEWS
+COMMANDER_VIEWS=VIEWS
 def identity_cost(card):
     return "".join("{"+x+"}" for x in "WUBRG" if x in (card.get("colors") or "")) or "{C}"
 
@@ -46,7 +47,7 @@ class TypicalPanel(ttk.Frame):
         self.commander_tabs=ttk.Notebook(left);self.commander_tabs.pack(fill="both",expand=True)
         self.search_page=app.frame(self.commander_tabs,padding=3);self.similar_page=app.frame(self.commander_tabs,padding=3)
         self.commander_tabs.add(self.search_page,text="Ricerca");self.commander_tabs.add(self.similar_page,text="Commander simili")
-        self.search_view=tk.StringVar(value="Elenco")
+        self.search_view=tk.StringVar(value="Elenco dettagliato")
         search_modes=app.frame(self.search_page);search_modes.pack(fill="x",pady=3)
         ttk.Label(search_modes,text="Vista").pack(side="left")
         search_cb=ttk.Combobox(search_modes,textvariable=self.search_view,values=COMMANDER_VIEWS,state="readonly",width=21);search_cb.pack(side="left",padx=4);search_cb.bind("<<ComboboxSelected>>",lambda e:self.render_search())
@@ -62,7 +63,7 @@ class TypicalPanel(ttk.Frame):
         self.similar_filter=tk.StringVar(value="Tutti")
         cb=ttk.Combobox(sim_bar,values=("Tutti","Stessa identità","Colori condivisi","EDHREC"),textvariable=self.similar_filter,state="readonly",width=16);cb.pack(side="left");cb.bind("<<ComboboxSelected>>",lambda e:self.render_similar())
         app.button(sim_bar,"Aggiorna",lambda:self.find_similar(True)).pack(side="right")
-        self.similar_view=tk.StringVar(value="Elenco")
+        self.similar_view=tk.StringVar(value="Elenco dettagliato")
         similar_modes=app.frame(self.similar_page);similar_modes.pack(fill="x",pady=3)
         ttk.Label(similar_modes,text="Vista").pack(side="left")
         similar_cb=ttk.Combobox(similar_modes,textvariable=self.similar_view,values=COMMANDER_VIEWS,state="readonly",width=21);similar_cb.pack(side="left",padx=4);similar_cb.bind("<<ComboboxSelected>>",lambda e:self.render_similar())
@@ -122,13 +123,13 @@ class TypicalPanel(ttk.Frame):
             view=self.similar_view.get();tree=self.similar_tree;grid=self.similar_grid;rows=self.similar_rows;key=self.similar_selected
         if key not in rows:
             key=None;self.select_commander(mode,key)
-        if view=="Elenco":
+        if view=="Elenco dettagliato":
             grid.pack_forget();tree.master.pack(fill="both",expand=True)
             if key and tree.exists(key):tree.selection_set(key)
         else:
             tree.master.pack_forget();grid.pack(fill="both",expand=True)
-            grouped=[("Commander",[(i,c,1) for i,c in rows.items()])] if rows else []
-            grid.set_data(grouped,self.app.collection.counts(),{"#0"},selected=key,reset=reset,detailed=view=="Griglia dettagliata")
+            grouped=[("Commander",[(i,{**c,"_compact_score":self.similar_meta.get(i,{}).get("score")} if mode=="similar" else c,1) for i,c in rows.items()])] if rows else []
+            grid.set_data(grouped,self.app.collection.counts(),{"#0","Cardmarket €"},selected=key,reset=reset,detailed=view=="Griglia dettagliata",compact=view=="Elenco compatto")
     def render_search(self,reset=False):
         self.search_tree.delete(*self.search_tree.get_children());self.results={}
         for c in self.search_cards:
@@ -137,9 +138,9 @@ class TypicalPanel(ttk.Frame):
         self.show_commander_view("search",reset)
     def choose(self,partner):
         if self.commander_tabs.select()==str(self.similar_page):
-            c=selected(self.similar_tree,self.similar_rows) if self.similar_view.get()=="Elenco" else self.similar_rows.get(self.similar_selected)
+            c=selected(self.similar_tree,self.similar_rows) if self.similar_view.get()=="Elenco dettagliato" else self.similar_rows.get(self.similar_selected)
         else:
-            c=selected(self.search_tree,self.results) if self.search_view.get()=="Elenco" else self.results.get(self.search_selected)
+            c=selected(self.search_tree,self.results) if self.search_view.get()=="Elenco dettagliato" else self.results.get(self.search_selected)
         if not c:return
         if partner:
             if not self.commanders or not compatible_pair(self.commanders[0],c):
@@ -219,13 +220,13 @@ class TypicalPanel(ttk.Frame):
                 z=rows[k][1];self.list_rows[k]=c
                 t.insert("","end",iid=k,image=self.app.icons.strip(c.get("mana","")),values=(LABELS[z],q,c["name"],c.get("mana",""),c.get("type") or "Non risolta",owned.get(c["id"],0),*extra_values(c)))
         if key in rows:t.selection_set(key);preview_card(self.preview,self.list_rows[key])
-        if prefs["view"]=="Elenco":
+        if prefs["view"]=="Elenco dettagliato":
             self.deck_grid.pack_forget();t.master.pack(fill="both",expand=True,before=self.preview)
         else:
             t.master.pack_forget();self.deck_grid.pack(fill="both",expand=True,before=self.preview)
             visible=set(t["displaycolumns"])
             if "tree" in str(t["show"]):visible.add("#0")
-            self.deck_grid.set_data(groups,owned,visible,selected=key,detailed=prefs["view"]=="Griglia dettagliata")
+            self.deck_grid.set_data(groups,owned,visible,selected=key,detailed=prefs["view"]=="Griglia dettagliata",compact=prefs["view"]=="Elenco compatto")
 
 class CompareWindow(tk.Toplevel):
     def __init__(self,app,source):

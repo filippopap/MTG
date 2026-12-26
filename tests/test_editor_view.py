@@ -66,9 +66,29 @@ class EditorLayoutTests(unittest.TestCase):
     def test_image_only_grid_draws_no_card_metadata(self):
         c=self.cards[0];canvas=Mock()
         canvas.yview.return_value=(0.0,1.0);canvas.winfo_width.return_value=600;canvas.winfo_height.return_value=400
-        grid=SimpleNamespace(canvas=canvas,resize_timer=None,W=156,H=218,detailed=False,groups=[("Creature",[("Elf",c,2)])],counts={"Elf":4},visible={"Nome","Q.tà","Possedute","Cardmarket €","Game Changer","#0"},selected=None,photos={"Elf":"photo"},failed=set(),image_key=lambda card:card["id"])
+        grid=SimpleNamespace(canvas=canvas,resize_timer=None,W=156,H=218,detailed=False,compact=False,groups=[("Creature",[("Elf",c,2)])],counts={"Elf":4},visible={"Nome","Q.tà","Possedute","Cardmarket €","Game Changer","#0"},selected=None,photos={"Elf":"photo"},failed=set(),image_key=lambda card:card["id"])
         CardGrid.redraw(grid)
         self.assertEqual(canvas.create_image.call_count,1)
         self.assertEqual([call.kwargs["text"] for call in canvas.create_text.call_args_list],["Creature  ·  2"])
         self.assertEqual(grid.boxes["Elf"][2]-grid.boxes["Elf"][1],tile_height(218,0,0,False))
         self.assertLess(tile_height(218,5,22,False),tile_height(218,5,22,True))
+
+    def test_compact_layout_preserves_order_and_quantities(self):
+        from core.layout import compact_columns,compact_summary,VIEWS
+        groups=group_entries(self.entries,"Tipo","Nome")
+        for cols in (1,2,3):
+            distributed=compact_columns(groups,cols)
+            self.assertLessEqual(len(distributed),cols)
+            self.assertEqual([r for col in distributed for _,rows in col for r in rows],[r for _,rows in groups for r in rows])
+        self.assertIn("Elenco compatto",VIEWS)
+        self.assertEqual(compact_summary([("Elf",self.cards[0],2),("Spell",self.cards[2],1)]),"3 · € 8,50 (parz.)")
+        self.assertEqual(compact_summary([("Elf",self.cards[0],2)],False),"2")
+        one=[("Carte",[(str(i),self.cards[0],1) for i in range(100)])]
+        self.assertEqual(len(compact_columns(one,3)),3)
+    def test_legacy_list_preference(self):
+        with tempfile.TemporaryDirectory() as d:
+            db=DB(Path(d)/"db.sqlite")
+            db.write("INSERT INTO meta(key,value) VALUES(?,?)",("editor:layout",json.dumps({**DEFAULTS,"view":"Elenco"})))
+            self.assertEqual(load_layout(db)["view"],"Elenco dettagliato")
+            save_layout(db,{**DEFAULTS,"view":"Elenco compatto"})
+            self.assertEqual(load_layout(db)["view"],"Elenco compatto")

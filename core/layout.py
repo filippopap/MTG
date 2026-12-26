@@ -4,17 +4,22 @@ import json,math
 from collections import defaultdict
 from shared.card_display import price_decimal, price_text, extra_values
 
-VIEWS=("Elenco","Griglia","Griglia dettagliata")
+DETAIL_VIEW="Elenco dettagliato"
+COMPACT_VIEW="Elenco compatto"
+VIEWS=(DETAIL_VIEW,COMPACT_VIEW,"Griglia","Griglia dettagliata")
 LAYOUT_VERSION=2
 GROUPS=("Default","Tipo","Sottotipo","Mana value","Colore")
 SORTS=("Nome","Mana value","Prezzo","Rarità","Colore")
 DIRECTIONS=("Crescente","Decrescente")
-DEFAULTS=dict(view="Elenco",group="Default",sort="Nome",direction="Crescente")
+DEFAULTS=dict(view=DETAIL_VIEW,group="Default",sort="Nome",direction="Crescente")
 CHOICES=dict(view=VIEWS,group=GROUPS,sort=SORTS,direction=DIRECTIONS)
 TYPE_NAMES={"Creature":"Creature","Artifact":"Artefatti","Enchantment":"Incantesimi","Instant":"Istantanei","Sorcery":"Stregonerie","Planeswalker":"Planeswalker","Land":"Terre","Battle":"Battle","Kindred":"Kindred","Tribal":"Tribali"}
 TYPE_PRIORITY=("Planeswalker","Battle","Creature","Sorcery","Instant","Artifact","Enchantment","Kindred","Tribal","Land")
 COLOR_NAMES={"W":"Bianco","U":"Blu","B":"Nero","R":"Rosso","G":"Verde"}
 RARITY={name:i for i,name in enumerate(("common","uncommon","rare","mythic","special","bonus"))}
+
+def normalize_view(view):
+    return DETAIL_VIEW if view=="Elenco" else view
 
 def load_layout(db,key="editor"):
     try:
@@ -25,10 +30,11 @@ def load_layout(db,key="editor"):
     # In v2.3 "Griglia" was the detailed view; preserve that preference.
     if data.get("view")=="Griglia" and data.get("layout_version")!=LAYOUT_VERSION:
         data["view"]="Griglia dettagliata"
+    data["view"]=normalize_view(data.get("view"))
     return {k:data.get(k) if data.get(k) in CHOICES[k] else v for k,v in DEFAULTS.items()}
 
 def save_layout(db,prefs,key="editor"):
-    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(key+":layout",json.dumps({**prefs,"layout_version":LAYOUT_VERSION})))
+    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(key+":layout",json.dumps({**prefs,"view":normalize_view(prefs["view"]),"layout_version":LAYOUT_VERSION})))
 
 def primary_type(card):
     return card.get("type","").split(" // ")[0].partition("—")
@@ -114,3 +120,32 @@ def tile_lines(card,qty,owned,visible):
 def tile_height(image_height,metadata_lines,mana_height,detailed):
     return image_height+48+metadata_lines*17+mana_height if detailed else image_height+8
 
+
+
+def compact_columns(groups, columns):
+    """Distribute ordered groups vertically; split only exceptionally long groups."""
+    columns=max(1,columns)
+    groups=[(label,list(rows)) for label,rows in groups if rows]
+    target=max(1,math.ceil(sum(len(rows)+2 for _,rows in groups)/columns))
+    result=[[]];used=0
+    for label,rows in groups:
+        while rows:
+            if len(result)==columns:
+                result[-1].append((label,rows));break
+            if used and used+len(rows)+2>target and len(rows)+2<=target:
+                result.append([]);used=0;continue
+            capacity=target-used-2
+            if capacity<=0 and used:
+                result.append([]);used=0;continue
+            take=min(len(rows),max(1,capacity))
+            result[-1].append((label,rows[:take]));used+=take+2
+            rows=rows[take:]
+            if rows:
+                label=label+" (continua)" if not label.endswith(" (continua)") else label
+                result.append([]);used=0
+    return result
+
+def compact_summary(rows, show_price=True):
+    from shared.card_display import market_total
+    total,known,qty=market_total((c,"",q) for _,c,q in rows)
+    return str(qty)+(f" · {price_text(total) if known else '—'}"+(" (parz.)" if 0<known<qty else "") if show_price else "")

@@ -95,6 +95,15 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/login",{"username":"Alice","password":"long password 123"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"collection"}).get_json()["view"],"Griglia")
         self.assertEqual(self.client.get("/api/collection").get_json()["cards"][0]["owned"],3)
+    def test_compact_preferences_and_legacy_alias(self):
+        self.login()
+        for view,expected in (("Elenco","Elenco dettagliato"),("Elenco compatto","Elenco compatto")):
+            result=self.req("PUT","/api/preferences",{"section":"collection","view":view})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(self.client.get("/api/preferences",params={"section":"collection"}).get_json()["view"],expected)
+            result=self.req("PUT","/api/layout",dict(view=view,group="Tipo",sort="Nome",direction="Crescente"))
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(self.client.get("/api/layout").get_json()["view"],expected)
     def test_guest_catalog_online_only(self):
         c=legal("remote","Remote Creature","Creature","R")
         self.api.search.return_value=([c],None)
@@ -249,7 +258,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.req("PUT","/api/typical/layout",view).status_code,200)
             self.assertEqual(self.req("PUT","/api/typical/layout",{**view,"columns":["Nome","Cardmarket €"]}).status_code,200)
             result=self.client.get("/api/typical",params={"commanders":"cmd"}).get_json()
-            self.assertEqual(result["columns"],["Nome","Cardmarket €"]);self.assertEqual(self.client.get("/api/layout").get_json()["view"],"Elenco")
+            self.assertEqual(result["columns"],["Nome","Cardmarket €"]);self.assertEqual(self.client.get("/api/layout").get_json()["view"],"Elenco dettagliato")
             self.assertEqual(result["layout"],view);self.assertEqual(sum(g["quantity"] for g in result["groups"]),100)
             saved=self.req("POST","/api/typical/save",{"name":"Average copy","entries":[{"card_id":e["card"]["id"],"zone":e["zone"],"quantity":e["quantity"]} for e in result["entries"]]})
             self.assertEqual(saved.status_code,200,saved.text)

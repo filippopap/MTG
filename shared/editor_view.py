@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, font as tkfont
 from core.layout import *
 from shared.image_render import render_photo
 
@@ -20,9 +20,9 @@ class CardGrid(ttk.Frame):
     def __init__(self,parent,app,on_select,caption_lines=None,icon_cost=None):
         super().__init__(parent);self.app=app;self.on_select=on_select
         self.caption_lines=caption_lines or tile_lines;self.icon_cost=icon_cost or (lambda card:card.get("mana",""))
-        self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.detailed=False
+        self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.detailed=False;self.compact=False;self.menu_boxes={};self.context_menu=None
         self.photos={};self.futures={};self.failed=set();self.image_items={};self.boxes={};self.timer=None;self.resize_timer=None;self.last_width=0
-        toolbar=ttk.Frame(self);toolbar.pack(fill="x",pady=(0,4))
+        toolbar=ttk.Frame(self);self.toolbar=toolbar;toolbar.pack(fill="x",pady=(0,4))
         self.loading=ttk.Label(toolbar,text="Scorri per caricare le immagini",style="Muted.TLabel");self.loading.pack(side="left")
         app.button(toolbar,"Ricarica immagini",self.retry).pack(side="right")
         self.canvas=GridCanvas(self,bg="#15202d",highlightthickness=0);self.canvas.grid_owner=self
@@ -44,7 +44,10 @@ class CardGrid(ttk.Frame):
     def wheel(self,event):
         self.canvas.yview_scroll(-max(1,abs(event.delta)//120)*(1 if event.delta>0 else -1)*3,"units")
         return "break"
-    def set_data(self,groups,counts,visible,selected=None,reset=False,detailed=False):
+    def set_data(self,groups,counts,visible,selected=None,reset=False,detailed=False,compact=False):
+        self.compact=compact
+        if compact:self.toolbar.pack_forget()
+        elif not self.toolbar.winfo_manager():self.toolbar.pack(fill="x",pady=(0,4),before=self.canvas)
         self.groups=groups;self.cards={k:c for _,rows in groups for k,c,q in rows}
         self.counts=counts;self.visible=set(visible);self.detailed=detailed;self.selected=selected if selected in self.cards else None
         keep={self.image_key(c) for c in self.cards.values()}
@@ -61,6 +64,7 @@ class CardGrid(ttk.Frame):
     def redraw(self,reset=False):
         self.resize_timer=None;cv=self.canvas;position=0 if reset else cv.yview()[0]
         cv.delete("all");self.image_items={};self.boxes={}
+        if self.compact:self.redraw_compact(position);return
         width=max(self.W+20,cv.winfo_width());gap=12 if self.detailed else 8;cols=max(1,(width-gap)//(self.W+gap))
         # Optional metadata lines fit inside a fixed tile in each layout.
         lines_count=max((len(self.caption_lines(c,q,self.counts.get(c["id"],0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0) if self.detailed else 0
@@ -97,9 +101,65 @@ class CardGrid(ttk.Frame):
             y+=math.ceil(len(rows)/cols)*(tile_h+gap)+10
         cv.configure(scrollregion=(0,0,width,max(y,cv.winfo_height())))
         cv.yview_moveto(position)
+    def redraw_compact(self,position):
+        cv=self.canvas;width=max(220,cv.winfo_width());gap=10
+        cols=max(1,min(3,(width+gap)//340));cw=(width-gap*(cols+1))/cols
+        if not hasattr(self,"compact_font"):self.compact_font=tkfont.Font(root=cv,family="Segoe UI",size=9)
+        font=self.compact_font
+        self.menu_boxes={};max_y=12
+        if not self.groups:cv.create_text(18,12,text="Nessuna carta da visualizzare",fill="#9aa9bd",anchor="nw")
+        def trunc(text,space):
+            if font.measure(text)<=space:return text
+            while text and font.measure(text+"…")>space:text=text[:-1]
+            return text+"…" if text else ""
+        for col,groups in enumerate(compact_columns(self.groups,cols)):
+            x=gap+col*(cw+gap);y=10
+            for label,rows in groups:
+                cv.create_rectangle(x,y,x+cw,y+26,fill="#253748",outline="")
+                cv.create_text(x+7,y+13,anchor="w",fill="#6edbc0",font=("Segoe UI",9,"bold"),text=trunc(label+" · "+compact_summary(rows,"Cardmarket €" in self.visible),cw-14))
+                y+=28
+                for key,card,qty in rows:
+                    tag="card:"+key;h=25;mid=y+h/2;right=x+cw-5
+                    border=cv.create_rectangle(x,y,x+cw,y+h,fill="#1b2a38",outline="#6edbc0" if self.selected==key else "#344359",tags=(tag,))
+                    self.boxes[key]=(border,y,y+h)
+                    if self.context_menu:
+                        cv.create_text(right-9,mid,text="⋯",fill="#9aa9bd",font=("Segoe UI",12,"bold"),tags=(tag,));self.menu_boxes[key]=(right-20,right+5);right-=24
+                    if "Cardmarket €" in self.visible:
+                        price=price_text(card.get("price_eur"))
+                        cv.create_text(right,mid,text=price,anchor="e",font=font,fill="#c9ded9",tags=(tag,));right-=font.measure(price)+7
+                    if "#0" in self.visible:
+                        icon=self.app.icons.strip(self.icon_cost(card))
+                        if icon and icon.width()<cw*.43:
+                            cv.create_image(right,mid,anchor="e",image=icon,tags=(tag,));right-=icon.width()+5
+                    if card.get("game_changer") is True:
+                        cv.create_text(right,mid,text="⚡",anchor="e",fill="#eac66d",tags=(tag,));right-=18
+                    left=x+6
+                    if "Q.tà" in self.visible:
+                        cv.create_text(left,mid,text=str(qty),anchor="w",font=font,fill="#9aa9bd",tags=(tag,));left+=22
+                    pct=card.get("_edhrec",{}).get("pct") if "Inclusione %" in self.visible else card.get("_compact_score")
+                    if pct is not None and right-left>100:
+                        metric=f"{pct:g}%";cv.create_text(right,mid,text=metric,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure(metric)+6
+                    if "Possedute" in self.visible and right-left>160:
+                        owned=str(self.counts.get(card["id"],0))
+                        cv.create_text(right,mid,text=owned,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure(owned)+7
+                    title=card.get("name","")
+                    if " // " in title:title=title.split(" // ")[0]+" ↻"
+                    cv.create_text(left,mid,text=trunc(title,right-left-3),anchor="w",font=font,fill="#edf3fb",tags=(tag,))
+                    y+=h
+                y+=12
+            max_y=max(max_y,y)
+        cv.configure(scrollregion=(0,0,width,max(max_y,cv.winfo_height())))
+        cv.yview_moveto(position)
+    def open_context(self,event):
+        key=self.canvas.card_at(event.x,event.y)
+        if key and self.context_menu:
+            self.select(key);self.on_select(key);self.app.hover.hide();self.context_menu(event,key)
+            return "break"
     def click(self,event):
         key=self.canvas.card_at(event.x,event.y)
-        if key:self.select(key);self.on_select(key)
+        if key:
+            if self.compact and key in self.menu_boxes and self.menu_boxes[key][0]<=self.canvas.canvasx(event.x)<=self.menu_boxes[key][1]:return self.open_context(event)
+            self.select(key);self.on_select(key)
     def select(self,key):
         if self.selected in self.boxes:self.canvas.itemconfigure(self.boxes[self.selected][0],outline="#344359")
         self.selected=key if key in self.cards else None
@@ -110,7 +170,7 @@ class CardGrid(ttk.Frame):
         self.failed.clear();self.redraw()
     def poll(self):
         self.timer=None
-        if self.winfo_ismapped():
+        if self.winfo_ismapped() and not self.compact:
             cv=self.canvas;top=cv.canvasy(0)-240;bottom=cv.canvasy(cv.winfo_height())+240
             for key,(_,start,end) in self.boxes.items():
                 if end<top or start>bottom:continue

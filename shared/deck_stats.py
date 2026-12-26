@@ -9,7 +9,7 @@ from tkinter import ttk,messagebox
 from core.collection_data import norm,commander_group_valid,candidate_error,context_for,identity
 from services.commander_data import BASE,slug,tag_extract
 from desktop.loading_ui import LoadingBanner
-from core.layout import VIEWS,load_layout,save_layout,tile_lines
+from core.layout import VIEWS,load_layout,save_layout,tile_lines,normalize_view
 from shared.editor_view import CardGrid
 from shared.card_preview import PreviewPanel
 
@@ -150,6 +150,7 @@ def edhrec_views(db):
     return {mode:load_layout(db,key)["view"] for mode,key in EDHREC_VIEW_KEYS.items()}
 
 def save_edhrec_view(db,mode,view):
+    view=normalize_view(view)
     if mode not in EDHREC_VIEW_KEYS or view not in VIEWS:raise ValueError("Vista EDHREC non valida.")
     key=EDHREC_VIEW_KEYS[mode]
     prefs=load_layout(db,key);prefs["view"]=view;save_layout(db,prefs,key)
@@ -296,7 +297,8 @@ class DeckStatsWindow(tk.Toplevel):
         grid=CardGrid(parent,self.app,lambda key:self.select_result(mode,key),caption_lines=edhrec_caption)
         self.edhrec_grids[mode]=grid;self.edhrec_meta[mode]={}
         grid.canvas.bind("<Double-1>",lambda e:self.result_grid_details(mode,e))
-        grid.canvas.bind("<Button-3>",lambda e:self.result_grid_details(mode,e))
+        grid.context_menu=lambda e,k:self.result_context(mode,e)
+        grid.canvas.bind("<Button-3>",lambda e:grid.open_context(e) if grid.compact else self.result_grid_details(mode,e))
         tree.bind("<Double-1>",lambda e:self.show_result_details(mode))
         tree.bind("<<TreeviewSelect>>",lambda e:self.result_tree_select(mode))
         tree._on_columns_changed=lambda:self.apply_result_view(mode)
@@ -314,6 +316,14 @@ class DeckStatsWindow(tk.Toplevel):
     def result_grid_details(self,mode,event):
         key=self.edhrec_grids[mode].canvas.card_at(event.x,event.y)
         if key:self.select_result(mode,key);self.show_result_details(mode)
+    def result_context(self,mode,event):
+        menu=tk.Menu(self,tearoff=False)
+        menu.add_command(label="Dettagli carta",command=lambda:self.show_result_details(mode))
+        if mode=="suggestions":
+            keys=self.result_tree(mode).selection()
+            menu.add_command(label="Aggiungi al Main",command=self.add_suggestion,state="normal" if keys and keys[0] in self.suggest_selection else "disabled")
+        try:menu.tk_popup(event.x_root,event.y_root)
+        finally:menu.grab_release()
     def show_result_details(self,mode):
         tree=self.result_tree(mode);keys=tree.selection()
         card=tree._card_rows.get(keys[0]) if keys else None
@@ -330,7 +340,7 @@ class DeckStatsWindow(tk.Toplevel):
         self.app.hover.hide()
         selection=tree.selection();key=selection[0] if selection else None
         view=self.edhrec_modes[mode].get()
-        if view=="Elenco":
+        if view=="Elenco dettagliato":
             grid.pack_forget();tree.master.pack(fill="both",expand=True)
             if key:tree.see(key)
         else:
@@ -341,7 +351,7 @@ class DeckStatsWindow(tk.Toplevel):
                 c={**(card or {"id":"unresolved:"+iid,"name":meta["name"],"unresolved":True}),"_edhrec":meta}
                 rows.append((iid,c,1));counts[c["id"]]=meta["owned"]
             visible=set(tree["displaycolumns"])
-            grid.set_data([("Carte",rows)] if rows else [],counts,visible,selected=key,detailed=view=="Griglia dettagliata")
+            grid.set_data([("Carte",rows)] if rows else [],counts,visible,selected=key,detailed=view=="Griglia dettagliata",compact=view=="Elenco compatto")
         self.result_tree_select(mode)
     def render_suggestions(self):
         if not hasattr(self,"suggest_tree"):return

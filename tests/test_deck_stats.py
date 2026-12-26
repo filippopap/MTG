@@ -59,7 +59,7 @@ class StatsTests(unittest.TestCase):
         from shared.deck_stats import edhrec_views,save_edhrec_view
         with tempfile.TemporaryDirectory() as d:
             db=DB(Path(d)/"test.sqlite3")
-            self.assertEqual(edhrec_views(db),{"comparison":"Elenco","suggestions":"Elenco"})
+            self.assertEqual(edhrec_views(db),{"comparison":"Elenco dettagliato","suggestions":"Elenco dettagliato"})
             save_edhrec_view(db,"comparison","Griglia")
             save_edhrec_view(db,"suggestions","Griglia dettagliata")
             self.assertEqual(edhrec_views(db),{"comparison":"Griglia","suggestions":"Griglia dettagliata"})

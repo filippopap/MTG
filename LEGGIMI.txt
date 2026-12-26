@@ -1,5 +1,16 @@
-MTG DECK STUDIO — versione 4.4
+MTG DECK STUDIO — versione 4.5
 ============================
+
+NOVITÀ 4.5
+- Elenco rinominato Elenco dettagliato; preferenze precedenti conservate.
+- Elenco compatto a colonne nelle viste con selettore: quantità, nome,
+  simboli mana, prezzo Cardmarket e indicatore Game Changer. I gruppi
+  riportano quantità e somma dei prezzi noti (parz. in caso di dati mancanti).
+- Seleziona Suddivisione: Tipo per l'ordine per tipo di carta. Restano
+  disponibili tutti i raggruppamenti e ordinamenti già presenti.
+- Nel web, la lista si adatta a una colonna su smartphone; tap e long tap,
+  anteprime e menu contestuali rimangono disponibili.
+- Nessuna modifica al database richiesta.
 
 NOVITÀ 4.4
 - Tre schede Power level / Bracket / Combo, disponibili in desktop e web.

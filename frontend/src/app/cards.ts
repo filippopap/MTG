@@ -25,12 +25,24 @@ export class Details implements OnChanges{
 }
 // Generic card list/grid, shared by editor, search, collection, EDHREC and typical.
 @Component({selector:'studio-cards',standalone:true,imports:[CommonModule,CardArt,Mana,ContextDirective],template:`
- @if(view==='Elenco'){
+ @if(view==='Elenco dettagliato'){
  <div class="table-responsive card-list"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>@for(col of columns;track col){<th>{{col==='#0'?'Mana':col}}</th>}@if(contextEnabled){<th></th>}</tr></thead><tbody>
  @for(e of rows;track key(e)){<tr tabindex="0" [class.table-active]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="menu.emit({event:$event,entry:e})" (click)="pick.emit(e)" (keydown.enter)="pick.emit(e)" (dblclick)="details.emit(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)">
  @for(col of columns;track col){<td [class.card-name]="col==='Nome'">@if(col==='#0'){<studio-mana [value]="e.card?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="e.card?.colors" [identity]="true"></studio-mana>}@else{ {{cell(e,col)}} @if(col==='Nome'&&e.card?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>} }</td>}
  @if(contextEnabled){<td class="text-end"><button class="btn btn-sm action-dots" type="button" aria-label="Azioni carta" (click)="$event.stopPropagation();menu.emit({event:$event,entry:e})">⋯</button></td>}</tr>}
  </tbody></table></div>
+ }@else if(view==='Elenco compatto'){
+ <div class="compact-card-list" [class.single]="compactSingle">
+ @for(e of rows;track key(e)){<div class="compact-card-row" tabindex="0" [class.selected]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="menu.emit({event:$event,entry:e})" (click)="pick.emit(e)" (keydown.enter)="pick.emit(e)" (dblclick)="details.emit(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)" [attr.title]="cell(e,'Nome')">
+ @if(columns.includes('Q.tà')){<span class="compact-qty">{{e.quantity??'—'}}</span>}
+ <span class="compact-name">{{shortName(e)}}</span> @if(e.card?.name?.includes(' // ')){<span title="Carta a più facce">↻</span>} @if(e.card?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>}
+ @if(columns.includes('#0')){<studio-mana [value]="e.card?.mana"></studio-mana>}
+ @if(columns.includes('Identità')){<studio-mana [value]="e.card?.colors" [identity]="true"></studio-mana>}
+ @for(col of compactFields;track col){<span class="compact-meta" [attr.title]="col+': '+cell(e,col)">{{cell(e,col)}}</span>}
+ @if(columns.includes('Cardmarket €')){<span class="compact-price">{{price(e.card)}}</span>}
+ @if(contextEnabled){<button class="btn action-dots compact-more" type="button" aria-label="Azioni carta" (click)="$event.stopPropagation();menu.emit({event:$event,entry:e})">⋯</button>}
+ </div>}
+ </div>
  }@else {
  <div class="art-grid" [class.detailed]="view==='Griglia dettagliata'">@for(e of rows;track key(e)){<div class="art-tile" [class.selected]="key(e)===selected"><button type="button" class="art-button" [attr.aria-label]="e.card?.name||e.name" [studioContext]="contextEnabled" (contextAction)="menu.emit({event:$event,entry:e})" (click)="pick.emit(e)" (dblclick)="details.emit(e)">
  <studio-art [card]="e.card||{name:e.name,unresolved:true}"></studio-art>
@@ -40,7 +52,10 @@ export class Details implements OnChanges{
  @if(!rows.length){<p class="empty-state">Nessuna carta da visualizzare.</p>}
 `})
 export class Cards{
- @Input() rows:any[]=[];@Input() columns:string[]=COLUMNS;@Input() view='Elenco';@Input() selected='';@Input() contextEnabled=true;
+ @Input() rows:any[]=[];@Input() columns:string[]=COLUMNS;@Input() view='Elenco dettagliato';@Input() selected='';@Input() contextEnabled=true;@Input() compactSingle=false;
+ price=price;
+ shortName(e:any){return String(this.cell(e,'Nome')||'').split(' // ')[0]}
+ get compactFields(){return ['Possedute','Inclusione %','Affinità','Sinergia %'].filter(c=>this.columns.includes(c))}
  @Output() pick=new EventEmitter<any>();@Output() details=new EventEmitter<any>();@Output() menu=new EventEmitter<{event:any;entry:any}>(); ui=inject(Studio);
  key(e:any){return String(e.key??e.card?.id??e.name)}
  cell(e:any,col:string){const c=e.card||{};switch(col){case 'Nome':return c.name||e.name;case 'Q.tà':return e.quantity??'—';case 'Tipo':return c.type||'—';case 'Possedute':return e.owned??'—';case 'Cardmarket €':return price(c);case 'Foil €':return price(c,true);case 'Game Changer':return c.game_changer===true?'Sì':c.game_changer===false?'No':'—';case 'Stampa':return [c.set,c.collector].filter(Boolean).join(' ')||'—';case 'Rarità':return c.rarity||'—';case 'MV':return c.cmc??'—';case 'Zona':return ZONES[e.zone]||e.zone;case 'Inclusione %':return e.pct==null?'—':Number(e.pct).toFixed(1)+'%';case 'Lift ×':return e.lift==null?'—':Number(e.lift).toFixed(2)+'×';case 'Sinergia %':return e.synergy==null?'—':Number(e.synergy).toFixed(1)+'%';case 'Mazzi':return e.num??e.rank?.num_decks??'—';case 'Nel mazzo':return e.in_deck??0;case 'Categoria':return e.group||'—';case 'Tag':return (e.tags||e.shared||[]).join(' · ')||'—';case 'Fonte':return e.tag_source||(e.edhrec?'EDHREC':'Stimata dal testo');case 'Affinità':return e.score==null?'—':e.score+'%';default:return e[col]??'—'}}

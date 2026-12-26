@@ -1,7 +1,7 @@
 import { Injectable, TemplateRef, signal } from '@angular/core';
 export const ZONES = {Mazzo:'Main',Sideboard:'Sideboard',Comandante:'Commander',Companion:'Companion',Maybeboard:'Maybeboard'};
 export const FORMATS=['Commander','Modern','Standard','Pioneer','Pauper','Legacy','Vintage','Brawl','Casual'];
-export const VIEWS=['Elenco','Griglia','Griglia dettagliata'];
+export const VIEWS=['Elenco dettagliato','Elenco compatto','Griglia','Griglia dettagliata'];
 export const LAYOUTS:Record<string,string[]>={view:VIEWS,group:['Default','Tipo','Sottotipo','Mana value','Colore'],sort:['Nome','Mana value','Prezzo','Rarità','Colore'],direction:['Crescente','Decrescente']};
 export const COLUMNS=['#0','Q.tà','Nome','Tipo','Possedute','Cardmarket €','Game Changer','Foil €','Stampa','Rarità','MV'];
 export const TYPES=['Tutte','Creature','Artefatti','Incantesimi','Istantanei','Stregonerie','Planeswalker','Terre','Battaglie','Altro'];
@@ -53,3 +53,5 @@ export class Studio {
  deleteDeck(d:any){this.form('Elimina '+d.name,[],{},async()=>{await this.api('/decks/'+d.id,'DELETE');this.navigate('dashboard');await this.loadDecks()},'Elimina definitivamente')}
  async updateCatalog(){const r=await this.api('/catalog/update','POST');this.toast(r.message);const poll=async()=>{try{const d=await this.api('/catalog/status');this.catalog.set(d.count);this.toast(d.message,!!d.error);if(d.running&&this.auth())setTimeout(poll,2000)}catch(e:any){this.toast(e.message,true)}};if(r.running)setTimeout(poll,2000)}
 }
+
+export function compactSummary(rows:any[],columns:string[]){let qty=0,known=0,total=0;for(const e of rows){const q=Number(e.quantity??1);qty+=q;const n=e.card?.price_eur;if(n!=null&&n!==''&&Number.isFinite(Number(n))&&Number(n)>=0){known+=q;total+=Number(n)*q}}return String(qty)+(columns.includes('Cardmarket €')?' · '+(known?price({price_eur:total}):'—')+(known>0&&known<qty?' (parz.)':''):'')}

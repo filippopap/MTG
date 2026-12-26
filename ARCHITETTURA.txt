@@ -1,4 +1,4 @@
-MTG DECK STUDIO 4.4 — ARCHITETTURA
+MTG DECK STUDIO 4.5 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
@@ -65,3 +65,7 @@ restano nella stessa cartella dati usata dal desktop. Le API utilizzano
 la stessa logica Python e le stesse preferenze, senza duplicare i dati.
 Per sviluppo frontend: cd frontend, npm ci, npm run build.
 Per sviluppo interattivo: server Flask su 8000, npm start (proxy /api).
+
+4.5: core/layout.py normalizza le preferenze Elenco e distribuisce le colonne
+compatte; shared/editor_view.py e frontend/src/app/cards.ts gestiscono il
+rendering compatto senza download delle immagini fino all’anteprima.

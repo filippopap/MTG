@@ -1,7 +1,7 @@
 import {Component,inject,ViewChild,TemplateRef,OnInit,OnDestroy,effect} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
-import {Studio,FORMATS,ZONES,VIEWS,price,matches,COLUMNS,params} from './state';
+import {compactSummary,Studio,FORMATS,ZONES,VIEWS,price,matches,COLUMNS,params} from './state';
 import {Cards,CardArt,Details,Mana} from './cards';
 import {ContextDirective} from './gesture';
 import {LayoutDialog,SearchDialog,ImportDialog} from './dialogs';
@@ -38,7 +38,7 @@ export class Dashboard implements OnInit{
  <div class="toolbar editor-actions"><button class="btn btn-primary" [disabled]="!d.editable" (click)="ui.open('Aggiungi carta',searchTpl)">+ Aggiungi carta</button><button class="btn btn-secondary" (click)="importExport($event)">Importa/esporta ▾</button><button class="btn btn-secondary" (click)="ui.open('EDHREC e statistiche',statsTpl)">EDHREC e statistiche</button><button class="btn btn-secondary" (click)="ui.open('Compare',compareTpl,d)">Compare</button><button class="btn btn-secondary ms-md-auto" (click)="ui.open('Opzioni visualizzazione',layoutTpl)">Opzioni visualizzazione</button><button class="btn btn-secondary" (click)="market()">Aggiorna prezzi</button><button class="btn btn-secondary" (click)="manage($event)">Gestisci ▾</button></div>
  <div class="zone-tabs">@for(z of zones;track z){<button [class.active]="zone===z" (click)="zone=z;selected=null">{{names[z]}} <span>{{count(z)}}</span></button>}</div>
  <div class="toolbar"><input class="form-control grow" placeholder="Filtra mazzo · t:creature o:flying mv:5 c:R" [ngModel]="q" (ngModelChange)="filter($event)"><select class="form-select compact" [ngModel]="d.layout.view" (ngModelChange)="view($event)">@for(v of views;track v){<option>{{v}}</option>}</select><span class="text-secondary">{{d.layout.group}} · {{d.layout.sort}}</span></div>
- @if(filterError){<p class="text-warning small">{{filterError}}</p>}<div class="editor-split"><section>@for(g of groups;track g.label){<div class="group-head"><strong>{{g.label}}</strong><span>{{g.quantity}}</span></div><studio-cards [rows]="g.rows" [columns]="d.columns" [view]="d.layout.view" [selected]="selected?.card?.id||''" (pick)="select($event)" (details)="ui.detail($event)" (menu)="menu($event)"></studio-cards>}@if(!groups.length){<div class="empty-state">Nessuna carta in questa zona.</div>}</section>
+ @if(filterError){<p class="text-warning small">{{filterError}}</p>}<div class="editor-split"><section><div class="compact-groups" [class.compact-mode]="d.layout.view==='Elenco compatto'">@for(g of groups;track g.label){<div class="deck-card-group" [class.long-group]="g.rows.length>25"><div class="group-head"><strong>{{g.label}}</strong><span>{{compactSummary(g.rows,d.layout.view==='Elenco compatto'?d.columns:[])}}</span></div><studio-cards [compactSingle]="true" [rows]="g.rows" [columns]="d.columns" [view]="d.layout.view" [selected]="selected?.card?.id||''" (pick)="select($event)" (details)="ui.detail($event)" (menu)="menu($event)"></studio-cards></div>}</div>@if(!groups.length){<div class="empty-state">Nessuna carta in questa zona.</div>}</section>
  <aside class="card-detail panel">@if(selected){<h4>Dettagli carta</h4><studio-details [entry]="selected"></studio-details>@if(d.editable){<div class="toolbar mt-2"><button class="btn btn-secondary" (click)="qty(selected,selected.quantity+1)">+1</button><button class="btn btn-secondary" (click)="qty(selected,selected.quantity-1)">−1</button><button class="btn btn-secondary" (click)="move(selected)">Sposta</button><button class="btn btn-outline-danger" (click)="remove(selected)">Rimuovi</button></div>}}@else{<p class="text-secondary">Seleziona una carta.</p>}</aside></div>
  <ng-template #commanderTpl><studio-search zone="Comandante"></studio-search></ng-template>
  <ng-template #analysisTpl><studio-analysis [initialTab]="analysisTab"></studio-analysis></ng-template>
@@ -50,6 +50,7 @@ export class Dashboard implements OnInit{
  }
 `})
 export class Editor implements OnDestroy{
+ compactSummary=compactSummary;
  ui=inject(Studio);names:any=ZONES;zones=Object.keys(ZONES);views=VIEWS;zone='Mazzo';q='';selected:any;filterIds:Set<string>|null=null;filterError='';filterTimer:any;filterSeq=0;
  @ViewChild('importTpl') importTpl!:TemplateRef<any>;
  constructor(){effect(()=>{this.ui.deck();if(this.q.trim())this.filter(this.q)})}
