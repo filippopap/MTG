@@ -200,7 +200,7 @@ def payload_typical(d,owned):
     return {**d,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0)} for c,z,q in d["entries"]]}
 
 
-def save_typical(db,name,entries):
+def save_typical(db,name,entries,claim=None):
     """Save an independent snapshot, preserving zones and quantities. Atomic on error."""
     name=name.strip()
     if not name or len(name)>150:raise ValueError("Inserisci un nome da 1 a 150 caratteri.")
@@ -215,6 +215,7 @@ def save_typical(db,name,entries):
             if not conn.execute("SELECT 1 FROM cards WHERE id=?",(c["id"],)).fetchone():
                 raise ValueError("Carta assente dal catalogo: "+c["name"])
         did=conn.execute("INSERT INTO decks(name,format) VALUES(?,?)",(name,"Commander")).lastrowid
+        if claim:claim(conn,did)
         conn.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",
                          [(did,c["id"],z,q) for c,z,q in entries])
     return did

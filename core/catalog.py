@@ -36,6 +36,10 @@ class DB:
             CREATE TABLE IF NOT EXISTS aliases(key TEXT, card_id TEXT REFERENCES cards(id), PRIMARY KEY(key,card_id));
             CREATE TABLE IF NOT EXISTS entries(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE, card_id TEXT REFERENCES cards(id), zone TEXT, qty INTEGER CHECK(qty>0), PRIMARY KEY(deck_id,card_id,zone));
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+            CREATE TABLE IF NOT EXISTS web_users(username TEXT PRIMARY KEY,salt TEXT NOT NULL,hash TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS web_deck_owner(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE,scope TEXT NOT NULL,editor_key TEXT);
+            CREATE TABLE IF NOT EXISTS web_collection(owner TEXT,lot_id TEXT,card_id TEXT REFERENCES cards(id),qty INTEGER CHECK(qty>0),details TEXT,PRIMARY KEY(owner,lot_id));
+            CREATE INDEX IF NOT EXISTS web_collection_card ON web_collection(owner,card_id);
             """)
     def connect(self):
         c=sqlite3.connect(self.path,timeout=60)
@@ -59,7 +63,7 @@ class DB:
         if not rows:rows=self.rows("SELECT c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key=?",(norm(name),))
         return json.loads(rows[0]["data"]) if len(rows)==1 else None
     def catalog_count(self):return self.rows("SELECT COUNT(*) AS n FROM cards")[0]["n"]
-    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None):
+    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None,collection_scope=None):
         # A deliberately limited local syntax; full syntax is delegated to Scryfall.
         tokens=re.findall(r'(?:[^\s"]|"[^"]*")+',q)
         clauses=[]; args=[]
@@ -92,6 +96,8 @@ class DB:
                     clause="instr(key,?)>0"; val=[norm(t.strip('"'))]
             clauses.append(("NOT (" if neg else "(")+clause+")"); args+=val
         if collection_only:clauses.append("EXISTS (SELECT 1 FROM collection_lots l WHERE l.card_id=cards.id)")
+        if collection_scope is not None:
+            clauses.append("EXISTS (SELECT 1 FROM web_collection l WHERE l.card_id=cards.id AND l.owner=?)");args.append(collection_scope)
         if legal_format:
             clauses.append("json_extract(data,?) IN ('legal','restricted')");args.append("$.legalities."+legal_format)
         if color_identity is not None:

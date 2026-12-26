@@ -16,7 +16,7 @@ export interface Field {key:string;label:string;type?:'text'|'number'|'select'|'
 interface Dialog {title:string;kind:'template'|'form'|'detail';template?:TemplateRef<any>;data?:any;fields?:Field[];submit?:(v:any)=>any;submitLabel?:string}
 @Injectable({providedIn:'root'})
 export class Studio {
- auth=signal(false); ready=signal(false); busy=signal(0); notice=signal(''); error=signal(false);
+ auth=signal(false); user=signal(""); owner=signal(false); expanded=signal(false); practiceCommanders=signal<string[]>([]); ready=signal(false); busy=signal(0); notice=signal(''); error=signal(false);
  page=signal('dashboard'); deck=signal<any>(null); deckList=signal<any[]>([]); catalog=signal(0);
  dialogs=signal<Dialog[]>([]); menu=signal<{x:number;y:number;title:string;items:MenuItem[]}|null>(null);
  preview=signal<{card:any;x:number;y:number}|null>(null);
@@ -26,16 +26,19 @@ export class Studio {
   try{
    const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'X-MTG-Request':'1',...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:JSON.stringify(data??{})})});
    const result=await res.json().catch(()=>({detail:'Risposta del server non valida.'}));
-   if(!res.ok){if(res.status===401&&path!=='/login'){this.auth.set(false);this.dialogs.set([]);this.menu.set(null)}throw Error(result.detail||'Operazione non riuscita')}
+   if(!res.ok){if(res.status===401&&path!=='/login'&&path!=='/register'){this.auth.set(false);this.dialogs.set([]);this.menu.set(null)}throw Error(result.detail||'Operazione non riuscita')}
    return result;
   }finally{this.busy.update(n=>Math.max(0,n-1))}
  }
  async run(fn:()=>any){try{return await fn()}catch(e:any){this.toast(e?.message||String(e),true);return undefined}}
  toast(message:string,error=false){this.notice.set(message);this.error.set(error);clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>this.notice.set(''),6000)}
- async init(){await this.run(async()=>{this.auth.set((await this.api('/session')).authenticated);if(this.auth())await this.loadDecks()});this.ready.set(true)}
- async login(password:string){await this.api('/login','POST',{password});this.auth.set(true);this.navigate('dashboard');await this.loadDecks()}
- async logout(){await this.run(()=>this.api('/logout','POST'));this.auth.set(false);this.dialogs.set([]);this.menu.set(null);this.deck.set(null)}
- navigate(page:string){this.menu.set(null);this.preview.set(null);this.dialogs.set([]);this.page.set(page);window.scrollTo(0,0)}
+ private session(s:any){this.auth.set(s.authenticated);this.user.set(s.username||'');this.owner.set(!!s.owner)}
+ async init(){await this.run(async()=>{this.session(await this.api('/session'));await this.loadDecks()});this.ready.set(true)}
+ async login(username:string,password:string,register=false){this.session(await this.api(register?'/register':'/login','POST',{username,password}));this.deck.set(null);this.navigate('dashboard');await this.loadDecks()}
+ async logout(){await this.run(async()=>{this.session(await this.api('/logout','POST'));this.deck.set(null);this.navigate('dashboard');await this.loadDecks()})}
+ navigate(page:string){this.expanded.set(false);this.menu.set(null);this.preview.set(null);this.dialogs.set([]);this.page.set(page);window.scrollTo(0,0)}
+ async getView(section:string,fallback:string){return (await this.api('/preferences'+params({section}))).view||fallback}
+ saveView(section:string,view:string){this.run(()=>this.api('/preferences','PUT',{section,view}))}
  async loadDecks(){const d=await this.api('/decks');this.deckList.set(d.decks);this.catalog.set(d.catalog)}
  async openDeck(id:number){this.deck.set(await this.api('/decks/'+id));this.navigate('editor')}
  async refreshDeck(){if(this.deck())this.deck.set(await this.api('/decks/'+this.deck().id))}

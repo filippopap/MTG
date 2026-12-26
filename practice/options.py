@@ -47,8 +47,6 @@ def save_options(db,settings):
     current=load_options(db)
     if isinstance(settings,dict):
         current.update({k:v for k,v in settings.items() if k in current and type(v) is bool})
-    with db.connect() as conn:
-        conn.executemany("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",[
-            (META_KEY,json.dumps(normalize_automation(current))),
-            (DISPLAY_META_KEY,json.dumps(normalize_display(current)))])
+    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(META_KEY,json.dumps(normalize_automation(current))))
+    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(DISPLAY_META_KEY,json.dumps(normalize_display(current))))
     return current

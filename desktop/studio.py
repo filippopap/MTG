@@ -298,7 +298,7 @@ class Studio(tk.Tk):
                 SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN CAST(json_extract(c.data,'$.price_eur') AS REAL)*e.qty END) AS value,
                 COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') AND json_extract(c.data,'$.price_eur') IS NOT NULL THEN e.qty ELSE 0 END),0) AS priced,
                 GROUP_CONCAT(CASE WHEN e.zone='Comandante' THEN c.name END,' / ') AS commanders
-                FROM decks d LEFT JOIN entries e ON d.id=e.deck_id LEFT JOIN cards c ON e.card_id=c.id GROUP BY d.id ORDER BY d.name COLLATE NOCASE""")
+                FROM decks d LEFT JOIN entries e ON d.id=e.deck_id LEFT JOIN cards c ON e.card_id=c.id WHERE d.id NOT IN (SELECT deck_id FROM web_deck_owner) GROUP BY d.id ORDER BY d.name COLLATE NOCASE""")
             return rows
         def done(rows):
             if seq!=self.dash_seq:return
@@ -391,7 +391,7 @@ class Studio(tk.Tk):
         self.preview_service.shutdown();self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
     def refresh_decks(self,select=None):
         existing=select if select is not None else self.deck
-        self.deck_map={str(d["id"]):d for d in self.db.rows("SELECT * FROM decks ORDER BY name COLLATE NOCASE")}
+        self.deck_map={str(d["id"]):d for d in self.db.rows("SELECT * FROM decks WHERE id NOT IN (SELECT deck_id FROM web_deck_owner) ORDER BY name COLLATE NOCASE")}
         old=self.deck;self.deck=int(existing) if existing and str(existing) in self.deck_map else None
         if old!=self.deck:
             self.select_zone("Mazzo");self.preview.clear();self.catalog_preview.clear()
@@ -426,7 +426,7 @@ class Studio(tk.Tk):
         self.refresh_decks(new)
     def delete_deck(self):
         if self.get_deck() and messagebox.askyesno(APP,f"Eliminare il mazzo «{self.deck_map[str(self.deck)]['name']}»? Le carte del catalogo resteranno disponibili.",parent=self):
-            self.db.write("DELETE FROM decks WHERE id=?",(self.deck,));self.deck=None;self.refresh_decks()
+            self.db.write("DELETE FROM decks WHERE id=? AND id NOT IN (SELECT deck_id FROM web_deck_owner)",(self.deck,));self.deck=None;self.refresh_decks()
     def select_grid_card(self,zone,key):
         if zone!=self.active_zone or key not in self.entries:return
         self.deck_cards.selection_set(key);self.deck_cards.focus(key);self.detail_from_deck()
@@ -464,9 +464,13 @@ class Studio(tk.Tk):
             self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
         counts=self.collection.counts()
         for zone,page in self.zone_pages.items():self.zone_tabs.tab(page,text=f"{ZONE_LABELS[zone]} ({sum(q for _,z,q in cards if z==zone)})")
+        from core.local_query import compile_query
+        try:predicate=compile_query(self.filter.get())
+        except ValueError as exc:
+            self.stats["text"]+="  •  "+str(exc);predicate=lambda c:False
         for i,(card,zone,qty) in enumerate(cards):
             if zone!=self.active_zone:continue
-            if norm(self.filter.get()) not in norm(card["name"]+" "+card["type"]+" "+zone):continue
+            if not predicate(card):continue
             k=str(card["id"]);self.entries[k]=(card,zone,qty)
         prefs=self.editor_layout
         groups=group_entries(self.entries,prefs["group"],prefs["sort"],prefs["direction"])

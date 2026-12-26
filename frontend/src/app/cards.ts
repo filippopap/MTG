@@ -5,6 +5,7 @@ import {ContextDirective} from './gesture';
 @Component({selector:'studio-art',standalone:true,imports:[CommonModule],template:`
  @if(src&&!failed){<img [src]="src" [alt]="card?.name||'Carta'" loading="lazy" decoding="async" draggable="false" (error)="fail()">}
  @else{<div class="art-placeholder"><span>{{card?.name||'Carta'}}</span><small>Immagine non disponibile</small></div>}
+ @if(card?.game_changer===true){<span class="gc-overlay" title="Game Changer" aria-label="Game Changer">⚡</span>}
 `})
 export class CardArt implements OnChanges{
  @Input() card:any;@Input() face=0;@Input() pieceUid?:number;@Input() version=0;src='';failed=false;fallback='';
@@ -27,7 +28,7 @@ export class Details implements OnChanges{
  @if(view==='Elenco'){
  <div class="table-responsive card-list"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>@for(col of columns;track col){<th>{{col==='#0'?'Mana':col}}</th>}@if(contextEnabled){<th></th>}</tr></thead><tbody>
  @for(e of rows;track key(e)){<tr tabindex="0" [class.table-active]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="menu.emit({event:$event,entry:e})" (click)="pick.emit(e)" (keydown.enter)="pick.emit(e)" (dblclick)="details.emit(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)">
- @for(col of columns;track col){<td [class.card-name]="col==='Nome'">@if(col==='#0'){<studio-mana [value]="e.card?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="e.card?.colors" [identity]="true"></studio-mana>}@else{ {{cell(e,col)}} }</td>}
+ @for(col of columns;track col){<td [class.card-name]="col==='Nome'">@if(col==='#0'){<studio-mana [value]="e.card?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="e.card?.colors" [identity]="true"></studio-mana>}@else{ {{cell(e,col)}} @if(col==='Nome'&&e.card?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>} }</td>}
  @if(contextEnabled){<td class="text-end"><button class="btn btn-sm action-dots" type="button" aria-label="Azioni carta" (click)="$event.stopPropagation();menu.emit({event:$event,entry:e})">⋯</button></td>}</tr>}
  </tbody></table></div>
  }@else {

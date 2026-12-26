@@ -41,8 +41,10 @@ def main():
                 errors=[]
                 def login(page):
                     page.on("pageerror",lambda e:errors.append(str(e)))
-                    page.goto(url);page.get_by_label("Password",exact=True).fill("correct horse battery");page.get_by_role("button",name="Accedi",exact=True).click();expect(page.get_by_role("heading",name="I miei mazzi")).to_be_visible()
+                    page.goto(url);page.get_by_role("button",name="Accedi",exact=True).click();page.get_by_label("Password",exact=True).fill("correct horse battery");page.get_by_role("button",name="Accedi",exact=True).click();expect(page.get_by_role("heading",name="Mazzi",exact=True)).to_be_visible()
                 desktop=browser.new_page(viewport={"width":1440,"height":920})
+                guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+                guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
                 expect(desktop.get_by_role("heading",name="Test Deck",exact=True)).to_be_visible()
                 desktop.get_by_role("heading",name="Test Deck",exact=True).click()
@@ -122,6 +124,9 @@ def main():
                 assert mobile.locator(".context-menu").bounding_box()["width"]>=380
                 mobile.get_by_role("menuitem",name="Gioca / risolvi").tap()
                 expect(mobile.locator(".battle-lane.lands .piece,.battle-lane.creatures .piece")).to_have_count(1)
+                mobile.get_by_role("button",name="Estendi schermo",exact=True).tap();expect(mobile.locator(".studio-main.expanded")).to_be_visible();expect(mobile.locator(".studio-nav")).to_have_count(0)
+                assert mobile.evaluate("document.querySelector('.board').getBoundingClientRect().bottom <= innerHeight+2"),"Expanded board exceeds screen"
+                mobile.get_by_role("button",name="Esci da esteso",exact=True).tap()
                 assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),"Layout exceeds mobile viewport"
                 mobile.screenshot(path=str(root/"mobile.png"),full_page=True)
                 if os.environ.get("STUDIO_TEST_SCREENSHOTS"):

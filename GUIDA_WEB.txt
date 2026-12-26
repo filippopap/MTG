@@ -1,5 +1,25 @@
-MTG DECK STUDIO WEB — 4.0
+MTG DECK STUDIO WEB — 4.1
 ========================
+
+NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
+- Avvio in modalità ospite. Il catalogo locale completo è consultabile
+  in Collezione; le copie possedute non sono attribuite all'ospite.
+- Il proprietario accede con nome utente admin e password già configurata.
+  Da Accedi > Crea account si registrano altri utenti con collezioni,
+  mazzi e preferenze separate. L'account admin conserva i dati desktop.
+- Mazzi comuni: visibili e testabili da tutti. L'ospite che crea il mazzo
+  può modificarlo nella stessa sessione (12 ore o fino a logout/riavvio);
+  gli altri possono duplicarlo. Dopo la scadenza, duplica per modificarlo.
+- Editor: filtro locale AND/OR, parentesi, negazione, t:, o:, mv:, c:,
+  id:, r:, f:, s:, keyword:, nome; niente is:. Menu Importa/esporta,
+  riepilogo esteso e badge Game Changer sempre visibile se noto.
+- Preferenze di vista, raggruppamento, ordine, colonne e opzioni
+  tavolo memorizzate per account; preferenze ospite solo di sessione.
+- Tavolo sempre accessibile, scelta personale/comune/tipico, campo
+  terre a sinistra dei permanenti non creatura, niente pulsante Fase.
+  Estendi schermo nasconde le intestazioni, adatta le dimensioni in
+  base alla finestra; le corsie possono scorrere se molto affollate.
+
 
 NOVITÀ 4.0 — WEB APP FLASK + ANGULAR + BOOTSTRAP
 - Backend Flask / Waitress e nuovo frontend Angular 20 + Bootstrap 5.
@@ -236,17 +256,13 @@ configurazione sul tuo computer. Non esporre Waitress direttamente
 a Internet. Il computer host deve rimanere acceso.
 
 4. EVENTUALE PIATTAFORMA PUBBLICA MULTIUTENTE
-Questa versione è un'app personale, non un sito da aprire a utenti
-anonimi: chi accede ha accesso ai mazzi e alla collezione del
-proprietario. Per pubblicazione generale serviranno:
-- identità separate, registrazione, ruoli e autorizzazioni per risorsa;
-- database con proprietà per utente, preferibilmente PostgreSQL
-  quando la concorrenza lo richiederà;
-- hosting sempre attivo, HTTPS/proxy, rate limiting, backup e
-  verifica di sicurezza.
-Le API e il frontend separati permettono l'evoluzione senza
-riscrivere l'interfaccia desktop né partire da zero.
-Non pubblicare questa versione con accesso anonimo.
+La versione 4.1 supporta account separati e accesso ospite, con
+autorizzazioni per mazzo e collezione. Il server resta adatto alla LAN
+o al reverse proxy HTTPS di un piccolo gruppo fidato. Prima di una
+pubblicazione aperta a Internet servono verifica di sicurezza,
+moderazione dei mazzi comuni, limitazione delle risorse, gestione
+recupero account, HTTPS, backup e monitoraggio. Non esporre Waitress
+direttamente a Internet.
 
 5. FUNZIONI WEB DISPONIBILI
 Dashboard, filtri, gestione mazzi, editor con zone e tre viste,

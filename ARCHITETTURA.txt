@@ -1,4 +1,4 @@
-MTG DECK STUDIO 4.0 — ARCHITETTURA
+MTG DECK STUDIO 4.1 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
@@ -24,6 +24,26 @@ frontend/: progetto Angular 20 + Bootstrap 5, package-lock.json.
 web_dist/: build Angular già compilata e servita localmente da Flask,
   senza CDN o Node.js a runtime. Licenze di terze parti incluse.
 tests/: test Python e browser E2E opzionale (Playwright + Chromium).
+
+NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
+- Avvio in modalità ospite. Il catalogo locale completo è consultabile
+  in Collezione; le copie possedute non sono attribuite all'ospite.
+- Il proprietario accede con nome utente admin e password già configurata.
+  Da Accedi > Crea account si registrano altri utenti con collezioni,
+  mazzi e preferenze separate. L'account admin conserva i dati desktop.
+- Mazzi comuni: visibili e testabili da tutti. L'ospite che crea il mazzo
+  può modificarlo nella stessa sessione (12 ore o fino a logout/riavvio);
+  gli altri possono duplicarlo. Dopo la scadenza, duplica per modificarlo.
+- Editor: filtro locale AND/OR, parentesi, negazione, t:, o:, mv:, c:,
+  id:, r:, f:, s:, keyword:, nome; niente is:. Menu Importa/esporta,
+  riepilogo esteso e badge Game Changer sempre visibile se noto.
+- Preferenze di vista, raggruppamento, ordine, colonne e opzioni
+  tavolo memorizzate per account; preferenze ospite solo di sessione.
+- Tavolo sempre accessibile, scelta personale/comune/tipico, campo
+  terre a sinistra dei permanenti non creatura, niente pulsante Fase.
+  Estendi schermo nasconde le intestazioni, adatta le dimensioni in
+  base alla finestra; le corsie possono scorrere se molto affollate.
+
 
 Il database SQLite, la configurazione web_auth.json e le cache esistenti
 restano nella stessa cartella dati usata dal desktop. Le API utilizzano

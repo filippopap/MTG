@@ -1,11 +1,13 @@
-"""Authenticated local web companion; uses exactly the desktop SQLite database."""
+"""Account-aware web companion sharing the desktop SQLite catalog and owner data."""
 from __future__ import annotations
 import argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
 from collections import defaultdict, deque
 import atexit
 from pathlib import Path
-from flask import Flask, Request, request, jsonify, send_file, send_from_directory
+from flask import Flask, Request, request, g, jsonify, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
+from webapp.accounts import Preferences,AccountCollection,username
+from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
 from pydantic import BaseModel, Field
 from core.catalog import DB, ROOT, Scryfall, FORMATS, ZONES, ZONE_LABELS, make_import, norm, API
@@ -32,7 +34,14 @@ def hash_password(password,salt):
 def password_ok(password,config):
     return hmac.compare_digest(hash_password(password,config["salt"]),config["hash"])
 
-class Login(BaseModel):password:str=Field(max_length=256)
+class Login(BaseModel):
+    username:str=Field("admin",max_length=32)
+    password:str=Field(max_length=256)
+class ViewForm(BaseModel):section:str;view:str
+class PracticeDisplay(BaseModel):
+    zoom:int=Field(0,ge=0,le=220)
+    expanded:bool=False
+class TypicalPractice(BaseModel):commanders:list[str]=Field(min_length=1,max_length=2)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander"
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
 class MoveForm(BaseModel):card_id:str;source:str;target:str
@@ -71,7 +80,7 @@ class GameAction(BaseModel):
     options:dict=Field(default_factory=dict)
 
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
-    api=api or Scryfall();store=CollectionStore(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
+    api=api or Scryfall();legacy_store=CollectionStore(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api)
     app=Flask(__name__,static_folder=None)
     app.config["MAX_CONTENT_LENGTH"]=MAX_BODY
@@ -79,30 +88,41 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     atexit.register(preview.shutdown)
     app.extensions["studio_preview"]=preview
     lock=threading.RLock();auth_lock=threading.Lock()
-    sessions={};attempts=defaultdict(deque);global_attempts=deque();games={}
+    owner_name=config.get("username","admin");sessions={};guest_prefs={};attempts=defaultdict(deque);global_attempts=deque();games={}
     app.extensions["studio_db"]=db
     def clean(now):
         for token,(expires,_) in list(sessions.items()):
-            if expires<now:sessions.pop(token,None);games.pop(token,None)
+            if expires<now:sessions.pop(token,None);games.pop(token,None);guest_prefs.pop(token,None)
         for ip,queue in list(attempts.items()):
             while queue and queue[0]<now-300:queue.popleft()
             if not queue:attempts.pop(ip,None)
-    def session_key(request):
-        token=request.cookies.get(COOKIE,"")
-        return hashlib.sha256(token.encode()).hexdigest() if token else ""
+    def session_key(request):return g.session_key
+    def new_session(account=None):
+        token=secrets.token_urlsafe(32);key=hashlib.sha256(token.encode()).hexdigest()
+        if len(sessions)>=256:
+            old=min(sessions,key=lambda k:(sessions[k][1] is not None,sessions[k][0]))
+            sessions.pop(old,None);games.pop(old,None);guest_prefs.pop(old,None)
+        sessions[key]=(time.monotonic()+TTL,account)
+        g.session_key=key;g.account=account;g.new_token=token
+    def scope():return "owner" if g.account==owner_name else "user:"+g.account if g.account else "common"
+    def prefs():return Preferences(db,scope(),guest_prefs.setdefault(g.session_key,{}) if not g.account else {})
+    def store():return legacy_store if scope()=="owner" else AccountCollection(db,scope())
+    def require_account():
+        if not g.account:raise HTTPException(403,"Accedi per modificare la collezione.")
+    def claim(con,did):
+        if scope()!="owner":con.execute("INSERT INTO web_deck_owner VALUES(?,?,?)",(did,scope(),g.session_key if not g.account else None))
     @app.before_request
     def guard():
-        path=request.path
-        if path.startswith("/api/"):
+        if request.path.startswith("/api/"):
             if request.method not in ("GET","HEAD","OPTIONS"):
-                if request.headers.get("X-MTG-Request")!="1":
-                    return jsonify(detail="Richiesta non autorizzata."),403
-                if request.content_length is None or request.content_length>MAX_BODY:
-                    return jsonify(detail="Richiesta troppo grande o senza lunghezza."),413
-            if path not in ("/api/login","/api/session"):
-                with auth_lock:
-                    clean(time.monotonic())
-                    if session_key(request) not in sessions:return jsonify(detail="Accedi per continuare."),401
+                if request.headers.get("X-MTG-Request")!="1":return jsonify(detail="Richiesta non autorizzata."),403
+                if request.content_length is None or request.content_length>MAX_BODY:return jsonify(detail="Richiesta troppo grande o senza lunghezza."),413
+            with auth_lock:
+                clean(time.monotonic())
+                token=request.cookies.get(COOKIE,"");key=hashlib.sha256(token.encode()).hexdigest()
+                g.new_token=None
+                if key in sessions:g.session_key=key;g.account=sessions[key][1]
+                else:new_session()
     @app.after_request
     def headers(response):
         path=request.path
@@ -114,6 +134,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' https://*.scryfall.io data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         if (path.startswith("/api/") and not path.endswith("/image")) or path=="/":response.headers["Cache-Control"]="no-store"
         if secure:response.headers["Strict-Transport-Security"]="max-age=31536000"
+        if getattr(g,"new_token",None):response.set_cookie(COOKIE,g.new_token,max_age=TTL,httponly=True,secure=secure,samesite="strict",path="/")
         return response
     @app.errorhandler(WerkzeugHTTPException)
     def http_error(exc):return jsonify(detail=exc.description),exc.code
@@ -132,35 +153,65 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return send_from_directory(ASSETS,asset)
     @register(app,"GET","/api/session")
     def session(request:Request):
-        with auth_lock:
-            clean(time.monotonic());return {"authenticated":session_key(request) in sessions}
-    @register(app,"POST","/api/login")
-    def login(data:Login,request:Request):
+        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner"}
+    def rate_limit():
         now=time.monotonic();ip=request.remote_addr or "unknown"
         with auth_lock:
             clean(now);a=attempts[ip]
             while global_attempts and global_attempts[0]<now-60:global_attempts.popleft()
             if len(a)>=8 or len(global_attempts)>=30:raise HTTPException(429,"Troppi tentativi. Riprova tra qualche minuto.")
             a.append(now);global_attempts.append(now)
-        if not password_ok(data.password,config):raise HTTPException(401,"Password errata.")
-        token=secrets.token_urlsafe(32);key=hashlib.sha256(token.encode()).hexdigest()
+    def rotate(account):
         with auth_lock:
-            attempts.pop(ip,None)
-            if len(sessions)>=64:
-                oldest=min(sessions,key=lambda k:sessions[k][0]);sessions.pop(oldest,None);games.pop(oldest,None)
-            sessions[key]=(now+TTL,now)
-        response=jsonify(ok=True)
-        response.set_cookie(COOKIE,token,max_age=TTL,httponly=True,secure=secure,samesite="strict",path="/")
-        return response
+            old=g.session_key;sessions.pop(old,None);games.pop(old,None);guest_prefs.pop(old,None);new_session(account)
+        return session(request)
+    @register(app,"POST","/api/login")
+    def login(data:Login,request:Request):
+        rate_limit();name=username(data.username)
+        rows=db.rows("SELECT salt,hash FROM web_users WHERE username=?",(name,))
+        cred=config if name==owner_name else dict(rows[0]) if rows else None
+        if not password_ok(data.password,cred or config) or not cred:raise HTTPException(401,"Nome utente o password errati.")
+        return rotate(name)
+    @register(app,"POST","/api/register",status=201)
+    def signup(data:Login):
+        import sqlite3
+        rate_limit();name=username(data.username)
+        if len(data.password)<12:raise ValueError("Password di almeno 12 caratteri.")
+        if name==owner_name:raise ValueError("Nome utente già utilizzato.")
+        cred=credential(data.password)
+        try:db.write("INSERT INTO web_users VALUES(?,?,?)",(name,cred["salt"],cred["hash"]))
+        except sqlite3.IntegrityError:raise ValueError("Nome utente già utilizzato.")
+        return rotate(name)
     @register(app,"POST","/api/logout")
-    def logout(request:Request):
-        with auth_lock:
-            key=session_key(request);sessions.pop(key,None);games.pop(key,None)
-        r=jsonify(ok=True);r.delete_cookie(COOKIE,path="/",secure=secure,httponly=True,samesite="strict");return r
-    def deck(did):
-        rows=db.rows("SELECT * FROM decks WHERE id=?",(did,))
+    def logout(request:Request):return rotate(None)
+    def deck(did,write=False):
+        rows=db.rows("SELECT d.*,COALESCE(w.scope,'owner') scope,w.editor_key FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE d.id=?",(did,))
         if not rows:raise HTTPException(404,"Mazzo non trovato.")
-        return dict(rows[0])
+        d=dict(rows[0]);owner=d.pop("scope");key=d.pop("editor_key")
+        if owner not in (scope(),"common"):raise HTTPException(404,"Mazzo non trovato.")
+        editable=(owner==scope() and owner!="common") or (owner=="common" and key==g.session_key)
+        if write and not editable:raise HTTPException(403,"Mazzo comune in sola lettura. Duplicalo per modificarlo.")
+        return {**d,"community":owner=="common","editable":editable}
+    @register(app,"GET","/api/preferences")
+    def get_pref(section:str):
+        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker"):raise ValueError("Sezione non valida.")
+        rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_view:"+section,))
+        return {"view":rows[0]["value"] if rows else None}
+    @register(app,"PUT","/api/preferences")
+    def set_pref(data:ViewForm):
+        get_pref(data.section)
+        if data.view not in CHOICES["view"]:raise ValueError("Vista non valida.")
+        prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,data.view))
+        return {"view":data.view}
+    @register(app,"GET","/api/practice/display")
+    def practice_display():
+        rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_practice_display",))
+        return json.loads(rows[0]["value"]) if rows else {"zoom":0,"expanded":False}
+    @register(app,"PUT","/api/practice/display")
+    def save_practice_display(data:PracticeDisplay):
+        if data.zoom not in (0,90,110,130,150,170,190,220):raise ValueError("Zoom non valido.")
+        value=data.model_dump();prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_practice_display",json.dumps(value)))
+        return value
     def card(cid):
         rows=db.rows("SELECT data FROM cards WHERE id=?",(cid,))
         if not rows:raise HTTPException(404,"Carta non trovata.")
@@ -175,31 +226,32 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def layout_columns(key):
         columns=("#0","Q.tà","Nome","Tipo","Possedute",*EXTRA_COLUMNS)
         if key=="typical":columns=("Zona",*columns)
-        return load_columns(db,key,columns,[c for c in columns if c not in DEFAULT_HIDDEN])
+        return load_columns(prefs(),key,columns,[c for c in columns if c not in DEFAULT_HIDDEN])
     def persist_layout(data,key):
-        prefs=data.model_dump(exclude={"columns"})
-        if any(v not in CHOICES[k] for k,v in prefs.items()):raise ValueError("Opzioni non valide.")
+        settings=data.model_dump(exclude={"columns"})
+        if any(v not in CHOICES[k] for k,v in settings.items()):raise ValueError("Opzioni non valide.")
         if data.columns is not None:
             allowed={"#0","Q.tà","Nome","Tipo","Possedute",*EXTRA_COLUMNS}
             if key=="typical":allowed.add("Zona")
             if not set(data.columns)<=allowed:raise ValueError("Colonna non valida.")
-            save_columns(db,key,list(dict.fromkeys(["Nome",*data.columns])))
-        save_layout(db,prefs,key)
-        return prefs
+            save_columns(prefs(),key,list(dict.fromkeys(["Nome",*data.columns])))
+        save_layout(prefs(),settings,key)
+        return settings
     def entries_payload(did):
-        d=deck(did);entries=db.deck_entries(did);owned=store.counts()
-        prefs=load_layout(db)
+        d=deck(did);entries=db.deck_entries(did);owned=store().counts()
+        settings=load_layout(prefs())
         grouped={}
         for zone in ZONES:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
-            grouped[zone]=grouped_payload(rows,prefs)
-        return {**d,"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0)} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(db),"columns":layout_columns("editor")}
+            grouped[zone]=grouped_payload(rows,settings)
+        return {**d,"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
     catalog_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/catalog/status")
     def catalog_status():return {**catalog_job,"count":db.catalog_count()}
     @register(app,"POST","/api/catalog/update")
     def catalog_update():
+        if scope()!="owner":raise HTTPException(403,"Solo amministratore.")
         with catalog_lock:
             if not catalog_job["running"]:
                 catalog_job.update(running=True,message="Preparazione download…",error=None)
@@ -216,7 +268,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     @register(app,"GET","/api/decks")
     def decks():
         rows=[]
-        for d in db.rows("SELECT * FROM decks ORDER BY name COLLATE NOCASE"):
+        for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') ORDER BY d.name COLLATE NOCASE",(scope(),)):
+            d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
             cmd=next((c for c,z,q in e if z=="Comandante"),None)
             art=(cmd.get("images") or [None])[0] if cmd else None
@@ -226,31 +279,38 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def create_deck(data:DeckForm):
         check_fmt(data.format)
         if not data.name.strip():raise ValueError("Nome obbligatorio.")
-        return {"id":db.write("INSERT INTO decks(name,format) VALUES(?,?)",(data.name.strip(),data.format))}
+        with db.connect() as con:
+            did=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(data.name.strip(),data.format)).lastrowid;claim(con,did)
+        return {"id":did}
     @register(app,"GET","/api/decks/{did}")
     def get_deck(did:int):return entries_payload(did)
+    @register(app,"GET","/api/decks/{did}/filter")
+    def filter_deck(did:int,q:str=Query("",max_length=1000)):
+        deck(did);pred=compile_query(q)
+        return {"ids":list({c["id"] for c,z,n in db.deck_entries(did) if pred(c)})}
     @register(app,"PUT","/api/decks/{did}")
     def edit_deck(did:int,data:DeckForm):
-        deck(did);check_fmt(data.format)
+        deck(did,True);check_fmt(data.format)
         if not data.name.strip():raise ValueError("Nome obbligatorio.")
         db.write("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did));return entries_payload(did)
     @register(app,"DELETE","/api/decks/{did}")
     def delete_deck(did:int):
-        deck(did);db.write("DELETE FROM decks WHERE id=?",(did,));return {"ok":True}
+        deck(did,True);db.write("DELETE FROM decks WHERE id=?",(did,));return {"ok":True}
     @register(app,"POST","/api/decks/{did}/duplicate")
     def duplicate(did:int):
         d=deck(did)
         with db.connect() as con:
             new=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(d["name"]+" (copia)",d["format"])).lastrowid
+            claim(con,new)
             con.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,did))
         return {"id":new}
     @register(app,"PUT","/api/decks/{did}/entries")
     def set_entry(did:int,data:EntryForm):
         with lock:
-            d=deck(did);check_zone(data.zone);c=card(data.card_id);e=db.deck_entries(did)
+            d=deck(did,True);check_zone(data.zone);c=card(data.card_id);e=db.deck_entries(did)
             old=next((q for x,z,q in e if x["id"]==c["id"] and z==data.zone),0)
             if data.quantity>old:
-                err=candidate_error(c,context_for(e,d["format"],data.zone,store.counts() if data.collection_only else None),data.quantity-old)
+                err=candidate_error(c,context_for(e,d["format"],data.zone,store().counts() if data.collection_only and g.account else None),data.quantity-old)
                 if err:raise ValueError(err)
             with db.connect() as con:
                 if data.quantity:con.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=excluded.qty",(did,c["id"],data.zone,data.quantity))
@@ -260,7 +320,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     @register(app,"POST","/api/decks/{did}/move")
     def move(did:int,data:MoveForm):
         with lock:
-            d=deck(did);check_zone(data.source);check_zone(data.target)
+            d=deck(did,True);check_zone(data.source);check_zone(data.target)
             if data.source==data.target:return entries_payload(did)
             c=card(data.card_id);e=db.deck_entries(did)
             qty=next((q for x,z,q in e if x["id"]==c["id"] and z==data.source),0)
@@ -272,7 +332,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             db.move(did,c["id"],data.source,data.target,qty);return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/import")
     def import_deck(did:int,data:ImportForm):
-        deck(did);found,missing,error=make_import(db,api,data.text,data.online)
+        deck(did,True);found,missing,error=make_import(db,api,data.text,data.online)
         if data.commit:
             with lock,db.connect() as con:
                 if data.replace:con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
@@ -281,7 +341,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"recognized":[{"name":n,"zone":z,"quantity":q} for _,z,q,n in found],"missing":missing,"error":error,"committed":data.commit}
     @register(app,"GET","/api/search")
     def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000)):
-        check_zone(zone);counts=store.counts();ctx=None;fmt=None;colors=None
+        check_zone(zone);owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
         if deck_id is not None:
             d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],zone,counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
             if d["format"]=="Commander" and zone!="Comandante":
@@ -297,9 +357,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":"name","page":page+1})
             items,nxt=api.search(base,url);db.upsert(items);items=[c for c in items if pred(c)];next_page=page+1 if nxt else None
         else:
-            items,nxt=db.offline(q,page*100,collection_only=owned,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
+            items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
             next_page=page+1 if nxt is not None else None
-        return {"cards":[{"card":c,"owned":counts.get(c["id"],0)} for c in items],"next":next_page}
+        return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in items],"next":next_page}
     @register(app,"GET","/api/cards/{cid}/details")
     def details(cid:str):
         c=card(cid)
@@ -312,25 +372,25 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         response=send_file(paths[face],mimetype="image/png");response.headers["Cache-Control"]="private, max-age=3600";return response
     @register(app,"GET","/api/collection")
     def collection(q:str="",page:int=Query(0,ge=0,le=10000)):
-        owned=store.counts();cards,nxt=db.offline(q,page*100,collection_only=True)
-        return {"cards":[{"card":c,"owned":owned.get(c["id"],0)} for c in cards],"next":page+1 if nxt is not None else None,"stats":store.stats()}
+        owned=store().counts();cards,nxt=db.offline(q,page*100,collection_only=scope()=="owner",collection_scope=scope() if g.account and scope()!="owner" else None)
+        return {"cards":[{"card":c,"owned":owned.get(c["id"],0) if g.account else None} for c in cards],"next":page+1 if nxt is not None else None,"stats":store().stats() if g.account else [db.catalog_count(),None,0],"guest":not g.account}
     @register(app,"POST","/api/collection")
     def add_collection(data:CollectionForm):
-        c=card(data.card_id);store.add([(c,printing_metadata(c,data.quantity))]);return {"ok":True}
+        require_account();c=card(data.card_id);store().add([(c,printing_metadata(c,data.quantity))]);return {"ok":True}
     @register(app,"GET","/api/collection/{cid}/lots")
     def lots(cid:str):
-        card(cid);return [{"id":i,"details":m,"quantity":q} for i,m,q in store.lots(cid)]
+        require_account();card(cid);return [{"id":i,"details":m,"quantity":q} for i,m,q in store().lots(cid)]
     @register(app,"PUT","/api/collection/lots/{lid}")
     def lot(lid:str,data:LotForm):
-        store.change_lot(lid,data.quantity);return {"ok":True}
+        require_account();store().change_lot(lid,data.quantity);return {"ok":True}
     @register(app,"POST","/api/collection/import")
     def csv_import(data:ImportForm):
-        found,missing,unverified,errors=resolve_import(db,api,parse_manabox(data.text),data.online)
-        if data.commit:store.add(found,replace=data.replace)
+        require_account();found,missing,unverified,errors=resolve_import(db,api,parse_manabox(data.text),data.online)
+        if data.commit:store().add(found,replace=data.replace)
         return {"recognized":[{"name":c["name"],"quantity":m["quantity"],"set":m.get("set")} for c,m in found],"missing":missing,"unverified":unverified,"errors":errors,"committed":data.commit}
     @register(app,"GET","/api/commanders")
     def commanders(q:str="",owned:bool=True,page:int=Query(0,ge=0,le=500)):
-        counts=store.counts();all_cards=[json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0")]
+        owned=owned and bool(g.account);counts=store().counts();all_cards=[json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0")]
         found=[c for c in all_cards if eligible_commander(c) and (not owned or counts.get(c["id"],0)) and norm(q) in norm(c["name"])]
         ranks,source=edhrec.ranking();ordered=rankings_sort(found,ranks);chunk=ordered[page*50:(page+1)*50]
         output=[]
@@ -341,33 +401,33 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"cards":output,"source":source,"next":page+1 if len(ordered)>(page+1)*50 else None}
     @register(app,"PUT","/api/edhrec/view")
     def edhrec_view(data:EDHRECViewForm):
-        return save_edhrec_view(db,data.mode,data.view)
+        return save_edhrec_view(prefs(),data.mode,data.view)
     edhrec_columns={
         "comparison":("Nome","Inclusione %","Lift ×","Sinergia %","Mazzi","Nel mazzo","Possedute","Categoria","Tipo",*EXTRA_COLUMNS),
         "suggestions":("Nome","Tipo","Inclusione %","Mazzi","Lift ×","Sinergia %","Possedute","Categoria",*EXTRA_COLUMNS)
     }
     def edh_columns(mode):
         cols=edhrec_columns[mode]
-        return load_columns(db,"edhrec_compare" if mode=="comparison" else "edhrec_suggestions",cols,[c for c in cols if c not in DEFAULT_HIDDEN])
+        return load_columns(prefs(),"edhrec_compare" if mode=="comparison" else "edhrec_suggestions",cols,[c for c in cols if c not in DEFAULT_HIDDEN])
     @register(app,"PUT","/api/edhrec/columns")
     def edhrec_column_settings(data:EDHRECColumnsForm):
         if data.mode not in edhrec_columns or not set(data.columns)<=set(edhrec_columns[data.mode]):raise ValueError("Colonna non valida.")
-        save_columns(db,"edhrec_compare" if data.mode=="comparison" else "edhrec_suggestions",list(dict.fromkeys(["Nome",*data.columns])))
+        save_columns(prefs(),"edhrec_compare" if data.mode=="comparison" else "edhrec_suggestions",list(dict.fromkeys(["Nome",*data.columns])))
         return edh_columns(data.mode)
     @register(app,"GET","/api/decks/{did}/statistics")
     def statistics(did:int,scope:str="Deck"):
         deck(did);entries=db.deck_entries(did)
         if scope not in ("Deck","Tutte le zone",*ZONES):raise ValueError("Zona non valida.")
         selected=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
-        return {"metrics":deck_metrics(entries,store.counts(),scope),"value":priced(selected)}
+        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected)}
     @register(app,"GET","/api/decks/{did}/edhrec")
     def recommendations(did:int,force:bool=False):
         d=deck(did);e=db.deck_entries(did);cmd=[c for c,z,q in e if z=="Comandante" for _ in range(q)]
         if d["format"]!="Commander" or not commander_group_valid(cmd):raise ValueError("Imposta un comandante valido.")
         data,slug,source=load_comparison(edhrec,cmd,force=force);rows,tags,total=parse_edhrec(data);cards,error=resolve_cards(db,api,rows,e,lambda x:None,force)
-        counts=store.counts();main={norm(c["name"]):q for c,z,q in e if z=="Mazzo"};suggest=suggestion_rows(rows,cards,e,d["format"])
-        def payload(k,r,c):return {**r,"card":c,"owned":counts.get(c["id"],0) if c else 0,"in_deck":main.get(k,0)}
-        return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(db),"columns":{mode:edh_columns(mode) for mode in edhrec_columns},"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
+        counts=store().counts();main={norm(c["name"]):q for c,z,q in e if z=="Mazzo"};suggest=suggestion_rows(rows,cards,e,d["format"])
+        def payload(k,r,c):return {**r,"card":c,"owned":(counts.get(c["id"],0) if c else 0) if g.account else None,"in_deck":main.get(k,0)}
+        return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(prefs()),"columns":{mode:edh_columns(mode) for mode in edhrec_columns},"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
     @register(app,"GET","/api/typical/commanders")
     def typical_commanders(q:str=Query("",max_length=150),online:bool=True):
         return {"cards":commander_search(db,api,q,online)}
@@ -377,21 +437,24 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     @register(app,"GET","/api/typical")
     def typical(commanders:list[str]=Query(...,max_length=2),force:bool=False):
         result=load_typical(edhrec,db,api,[card(cid) for cid in commanders],force=force)
-        prefs=load_layout(db,"typical")
+        settings=load_layout(prefs(),"typical")
         groups=[]
         for zone in ("Comandante","Mazzo"):
             rows={z+":"+c["id"]:(c,z,q) for c,z,q in result["entries"] if z==zone}
-            for group in grouped_payload(rows,prefs):
+            for group in grouped_payload(rows,settings):
                 if zone=="Comandante":group["label"]="Commander · "+group["label"]
                 groups.append(group)
-        return {**payload_typical(result,store.counts()),"layout":prefs,"columns":layout_columns("typical"),"groups":groups}
+        payload=payload_typical(result,store().counts())
+        if not g.account:
+            for entry in payload["entries"]:entry["owned"]=None
+        return {**payload,"layout":settings,"columns":layout_columns("typical"),"groups":groups}
     @register(app,"PUT","/api/typical/layout")
     def typical_layout(data:LayoutForm):
         return persist_layout(data,"typical")
     @register(app,"POST","/api/typical/save")
     def typical_save(data:TypicalSave):
         entries=[(card(e.card_id),e.zone,e.quantity) for e in data.entries]
-        return {"id":save_typical(db,data.name,entries)}
+        return {"id":save_typical(db,data.name,entries,claim)}
     @register(app,"POST","/api/compare")
     def compare(data:CompareForm):
         def resolve(did,ids):
@@ -400,12 +463,12 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             raise ValueError("Seleziona un solo mazzo per lato.")
         a=resolve(data.source_deck,data.source_commanders)
         b=resolve(data.target_deck,data.target_commanders)
-        counts=store.counts()
+        counts=store().counts()
         result=compare_decks(a["entries"],b["entries"],data.scope,counts)
-        for row in result["rows"]:row["owned"]=counts.get(row["card"]["id"],0)
+        for row in result["rows"]:row["owned"]=counts.get(row["card"]["id"],0) if g.account else None
         return {**result,"name_a":a["name"],"name_b":b["name"],"source_a":a.get("source"),"source_b":b.get("source")}
     @register(app,"GET","/api/layout")
-    def get_layout():return load_layout(db)
+    def get_layout():return load_layout(prefs())
     @register(app,"PUT","/api/layout")
     def layout(data:LayoutForm):
         return persist_layout(data,"editor")
@@ -415,14 +478,18 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"deck":entries_payload(did),"error":error}
     @register(app,"POST","/api/decks/{did}/practice")
     def practice(did:int,request:Request):
-        d=deck(did);e=db.deck_entries(did)
+        d=deck(did);return start_game(d,db.deck_entries(did))
+    @register(app,"POST","/api/practice/typical")
+    def practice_typical(data:TypicalPractice):
+        d=load_typical(edhrec,db,api,[card(cid) for cid in data.commanders]);return start_game(d,d["entries"])
+    def start_game(d,e):
         if sum(q for _,z,q in e if z in ("Mazzo","Comandante"))>1000:raise ValueError("Troppe carte per la prova.")
         e,missing=hydrate_loyalty(db,api,e)
         with lock:
-            game=Rehearsal(e,d["format"]);game.loyalty_missing=missing;game.token_requests={};game.token_choices={};games[session_key(request)]=(did,game)
+            game=Rehearsal(e,d.get("format","Commander"));game.loyalty_missing=missing;game.token_requests={};game.token_choices={};games[session_key(request)]=(d.get("id"),game);game.deck_name=d["name"];game.deck_format=d.get("format","Commander")
             return game_state(game)
     def game_state(g):
-        return {"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(db),"lanes":FIELD_LANES}
+        return {"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
     @register(app,"GET","/api/practice/zone")
     def practice_zone(request:Request,zone:str=Query(...,max_length=30)):
         with lock:
@@ -461,7 +528,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         with lock:
             current=games.get(session_key(request))
             if not current:raise HTTPException(404,"Avvia un test mazzo.")
-            did,g=current;opt=load_automation(db);a=data.action;n=data.number
+            did,g=current;opt=load_automation(prefs());a=data.action;n=data.number
             if a=="keep":g.keep(data.selected,opt["draw_first"])
             elif a=="mulligan":g.mulligan(opt["free_mulligan"])
             elif a=="draw":g.draw(max(1,min(100,n)))
@@ -504,7 +571,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                     spec,source=g.token_requests[p.uid];metadata=resolve_token_art(preview,spec,source)
                     if apply_token_art(p,metadata):p.card["art_status"]="ready"
                     else:p.card["art_status"]="unavailable"
-            elif a=="options":save_options(db,data.options)
+            elif a=="options":save_options(prefs(),data.options)
             elif a=="reset":g.reset();g.token_requests.clear();g.token_choices.clear()
             else:raise ValueError("Comando non valido.")
             return game_state(g)
@@ -536,6 +603,7 @@ def main():
     config=json.loads(file.read_text())
     host="0.0.0.0" if args.lan else "127.0.0.1"
     print(f"Accesso sul PC: http://127.0.0.1:{args.port}")
+    print("Nome utente proprietario:",config.get("username","admin"),"· Accesso ospite disponibile.")
     if args.lan:
         try:
             addresses=sorted({x[4][0] for x in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET) if not x[4][0].startswith("127.")})

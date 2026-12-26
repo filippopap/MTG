@@ -9,3 +9,37 @@
  .practice-toolbar{position:sticky;top:0;z-index:20;background:var(--bg);box-shadow:0 6px 12px #11182080}
  .battle-lane:has(.lane-empty){min-height:80px}.battle-lane:has(.lane-empty) .lane-empty{padding:9px}
 }
+
+/* Account-aware editor and compact rehearsal layout. */
+studio-art{position:relative}
+.gc-overlay{position:absolute;z-index:2;right:2px;top:50%;transform:translateY(-50%);border:1px solid #ffe6a2;border-radius:50%;width:clamp(20px,2.1vw,30px);aspect-ratio:1;display:grid;place-items:center;background:#6c4a0b;color:#ffdd73;font-size:clamp(13px,1.5vw,19px);box-shadow:0 2px 6px #000b;pointer-events:none}
+.deck-summary{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center;color:var(--accent);font-weight:600;font-size:13px;margin:5px 0}
+.deck-summary>span+span:before{content:"·";color:var(--muted);margin-right:8px}
+.board{grid-template-areas:"creatures creatures creatures creatures creatures creatures creatures creatures creatures command command command" "lands lands lands lands support support support support support piles piles piles" "hand hand hand hand hand hand hand hand hand hand hand hand"}
+@media(max-width:899px){.board{grid-template-areas:"creatures creatures creatures creatures command command" "lands lands lands support support support" "piles piles piles piles piles piles" "hand hand hand hand hand hand"}}
+@media(max-width:575px){.board{grid-template-areas:"creatures creatures" "lands support" "command piles" "hand hand"}}
+.studio-main.expanded{height:100dvh;padding:4px;overflow:hidden;display:flex;flex-direction:column}
+.expanded studio-practice{height:100%;display:flex;flex-direction:column;min-height:0}
+.expanded .life-strip{padding:3px 5px;flex:none}
+.expanded .practice-toolbar{padding:3px 0;margin:0;gap:3px;flex:none}
+.expanded .practice-toolbar .btn{min-height:28px;padding:3px 6px;font-size:11px}
+.expanded .board{flex:1;min-height:0;--card-width:clamp(45px,calc((100dvh - 185px)/4.7),150px);grid-template-rows:repeat(3,minmax(0,1fr));gap:4px}
+.expanded .battle-lane,.expanded .battle-lane:has(.lane-empty){min-height:0;overflow:hidden}
+.expanded .lane-head{padding:2px 6px;font-size:11px}
+.expanded .lane-cards{padding:3px;min-height:0;overflow:auto}
+.expanded .piece{max-width:var(--card-width)}
+.expanded .piles{height:100%;min-height:0;align-items:stretch}
+.expanded .pile{min-height:0;padding:2px;overflow:auto}
+.expanded .pile-button{max-width:min(100%,var(--card-width))}
+.expanded .pile h4{font-size:10px;margin:2px 0}
+.expanded .piece-more,.expanded .counter-row{min-height:20px;font-size:10px}
+@media(max-width:899px){.expanded .board{grid-template-rows:repeat(4,minmax(0,1fr));--card-width:clamp(35px,calc((100dvh - 245px)/6.7),100px)}.expanded .piles{max-width:none;justify-self:stretch}.expanded .pile-button{max-width:min(100%,var(--card-width))}.expanded .zoom-tools{width:auto;margin-left:auto}.expanded .life-widget{gap:4px}.expanded .life-strip .small{font-size:10px}.expanded .life .btn{min-height:28px;padding:2px 6px}.expanded .life strong{font-size:15px}}
+.expanded .practice-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;white-space:nowrap;align-items:center}
+.expanded .practice-toolbar>*{flex-shrink:0}
+.expanded .battle-lane{container-type:size}
+.expanded .lane-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}
+.expanded .lane-cards{--card-width:min(160px,max(28px,calc((100cqh - 12px)*.716)));height:100%}
+.expanded .piles{container-type:size}
+.expanded .pile-button{max-width:min(100%,max(22px,calc((100cqh - 48px)*.716)))}
+.expanded .life-strip .expand-toggle{padding:3px 8px;min-height:30px;font-size:12px}
+.gc-inline{color:#ffdc76;margin-left:4px}

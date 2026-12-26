@@ -26,7 +26,7 @@ class WebTests(unittest.TestCase):
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
     def test_auth_csrf_logout(self):
-        self.assertEqual(self.client.get("/api/decks").status_code,401)
+        self.assertEqual(self.client.get("/api/decks").status_code,200)
         self.assertEqual(self.client.post("/api/login",json={"password":"correct horse battery"}).status_code,403)
         self.assertEqual(self.req("POST","/api/login",{"password":"wrong"}).status_code,401)
         self.login()
@@ -34,7 +34,44 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/decks",json={"name":"X"}).status_code,403)
         self.assertEqual(self.req("POST","/api/logout",{}).status_code,200)
         self.assertFalse(self.client.get("/api/session").get_json()["authenticated"])
-        self.assertEqual(self.client.get("/api/decks").status_code,401)
+        self.assertEqual(self.client.get("/api/decks").status_code,200)
+    def test_guest_accounts_and_preferences(self):
+        private=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Private","Commander"))
+        self.assertEqual(self.client.get("/api/decks").get_json()["decks"],[])
+        self.assertEqual(self.client.get(f"/api/decks/{private}").status_code,404)
+        catalog=self.client.get("/api/collection").get_json()
+        self.assertTrue(catalog["guest"]);self.assertEqual(len(catalog["cards"]),3)
+        self.assertTrue(all(c["owned"] is None for c in catalog["cards"]))
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":1}).status_code,403)
+        common=self.req("POST","/api/decks",{"name":"Guest"}).get_json()["id"]
+        self.assertTrue(self.client.get(f"/api/decks/{common}").get_json()["editable"])
+        other=self.app.test_client()
+        self.assertEqual(other.get(f"/api/decks/{common}").status_code,200)
+        self.assertFalse(other.get(f"/api/decks/{common}").get_json()["editable"])
+        self.assertEqual(other.delete(f"/api/decks/{common}",headers={"X-MTG-Request":"1"},json={}).status_code,403)
+        self.assertEqual(self.req("POST","/api/register",{"username":"alice","password":"long password 123"}).status_code,201)
+        self.assertEqual(self.client.get(f"/api/decks/{private}").status_code,404)
+        own=self.req("POST","/api/decks",{"name":"Alice"}).get_json()["id"]
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":3}).status_code,200)
+        self.assertEqual(self.req("PUT","/api/preferences",{"section":"collection","view":"Griglia"}).status_code,200)
+        self.req("POST","/api/logout",{});self.login()
+        self.assertEqual(self.client.get(f"/api/decks/{own}").status_code,404)
+        self.assertFalse(self.client.get("/api/collection").get_json()["cards"])
+        self.assertIsNone(self.client.get("/api/preferences",params={"section":"collection"}).get_json()["view"])
+        self.assertEqual(self.client.get(f"/api/decks/{private}").status_code,200)
+        self.req("POST","/api/logout",{})
+        self.assertEqual(self.req("POST","/api/login",{"username":"Alice","password":"long password 123"}).status_code,200)
+        self.assertEqual(self.client.get("/api/preferences",params={"section":"collection"}).get_json()["view"],"Griglia")
+        self.assertEqual(self.client.get("/api/collection").get_json()["cards"][0]["owned"],3)
+    def test_editor_filter_local(self):
+        self.login()
+        c=legal("monk","Red Monk","Creature — Monk","R",oracle="Flying",cmc=5)
+        self.db.upsert([c]);did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Local","Casual"))
+        self.db.add_many(did,[("monk","Mazzo",1),("g","Mazzo",1)])
+        r=self.client.get(f"/api/decks/{did}/filter",params={"q":"t:creature t:monk o:flying mv:5 c:R"})
+        self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.get_json()["ids"],["monk"])
+        self.assertFalse(self.api.called)
+        self.assertEqual(self.client.get(f"/api/decks/{did}/filter",params={"q":"is:commander"}).status_code,400)
     def test_shared_db_search_and_legality(self):
         self.login();did=self.req("POST","/api/decks",{"name":"From web","format":"Commander"}).get_json()["id"]
         self.assertEqual(self.db.rows("SELECT name FROM decks WHERE id=?",(did,))[0]["name"],"From web")
@@ -137,6 +174,8 @@ class WebTests(unittest.TestCase):
         self.assertEqual(response.status_code,200,response.get_data(as_text=True))
         self.assertEqual(response.get_json()["cards"][0]["id"],"cmd")
         with patch("services.commander_data.EDHREC.get",return_value={"deck":{"commander":["Leader"],"commander_v2":[["Leader",1]],"cards":{"Creature":[["Green",99]]}}}):
+            game=self.req("POST","/api/practice/typical",{"commanders":["cmd"]})
+            self.assertEqual(game.status_code,200,game.text);self.assertEqual(game.get_json()["library"],92)
             r=self.client.get("/api/typical",params={"commanders":"cmd"})
             self.assertEqual(r.status_code,200,r.get_data(as_text=True));self.assertEqual(sum(x["quantity"] for x in r.get_json()["entries"]),100)
             view={"view":"Griglia dettagliata","group":"Tipo","sort":"Prezzo","direction":"Decrescente"}
@@ -179,7 +218,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(r.status_code,200);self.assertIn("Content-Security-Policy",r.headers)
         self.assertIn("app-root",r.get_data(as_text=True));r.close()
         self.assertEqual(self.client.get("/../web_auth.json").status_code,404)
-        self.assertEqual(self.client.get("/api/no-such-route").status_code,401)
+        self.assertEqual(self.client.get("/api/no-such-route").status_code,404)
 
     def test_edhrec_view_api_and_shared_prefs(self):
         from unittest.mock import patch

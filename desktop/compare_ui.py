@@ -22,7 +22,7 @@ def preview_card(preview,c):
     if c and not c.get("unresolved"):preview.show(c)
     else:preview.clear()
 def source_from_deck(app,did):
-    rows=app.db.rows("SELECT * FROM decks WHERE id=?",(did,))
+    rows=app.db.rows("SELECT * FROM decks WHERE id=? AND id NOT IN (SELECT deck_id FROM web_deck_owner)",(did,))
     if not rows:raise ValueError("Mazzo non trovato.")
     return {**dict(rows[0]),"entries":app.db.deck_entries(did)}
 def current_commanders(d):
@@ -238,7 +238,7 @@ class CompareWindow(tk.Toplevel):
         self.targets={}
         if not source.get("source") and source.get("format")=="Commander" and commander_group_valid(current_commanders(source)):
             self.targets["Mazzo tipico · stesso commander"]="typical"
-        for d in app.db.rows("SELECT id,name,format FROM decks ORDER BY name COLLATE NOCASE"):
+        for d in app.db.rows("SELECT id,name,format FROM decks WHERE id NOT IN (SELECT deck_id FROM web_deck_owner) ORDER BY name COLLATE NOCASE"):
             if d["id"]!=source.get("id"):self.targets[f"{d['name']} · {d['format']} (#{d['id']})"]=d["id"]
         self.choice=tk.StringVar(value=next(iter(self.targets),""))
         ttk.Label(bar,text="B").pack(side="left")
