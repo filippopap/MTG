@@ -1,0 +1,47 @@
+import {Component,Input,Output,EventEmitter,OnChanges,inject} from '@angular/core';
+import {CommonModule} from '@angular/common';
+import {Studio,price,COLUMNS,ZONES} from './state';
+import {ContextDirective} from './gesture';
+@Component({selector:'studio-art',standalone:true,imports:[CommonModule],template:`
+ @if(src&&!failed){<img [src]="src" [alt]="card?.name||'Carta'" loading="lazy" decoding="async" draggable="false" (error)="fail()">}
+ @else{<div class="art-placeholder"><span>{{card?.name||'Carta'}}</span><small>Immagine non disponibile</small></div>}
+`})
+export class CardArt implements OnChanges{
+ @Input() card:any;@Input() face=0;@Input() pieceUid?:number;@Input() version=0;src='';failed=false;fallback='';
+ ngOnChanges(){const local=this.pieceUid!==undefined?'/api/practice/piece/'+this.pieceUid+'/image?face='+this.face+'&v='+this.version:this.card?.id&&!this.card.unresolved?'/api/cards/'+encodeURIComponent(this.card.id)+'/image?face='+this.face:'';const remote=this.card?.images?.[this.face]||'';this.src=remote||local;this.fallback=remote?local:'';this.failed=false}
+ fail(){if(this.fallback&&this.src!==this.fallback){this.src=this.fallback;this.fallback=''}else this.failed=true}
+}
+@Component({selector:'studio-mana',standalone:true,imports:[CommonModule],template:`<span class="mana" [attr.aria-label]="identity?'Identità '+value:'Mana '+value">@for(p of symbols;track $index){<span class="mana-pip" [ngClass]="'mana-'+p">{{p}}</span>}</span>`})
+export class Mana { @Input() value='';@Input() identity=false;get symbols(){return this.identity?([...('WUBRG')].filter(v=>this.value?.includes(v)).join('')||'C').split(''):[...(this.value||'').matchAll(/\{([^}]+)\}/g)].map(m=>m[1])}}
+@Component({selector:'studio-oracle',standalone:true,imports:[CommonModule,Mana],template:`<span class="oracle">@for(part of parts;track $index){@if(isSymbol(part)){<studio-mana [value]="part"></studio-mana>}@else{<span>{{part}}</span>}}</span>`})
+export class OracleText{@Input() value='';isSymbol(p:string){return p.startsWith('{')&&p.endsWith('}')}get parts(){return (this.value||'').split(/(\{[^}]+\})/g)}}
+@Component({selector:'studio-details',standalone:true,imports:[CommonModule,CardArt,Mana,OracleText],template:`
+ @if(entry?.card;as c){<div class="details-layout"><div class="detail-art"><studio-art [card]="c" [face]="face"></studio-art><div class="price-line">{{price(c)}} <small>Cardmarket</small></div>@if((c.images?.length||0)>1){<button class="btn btn-sm btn-secondary w-100" (click)="face=(face+1)%c.images.length">Altra faccia</button>}</div><div><h3>{{c.name}}</h3><studio-mana [value]="c.mana"></studio-mana><p class="text-secondary">{{c.type}} · MV {{c.cmc??'—'}}</p><div class="oracle"><studio-oracle [value]="c.oracle"></studio-oracle></div><p class="small text-secondary mt-2">Possedute: {{entry.owned??'—'}} · Game Changer: {{c.game_changer===true?'Sì':c.game_changer===false?'No':'—'}}</p><h4>Ruling</h4>@if(loading){<p class="text-secondary">Caricamento ruling…</p>}@else if(rulings===null){<p class="text-secondary">Ruling non disponibili.</p>}@else if(!rulings.length){<p class="text-secondary">Nessun ruling registrato.</p>}@else{@for(r of rulings;track $index){<p class="small"><span class="text-secondary">{{r.date}}</span> · {{r.text}}</p>}}</div></div>}
+`})
+export class Details implements OnChanges{
+ @Input() entry:any;price=price;face=0;loading=false;rulings:any[]|null=null;private seq=0;ui=inject(Studio);
+ async ngOnChanges(){const seq=++this.seq;this.face=0;this.rulings=null;const c=this.entry?.card;if(!c?.id||c.unresolved||c.is_token||this.entry?.token){this.loading=false;return}this.loading=true;try{const r=await this.ui.api('/cards/'+encodeURIComponent(c.id)+'/details');if(seq===this.seq)this.rulings=r.rulings}catch{}finally{if(seq===this.seq)this.loading=false}}
+}
+// Generic card list/grid, shared by editor, search, collection, EDHREC and typical.
+@Component({selector:'studio-cards',standalone:true,imports:[CommonModule,CardArt,Mana,ContextDirective],template:`
+ @if(view==='Elenco'){
+ <div class="table-responsive card-list"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>@for(col of columns;track col){<th>{{col==='#0'?'Mana':col}}</th>}@if(contextEnabled){<th></th>}</tr></thead><tbody>
+ @for(e of rows;track key(e)){<tr tabindex="0" [class.table-active]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="menu.emit({event:$event,entry:e})" (click)="pick.emit(e)" (keydown.enter)="pick.emit(e)" (dblclick)="details.emit(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)">
+ @for(col of columns;track col){<td [class.card-name]="col==='Nome'">@if(col==='#0'){<studio-mana [value]="e.card?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="e.card?.colors" [identity]="true"></studio-mana>}@else{ {{cell(e,col)}} }</td>}
+ @if(contextEnabled){<td class="text-end"><button class="btn btn-sm action-dots" type="button" aria-label="Azioni carta" (click)="$event.stopPropagation();menu.emit({event:$event,entry:e})">⋯</button></td>}</tr>}
+ </tbody></table></div>
+ }@else {
+ <div class="art-grid" [class.detailed]="view==='Griglia dettagliata'">@for(e of rows;track key(e)){<div class="art-tile" [class.selected]="key(e)===selected"><button type="button" class="art-button" [attr.aria-label]="e.card?.name||e.name" [studioContext]="contextEnabled" (contextAction)="menu.emit({event:$event,entry:e})" (click)="pick.emit(e)" (dblclick)="details.emit(e)">
+ <studio-art [card]="e.card||{name:e.name,unresolved:true}"></studio-art>
+ @if(view==='Griglia dettagliata'){<div class="art-caption"><strong>{{cell(e,'Nome')}}</strong>@for(col of columns;track col){@if(col!=='Nome'){@if(col==='#0'){<studio-mana [value]="e.card?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="e.card?.colors" [identity]="true"></studio-mana>}@else{<small>{{col}}: {{cell(e,col)}}</small>}}}</div>}</button>
+ @if(contextEnabled){<button class="btn btn-sm tile-more" aria-label="Azioni carta" (click)="menu.emit({event:$event,entry:e})">⋯</button>}</div>}</div>
+ }
+ @if(!rows.length){<p class="empty-state">Nessuna carta da visualizzare.</p>}
+`})
+export class Cards{
+ @Input() rows:any[]=[];@Input() columns:string[]=COLUMNS;@Input() view='Elenco';@Input() selected='';@Input() contextEnabled=true;
+ @Output() pick=new EventEmitter<any>();@Output() details=new EventEmitter<any>();@Output() menu=new EventEmitter<{event:any;entry:any}>(); ui=inject(Studio);
+ key(e:any){return String(e.key??e.card?.id??e.name)}
+ cell(e:any,col:string){const c=e.card||{};switch(col){case 'Nome':return c.name||e.name;case 'Q.tà':return e.quantity??'—';case 'Tipo':return c.type||'—';case 'Possedute':return e.owned??'—';case 'Cardmarket €':return price(c);case 'Foil €':return price(c,true);case 'Game Changer':return c.game_changer===true?'Sì':c.game_changer===false?'No':'—';case 'Stampa':return [c.set,c.collector].filter(Boolean).join(' ')||'—';case 'Rarità':return c.rarity||'—';case 'MV':return c.cmc??'—';case 'Zona':return ZONES[e.zone]||e.zone;case 'Inclusione %':return e.pct==null?'—':Number(e.pct).toFixed(1)+'%';case 'Lift ×':return e.lift==null?'—':Number(e.lift).toFixed(2)+'×';case 'Sinergia %':return e.synergy==null?'—':Number(e.synergy).toFixed(1)+'%';case 'Mazzi':return e.num??e.rank?.num_decks??'—';case 'Nel mazzo':return e.in_deck??0;case 'Categoria':return e.group||'—';case 'Tag':return (e.tags||e.shared||[]).join(' · ')||'—';case 'Fonte':return e.tag_source||(e.edhrec?'EDHREC':'Stimata dal testo');case 'Affinità':return e.score==null?'—':e.score+'%';default:return e[col]??'—'}}
+ hover(ev:MouseEvent,e:any){if(window.matchMedia('(hover: hover) and (pointer: fine)').matches&&e.card&&!e.card.unresolved&&!this.ui.menu())this.ui.preview.set({card:e.card,x:ev.clientX,y:ev.clientY})}
+}

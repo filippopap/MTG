@@ -1,0 +1,40 @@
+import {Component,Input,inject,ViewChild,TemplateRef} from '@angular/core';
+import {CommonModule} from '@angular/common';
+import {FormsModule} from '@angular/forms';
+import {Studio,TYPES,VIEWS,ZONES,typeMatch,params} from './state';
+import {Cards} from './cards';
+import {Compare} from './compare';
+@Component({selector:'studio-statistics',standalone:true,imports:[CommonModule,FormsModule,Cards,Compare],template:`
+ <div class="page-heading compact-heading"><h2>{{deck.name}} · {{deck.format}}</h2><button class="btn btn-secondary" (click)="ui.open('Compare',compareTpl,deck)">Compare</button></div>
+ <div class="zone-tabs"><button [class.active]="mode==='local'" (click)="mode='local'">Statistiche mazzo</button><button [class.active]="mode==='comparison'" (click)="tab('comparison')">EDHREC · confronto</button><button [class.active]="mode==='suggestions'" (click)="tab('suggestions')">EDHREC · suggerimenti</button></div>
+ @if(mode==='local'){<div class="toolbar"><label>Analizza<select class="form-select" [ngModel]="scope" (ngModelChange)="changeScope($event)">@for(s of scopes;track s){<option [value]="s">{{zoneNames[s]||s}}</option>}</select></label></div><div class="metric-strip"><div><small>Carte</small><strong>{{metrics.total}}</strong></div><div><small>Terre</small><strong>{{metrics.lands}}</strong></div><div><small>MV medio</small><strong>{{metrics.avg|number:'1.2-2'}}</strong></div><div><small>Possedute</small><strong>{{metrics.covered}}</strong></div><div><small>Valore</small><strong>{{value.price}}</strong></div></div><div class="stats-grid"><div class="panel"><h4>Curva di mana</h4>@for(i of curve;track i){<div class="bar-row"><span>{{i===7?'7+':i}}</span><progress [value]="metrics.curve[i]||0" [max]="peak(metrics.curve)"></progress><span>{{metrics.curve[i]||0}}</span></div>}</div><div class="panel"><h4>Simboli di mana</h4>@for(v of metrics.pips|keyvalue;track v.key){<div class="bar-row"><span>{{v.key}}</span><progress [value]="$any(v.value)" [max]="peak(metrics.pips)"></progress><span>{{v.value}}</span></div>}</div>@for(g of breakdown;track g.key){<div class="panel"><h4>{{g.label}}</h4>@for(v of $any(metrics[g.key])|keyvalue;track v.key){<div class="stat-line"><span>{{v.key}}</span><b>{{v.value}}</b></div>}</div>}</div>}
+ @else{@if(loading){<div class="loading-panel"><div class="spinner-border spinner-border-sm"></div> Caricamento EDHREC e dati delle carte…</div>}@else if(data){
+ <h3>{{commanderNames}}</h3><p class="text-secondary">{{data.source}} · {{data.total??'—'}} mazzi</p><p class="small">{{tags}}</p>
+ <div class="toolbar"><input class="form-control grow" placeholder="Filtra nome" [(ngModel)]="state.query"><select class="form-select compact" [(ngModel)]="state.type">@for(t of types;track t){<option>{{t}}</option>}</select>
+ @if(mode==='comparison'){<select class="form-select compact" [(ngModel)]="state.presence">@for(p of presence;track p){<option>{{p}}</option>}</select>}
+ <select class="form-select compact" [ngModel]="state.view" (ngModelChange)="changeView($event)">@for(v of views;track v){<option>{{v}}</option>}</select><button class="btn btn-secondary" (click)="fetch(true)">Aggiorna</button><button class="btn btn-secondary" (click)="ui.open('Opzioni visualizzazione',columnTpl)">Opzioni visualizzazione</button></div>
+ <div class="toolbar"><span class="text-secondary">{{rows.length}} carte · — = dato assente, non 0%</span>@if(state.selected){<button class="btn btn-secondary ms-auto" (click)="ui.detail(state.selected)">Dettagli carta</button>@if(mode==='suggestions'){<button class="btn btn-primary" (click)="add(state.selected)">+ Aggiungi al Main</button>}}</div>
+ <studio-cards [rows]="rows" [columns]="state.columns" [view]="state.view" [selected]="state.selected?.card?.id||''" (pick)="state.selected=$event" (details)="ui.detail($event)" (menu)="menu($event)"></studio-cards>
+ }@else{<p class="text-secondary">{{status}}</p><button class="btn btn-secondary" (click)="fetch(true)">Riprova</button>}}
+ <ng-template #columnTpl><div class="row g-2">@for(c of availableColumns;track c){<label class="col-6"><input class="form-check-input" type="checkbox" [checked]="state.columns.includes(c)" [disabled]="c==='Nome'" (change)="toggle(c,$event)"> {{c}}</label>}</div><button class="btn btn-primary mt-3" (click)="ui.close()">Chiudi</button></ng-template>
+ <ng-template #compareTpl let-source><studio-compare [source]="source"></studio-compare></ng-template>
+`})
+export class Statistics{
+ @Input() deck:any;ui=inject(Studio);mode='local';data:any;loading=false;status='';views=VIEWS;types=TYPES;presence=['Tutte','Già nel mazzo','Suggerite assenti','Mie carte senza dato EDHREC'];curve=[0,1,2,3,4,5,6,7];
+ scope='Deck';scopes=['Deck','Tutte le zone',...Object.keys(ZONES)];zoneNames:any=ZONES;localData:any;
+ get metrics(){return this.localData?.metrics||this.deck.metrics}get value(){return this.localData?.value||this.deck.value}
+ changeScope(scope:string){this.scope=scope;this.ui.run(async()=>{const r=await this.ui.api('/decks/'+this.deck.id+'/statistics'+params({scope}));if(this.scope===scope)this.localData=r})}
+ breakdown=[{key:'types',label:'Tipi'},{key:'zones',label:'Zone'},{key:'rarities',label:'Rarità'},{key:'color_ids',label:'Identità colori'},{key:'missing',label:'Carte mancanti'}];
+ allColumns=['Nome','Inclusione %','Lift ×','Sinergia %','Mazzi','Nel mazzo','Possedute','Categoria','Tipo','Cardmarket €','Game Changer','Foil €','Stampa','Rarità','MV'];
+ states:any={comparison:{query:'',type:'Tutte',presence:'Tutte',view:'Elenco',selected:null,columns:this.allColumns.slice(0,11)},suggestions:{query:'',type:'Tutte',presence:'Tutte',view:'Elenco',selected:null,columns:this.allColumns.slice(0,11).filter(c=>c!=='Nel mazzo')}};
+ get availableColumns(){return this.mode==="suggestions"?this.allColumns.filter(c=>c!=="Nel mazzo"):this.allColumns}
+ get state(){return this.states[this.mode]}get commanderNames(){return this.deck.entries.filter(e=>e.zone==='Comandante').map(e=>e.card.name).join(' / ')}get tags(){return this.data?.tags?.map(x=>x[0]+' ('+x[1]+')').join(' · ')||''}
+ get rows(){const s=this.state;return (this.data?.[this.mode]||[]).filter(r=>r.name.toLowerCase().includes(s.query.toLowerCase())&&typeMatch(r.card,s.type)&&(this.mode==='suggestions'||s.presence==='Tutte'||s.presence==='Già nel mazzo'&&r.in_deck||s.presence==='Suggerite assenti'&&!r.in_deck||s.presence==='Mie carte senza dato EDHREC'&&r.in_deck&&r.pct==null))}
+ peak(v:any){return Math.max(1,...Object.values(v||{}).map(Number))}
+ tab(mode:string){this.mode=mode;if(!this.data&&!this.loading)this.fetch()}
+ fetch(force=false){if(this.loading)return;this.loading=true;this.ui.run(async()=>{try{this.data=await this.ui.api('/decks/'+this.deck.id+'/edhrec'+params({force}));for(const key of ['comparison','suggestions']){this.states[key].view=this.data.views?.[key]||'Elenco';if(this.data.columns?.[key])this.states[key].columns=this.data.columns[key]}}catch(e:any){this.status=e.message;throw e}finally{this.loading=false}})}
+ changeView(view:string){this.state.view=view;this.ui.run(()=>this.ui.api('/edhrec/view','PUT',{mode:this.mode,view}))}
+ toggle(c:string,e:Event){this.state.columns=(e.target as HTMLInputElement).checked?this.allColumns.filter(x=>x===c||this.state.columns.includes(x)):this.state.columns.filter(x=>x!==c);this.ui.run(()=>this.ui.api('/edhrec/columns','PUT',{mode:this.mode,columns:this.state.columns}))}
+ menu(x:any){this.state.selected=x.entry;this.ui.context(x.event,x.entry.name,[{label:'Dettagli carta e ruling',run:()=>this.ui.detail(x.entry),disabled:!x.entry.card},...(this.mode==='suggestions'?[{label:'+ Aggiungi al Main',run:()=>this.add(x.entry)}]:[])])}
+ add(e:any){this.ui.run(async()=>{if(!e.card)return;const d=await this.ui.api('/decks/'+this.deck.id+'/entries','PUT',{card_id:e.card.id,zone:'Mazzo',quantity:1});this.ui.deck.set(d);this.deck=d;this.localData=null;this.scope="Deck";this.data.suggestions=this.data.suggestions.filter(x=>x.name!==e.name);const r=this.data.comparison.find(x=>x.name===e.name);if(r)r.in_deck=1;this.states.suggestions.selected=null;this.ui.toast('Carta aggiunta')})}
+}

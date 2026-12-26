@@ -1,5 +1,27 @@
-MTG DECK STUDIO WEB — 3.7
+MTG DECK STUDIO WEB — 4.0
 ========================
+
+NOVITÀ 4.0 — WEB APP FLASK + ANGULAR + BOOTSTRAP
+- Backend Flask / Waitress e nuovo frontend Angular 20 + Bootstrap 5.
+  La distribuzione contiene il frontend già compilato: per utilizzare
+  l'app non occorre Node.js. AvviaWeb.bat installa le dipendenze Python
+  se mancanti, poi avvia il server condiviso con il desktop.
+- Interfaccia responsive con dashboard, editor a tab, collezione,
+  mazzi tipici, commander simili, statistiche EDHREC e confronto.
+- Tasto destro o pressione prolungata (circa mezzo secondo) aprono
+  il menu contestuale delle carte e delle zone; tap per selezionare
+  o aprire dettagli; pulsanti ⋯ per le azioni alternative. Il menu
+  diventa un pannello inferiore su smartphone.
+- Tavolo di prova con trascinamento tramite mouse, comandi rapidi,
+  zone consultabili, segnalini, pedine, dadi, mulligan, punti vita,
+  opzioni di automazione e spostamento in cima/fondo biblioteca.
+  Su smartphone usa il menu contestuale Sposta in… per spostare carte.
+- I mazzi, collezione e opzioni sono conservati nel DB comune.
+- Versione desktop invariata. Il server è predisposto per LAN
+  fidata o reverse proxy HTTPS (vedi istruzioni di sicurezza).
+- Sorgente Angular in frontend/; build già disponibile in web_dist/.
+  Per ricompilare: installa Node.js compatibile con Angular 20,
+  esegui npm ci e npm run build dalla cartella frontend.
 
 NOVITÀ 3.7 — TRE VISTE NELLE RACCOMANDAZIONI EDHREC
 - EDHREC confronto e EDHREC suggerimenti: menu Vista con Elenco,
@@ -131,7 +153,7 @@ NOVITÀ 3.1 — TAVOLO DI PROVA (DESKTOP E WEB)
   Aggiorna entrambi i client usando lo stesso pacchetto.
 
 ARCHITETTURA
-Il server Python FastAPI/Uvicorn offre un'interfaccia Web responsive
+Il server Python Flask/Waitress offre un'interfaccia Web responsive
 e API JSON. Il browser esegue il rendering: non è uno streaming
 del desktop e non richiede un client Python sugli altri dispositivi.
 Sul computer host, l'app desktop e il server Web usano lo stesso
@@ -142,7 +164,7 @@ Il server è pensato per un singolo proprietario, con più sessioni.
 Non è ancora un servizio multiutente con dati separati.
 
 1. AVVIO IN RETE LOCALE (WINDOWS)
-- Estrai tutto lo ZIP, inclusa la cartella web, nella cartella
+- Estrai tutto lo ZIP, incluse le cartelle frontend e web_dist, nella cartella
   dell'app. L'app desktop resta avviabile con Avvia.bat.
 - Doppio clic su AvviaWeb.bat. Al primo avvio, installa le
   dipendenze Web (richiede Internet) e imposta una password
@@ -210,7 +232,7 @@ http://127.0.0.1:8000; crea prima la policy Access restrittiva.
 Lascia la password dell'app attiva come ulteriore protezione.
 Non usare contemporaneamente --lan e --https-proxy.
 Il dominio non è configurato dallo ZIP: serve un account e una
-configurazione sul tuo computer. Non esporre Uvicorn direttamente
+configurazione sul tuo computer. Non esporre Waitress direttamente
 a Internet. Il computer host deve rimanere acceso.
 
 4. EVENTUALE PIATTAFORMA PUBBLICA MULTIUTENTE
@@ -240,10 +262,11 @@ Il catalogo, mazzi e collezione rimangono nel database originale.
 Il browser carica le immagini su richiesta, usando URL Scryfall e
 cache locale come fallback; alcune immagini e EDHREC richiedono rete.
 
-La versione Web non è ancora una replica completa di ogni dettaglio
-desktop: per sincronizzare il catalogo completo, configurare le
-colonne avanzate, gestire le stampe più dettagliatamente o usare
-il trascinamento avanzato nel tavolo, resta disponibile Avvia.bat.
+La versione Web riprende le sezioni e i comandi principali del desktop.
+Il trascinamento sul web è tra zone con il mouse; su smartphone usa
+Sposta in… nel menu contestuale. Il riordino preciso di singole
+carte nella stessa corsia e alcune funzioni avanzate di gestione
+stampe restano disponibili nel client desktop.
 I tag dei comandanti sono quelli EDHREC già in cache, oppure
 indicazioni dedotte dal testo chiaramente contrassegnate.
 La prova mazzo Web è isolata per sessione e non altera il mazzo.
@@ -258,6 +281,7 @@ dell'intera cartella dati %LOCALAPPDATA%\MTGDeckStudio.
 Non condividere il file web_auth.json o la cartella dati.
 I test automatici verificano anche le API, password, cookie,
 vincoli di ricerca e la condivisione dello schema SQLite.
-Per eseguire i test Web installa anche httpx:
-    python -m pip install httpx
-    python -m unittest -q
+Per eseguire i test Python: installa requirements.txt e
+requirements-web.txt, poi python -m unittest discover -q.
+Test UI facoltativo: installa Playwright, Chromium e lancia
+python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).

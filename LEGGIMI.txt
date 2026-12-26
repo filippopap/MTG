@@ -1,5 +1,27 @@
-MTG DECK STUDIO — versione 3.7
+MTG DECK STUDIO — versione 4.0
 ============================
+
+NOVITÀ 4.0 — WEB APP FLASK + ANGULAR + BOOTSTRAP
+- Backend Flask / Waitress e nuovo frontend Angular 20 + Bootstrap 5.
+  La distribuzione contiene il frontend già compilato: per utilizzare
+  l'app non occorre Node.js. AvviaWeb.bat installa le dipendenze Python
+  se mancanti, poi avvia il server condiviso con il desktop.
+- Interfaccia responsive con dashboard, editor a tab, collezione,
+  mazzi tipici, commander simili, statistiche EDHREC e confronto.
+- Tasto destro o pressione prolungata (circa mezzo secondo) aprono
+  il menu contestuale delle carte e delle zone; tap per selezionare
+  o aprire dettagli; pulsanti ⋯ per le azioni alternative. Il menu
+  diventa un pannello inferiore su smartphone.
+- Tavolo di prova con trascinamento tramite mouse, comandi rapidi,
+  zone consultabili, segnalini, pedine, dadi, mulligan, punti vita,
+  opzioni di automazione e spostamento in cima/fondo biblioteca.
+  Su smartphone usa il menu contestuale Sposta in… per spostare carte.
+- I mazzi, collezione e opzioni sono conservati nel DB comune.
+- Versione desktop invariata. Il server è predisposto per LAN
+  fidata o reverse proxy HTTPS (vedi istruzioni di sicurezza).
+- Sorgente Angular in frontend/; build già disponibile in web_dist/.
+  Per ricompilare: installa Node.js compatibile con Angular 20,
+  esegui npm ci e npm run build dalla cartella frontend.
 
 NOVITÀ 3.7 — TRE VISTE NELLE RACCOMANDAZIONI EDHREC
 - EDHREC confronto e EDHREC suggerimenti: menu Vista con Elenco,
@@ -628,7 +650,7 @@ NOVITÀ VERSIONE 2.4 — GRIGLIA COMPATTA E PRIORITÀ TIPI
 
 NOVITÀ VERSIONE 3.0 — MTG DECK STUDIO WEB
 - Nuovo AvviaWeb.bat per accedere da browser in rete locale.
-- Backend FastAPI/Uvicorn e database SQLite condiviso con il desktop.
+- Backend Flask/Waitress e database SQLite condiviso con il desktop.
 - Accesso con password, configurazione per collegamento HTTPS
   protetto tramite Tailscale o Cloudflare Tunnel.
 - Leggi GUIDA_WEB.txt per installazione, indirizzo LAN, sicurezza,

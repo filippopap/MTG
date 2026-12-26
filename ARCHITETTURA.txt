@@ -1,24 +1,32 @@
-MTG DECK STUDIO 3.7 — ARCHITETTURA
+MTG DECK STUDIO 4.0 — ARCHITETTURA
 ===================================
-mtg_studio.py / web_server.py: launcher compatibili.
+mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
 services/: EDHREC, mazzi tipici, confronto e statistiche.
 practice/: modello di partita, token, loyalty, automazioni.
 desktop/: schermate Tkinter, tavolo, catalogo, dashboard, comparazione.
 shared/: componenti riutilizzabili, prezzi, anteprime e statistiche.
-webapp/: API FastAPI, autenticazione, sessioni e configurazione.
-web/: frontend statico, web/js/ contiene componenti comuni e moduli per
-      editor, collezione, statistiche, mazzi tipici, compare e partita.
-tests/: test automatici, eseguibili con python -m unittest discover.
+webapp/: Flask, API JSON, autenticazione, sessioni e configurazione.
+webapp/http.py: registrazione delle route Flask e validazione Pydantic.
+frontend/: progetto Angular 20 + Bootstrap 5, package-lock.json.
+  src/app/state.ts: servizio API e stato condiviso.
+  src/app/gesture.ts: direttiva menu contestuali, right click, long tap,
+    soglia movimento, cancellazione e supporto tastiera.
+  src/app/cards.ts: immagini, mana, liste, griglie, dettagli e ruling.
+  src/app/dialogs.ts: modali di importazione, ricerca e layout.
+  src/app/decks.ts: Dashboard ed Editor.
+  src/app/collection.ts: collezione e classifica commander.
+  src/app/statistics.ts: EDHREC e statistiche.
+  src/app/compare.ts: confronto e statistiche dei mazzi.
+  src/app/typical.ts: mazzo tipico e commander simili.
+  src/app/practice.ts: tavolo di prova, comandi, zone, menu e drag.
+  src/styles.css: tema scuro, layout responsive e componenti Bootstrap.
+web_dist/: build Angular già compilata e servita localmente da Flask,
+  senza CDN o Node.js a runtime. Licenze di terze parti incluse.
+tests/: test Python e browser E2E opzionale (Playwright + Chromium).
 
-Desktop e web condividono il modello Rehearsal, SQLite, la risoluzione
-delle pedine, i gruppi/ordinamenti, EDHREC, Compare e il salvataggio
-atomico del mazzo tipico. Il DB rimane nella directory dati dell'utente.
-Non copiare il DB in questa cartella di sorgenti.
-
-Preferenze di visualizzazione del tavolo: practice/options.py.
-Test dei controlli web senza browser: node tests/test_practice_ui.js.
-
-EDHREC: shared/deck_stats.py condivide ordinamento, preferenze di vista e
-confronto; shared/editor_view.py riutilizza CardGrid. Web: statistics.js
-renderizza le tre viste e usa /api/edhrec/view per conservarle.
+Il database SQLite, la configurazione web_auth.json e le cache esistenti
+restano nella stessa cartella dati usata dal desktop. Le API utilizzano
+la stessa logica Python e le stesse preferenze, senza duplicare i dati.
+Per sviluppo frontend: cd frontend, npm ci, npm run build.
+Per sviluppo interattivo: server Flask su 8000, npm start (proxy /api).

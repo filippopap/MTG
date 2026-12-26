@@ -6,11 +6,21 @@ if errorlevel 1 (
 ) else (
     set "PYTHON=py -3"
 )
-%PYTHON% -c "import fastapi,uvicorn,pydantic; assert int(pydantic.__version__.split('.')[0]) >= 2" >nul 2>nul
+%PYTHON% -c "import flask,waitress,pydantic,PIL; assert int(pydantic.__version__.split('.')[0]) >= 2" >nul 2>nul
 if errorlevel 1 (
     echo Primo avvio: installazione delle dipendenze Web.
-    %PYTHON% -m pip install --disable-pip-version-check -r requirements-web.txt
+    %PYTHON% -m pip install --disable-pip-version-check -r requirements.txt -r requirements-web.txt
     if errorlevel 1 goto error
+)
+if not exist "web_dist\index.html" (
+    where npm >nul 2>nul
+    if errorlevel 1 goto error
+    pushd frontend
+    call npm ci
+    if errorlevel 1 goto error
+    call npm run build
+    if errorlevel 1 goto error
+    popd
 )
 echo.
 echo Avvio MTG Deck Studio Web. Lascia aperta questa finestra.
