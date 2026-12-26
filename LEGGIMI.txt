@@ -1,5 +1,47 @@
-MTG DECK STUDIO — versione 4.2
+MTG DECK STUDIO — versione 4.4
 ============================
+
+NOVITÀ 4.4
+- Tre schede Power level / Bracket / Combo, disponibili in desktop e web.
+- Due misure locali distinte: power generale (euristica) e consistenza di
+  avvio (probabilità ipergeometrica di terre, ramp e carte a basso MV).
+- Commander Salt: copia lista, apri sito, importa URL di un risultato già
+  generato (lettura non ufficiale, senza ricalcolo). Il confronto di nomi,
+  quantità e zona commander deve coincidere con il mazzo attuale.
+  In caso di risposta incompatibile, inserisci manualmente il dato.
+- EDH Power Level: apri lista tramite URL; inserisci il risultato manualmente.
+- ScryCheck: API ufficiale opzionale. Richiedi una chiave su
+  https://scrycheck.com/docs/api e configura la variabile d'ambiente
+  SCRYCHECK_API_KEY prima di avviare il programma. In Prompt dei comandi
+  Windows: set "SCRYCHECK_API_KEY=CHIAVE" e poi AvviaWeb.bat (o Avvia.bat).
+  Non salvare la chiave nel codice, nel frontend o nel database.
+  Il proprietario del server può eseguire le richieste API dal web.
+  L'analisi invia la lista e può renderla pubblica: conferma esplicita.
+- I punteggi esterni rimangono separati, con indicazione origine e data.
+  Sono associati al mazzo e alla sua composizione Main/Commander; nessuna
+  migrazione SQLite. Inserimenti manuali non vengono verificati dal sito.
+- Combo: immagini delle carte effettive del mazzo, prerequisiti,
+  mana, passaggi numerati, risultati, link e filtro; web responsive.
+  Le vecchie risposte Commander Spellbook sono ancora utilizzabili,
+  ma per i dettagli di zona occorre una nuova risposta.
+- API esterne: errori espliciti, nessuna stima spacciata per dato remoto.
+
+NOVITÀ 4.3
+- Editor: artwork dei commander accanto al titolo (anche coppie compatibili),
+  scelta commander/partner e rinomina rapida.
+- Terre: il valore tra parentesi indica le MDFC giocabili come terra
+  sul retro; le terre trasformate non sono conteggiate.
+- Power stimato 1–10: analisi euristica di ramp, pescata, interazione,
+  tutor, curva, Game Changer e combo; non è uno standard ufficiale.
+- Bracket indicativo secondo la revisione Wizards del 14/12/2026.
+  Intenzioni, velocità e strategia non sono verificabili automaticamente.
+  Riferimento: https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026
+  API combo: https://backend.commanderspellbook.com/schema/swagger/
+- Cerca combo online: invia nomi e quantità (solo Main e Commander)
+  a Commander Spellbook; cache locale per la stessa lista per 24 ore.
+  Se il servizio non risponde non viene mostrato un falso zero.
+- Nessuna migrazione SQLite necessaria. Prima di sostituire i file
+  chiudere entrambi i programmi e fare un backup del database.
 
 NOVITÀ 4.2
 - Collezione ospite e nuove ricerche carte interrogano Scryfall online,

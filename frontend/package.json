@@ -1,6 +1,6 @@
 {
   "name": "mtg-deck-studio-web",
-  "version": "4.2.0",
+  "version": "4.4.0",
   "private": true,
   "scripts": {"build": "ng build", "start": "ng serve --proxy-config proxy.conf.json", "typecheck": "tsc --noEmit"},
   "dependencies": {

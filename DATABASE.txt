@@ -1,4 +1,4 @@
-MTG DECK STUDIO 4.2 — GUIDA DATABASE SQLITE
+MTG DECK STUDIO 4.4 — GUIDA DATABASE SQLITE
 ==========================================
 
 1. DOVE SI TROVA IL DATABASE
@@ -223,3 +223,9 @@ personale di fallback. Le carte dei mazzi già salvati restano disponibili
 localmente. I metadati recuperati online sono salvati per i riferimenti
 dei mazzi; questo non aggiunge copie possedute alla collezione.
 
+
+
+PUNTEGGI ESTERNI (4.4)
+- meta.key = deck_power:<deck_id>; value JSON con fingerprint e results.
+- I risultati sono separati per provider, associati alla lista Main/Commander.
+- La chiave ScryCheck vive esclusivamente nella variabile d’ambiente SCRYCHECK_API_KEY.

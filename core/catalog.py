@@ -16,7 +16,7 @@ FORMATS = ("Commander", "Modern", "Standard", "Pioneer", "Pauper", "Legacy", "Vi
 def compact(c):
     faces = c.get("card_faces") or []
     return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
-                type=c.get("type_line", ""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
+                type=c.get("type_line", ""), layout=c.get("layout",""), face_types=[f.get("type_line","") for f in faces], art_crop=(c.get("image_uris") or (faces[0].get("image_uris") if faces else {}) or {}).get("art_crop",""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
                 produced_mana=c.get("produced_mana"), cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), set=c.get("set","").upper(),

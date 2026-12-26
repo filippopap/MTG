@@ -9,6 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from werkzeug.serving import make_server
 from PIL import Image,ImageDraw
 from core.catalog import DB
+from services.deck_power import parse_combos
 from tests.test_collection import legal
 from webapp.server import create_app,credential
 
@@ -36,7 +37,7 @@ def main():
         server=make_server("127.0.0.1",0,app,threaded=True);threading.Thread(target=server.serve_forever,daemon=True).start()
         url=f"http://127.0.0.1:{server.server_port}"
         try:
-            with patch("webapp.server.load_comparison",return_value=(fixture,"test","cache")),patch("webapp.server.resolve_cards",return_value=(cards,None)),patch("services.commander_data.EDHREC.get",return_value={"deck":{"commander":["Test Commander"],"commander_v2":[["Test Commander",1]],"cards":{"Lands":[["Test Forest",99]]}}}),sync_playwright() as pw:
+            with patch("services.deck_power.Spellbook.analyze",return_value={"status":"ok","combos":parse_combos({"included":[{"id":"test","uses":[{"card":{"name":"Test Creature"},"quantity":1},{"card":{"name":"Test Commander"},"quantity":1}],"description":"First step.\nRepeat.","easyPrerequisites":"Test condition.","produces":[{"feature":{"name":"Test outcome"}}]}]}),"signals":{}}),patch("webapp.server.load_comparison",return_value=(fixture,"test","cache")),patch("webapp.server.resolve_cards",return_value=(cards,None)),patch("services.commander_data.EDHREC.get",return_value={"deck":{"commander":["Test Commander"],"commander_v2":[["Test Commander",1]],"cards":{"Lands":[["Test Forest",99]]}}}),sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or shutil.which("chromium"),headless=True,args=["--no-sandbox"])
                 errors=[]
                 def login(page):
@@ -48,6 +49,25 @@ def main():
                 login(desktop)
                 expect(desktop.get_by_role("heading",name="Test Deck",exact=True)).to_be_visible()
                 desktop.get_by_role("heading",name="Test Deck",exact=True).click()
+                expect(desktop.get_by_role("heading",name="Test Deck",exact=True)).to_be_visible()
+                expect(desktop.locator(".commander-portrait")).to_have_count(1)
+                desktop.get_by_role("button",name="Rinomina",exact=False).click()
+                desktop.get_by_label("Nome",exact=True).fill("Renamed Deck")
+                desktop.get_by_role("dialog").get_by_role("button",name="Salva",exact=True).click()
+                expect(desktop.get_by_role("heading",name="Renamed Deck",exact=True)).to_be_visible()
+                desktop.locator(".assessment-chip").first.click()
+                expect(desktop.get_by_role("heading",name="Commander Salt",exact=True)).to_be_visible()
+                expect(desktop.get_by_role("heading",name="Consistenza iniziale",exact=True)).to_be_visible()
+                desktop.locator(".analysis-tabs").get_by_role("button",name="Combo",exact=False).click()
+                desktop.get_by_role("button",name="Cerca combo online").click()
+                expect(desktop.get_by_text("Test outcome",exact=True).first).to_be_visible()
+                expect(desktop.locator(".combo-card studio-art")).to_have_count(2)
+                expect(desktop.get_by_role("heading",name="Passaggi",exact=True)).to_be_visible()
+                expect(desktop.get_by_text("First step.",exact=True)).to_be_visible()
+                desktop.get_by_role("dialog").get_by_role("button",name="Chiudi",exact=True).click()
+                desktop.get_by_role("button",name="Rinomina",exact=False).click()
+                desktop.get_by_label("Nome",exact=True).fill("Test Deck")
+                desktop.get_by_role("dialog").get_by_role("button",name="Salva",exact=True).click()
                 expect(desktop.get_by_role("heading",name="Test Deck",exact=True)).to_be_visible()
                 desktop.get_by_role("button",name="EDHREC e statistiche",exact=True).click()
                 desktop.get_by_role("button",name="EDHREC · suggerimenti",exact=True).click()
@@ -110,7 +130,14 @@ def main():
                 expect(desktop.get_by_role("button",name="Salva nei miei mazzi",exact=True)).to_be_enabled()
 
                 mobile=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,device_scale_factor=1)
-                login(mobile);mobile.get_by_role("heading",name="Test Deck",exact=True).tap();expect(mobile.locator(".editor-split")).to_be_visible();mobile.get_by_role("button",name="Test mazzo",exact=True).tap()
+                login(mobile);mobile.get_by_role("heading",name="Test Deck",exact=True).tap();expect(mobile.locator(".editor-split")).to_be_visible()
+                mobile.locator(".assessment-chip").filter(has_text="Combo").tap()
+                mobile.get_by_role("button",name="Cerca combo online").tap()
+                expect(mobile.locator(".combo-card studio-art")).to_have_count(2)
+                expect(mobile.get_by_role("heading",name="Prerequisiti",exact=True)).to_be_visible()
+                assert mobile.evaluate("document.querySelector('.combo-layout').getBoundingClientRect().right <= innerWidth+1"),"Combo layout exceeds mobile viewport"
+                mobile.get_by_role("dialog").get_by_role("button",name="Chiudi",exact=True).tap()
+                mobile.get_by_role("button",name="Test mazzo",exact=True).tap()
                 expect(mobile.get_by_role("button",name="Tieni mano",exact=True)).to_be_visible()
                 mobile.get_by_role("button",name="Tieni mano",exact=True).tap()
                 expect(mobile.get_by_text("Turno 1 · Principale 1",exact=False)).to_be_visible()
@@ -135,5 +162,5 @@ def main():
                 assert not errors,errors
                 browser.close()
         finally:server.shutdown();server.server_close();preview.shutdown()
-    print("Angular/Flask E2E: desktop, EDHREC, Compare, Collection, Average Deck, playtest, right click, mobile real long tap OK")
+    print("Angular/Flask E2E: desktop/mobile deck analysis and combos, EDHREC, Compare, Collection, Average Deck, playtest, right click, mobile real long tap OK")
 if __name__=="__main__":main()

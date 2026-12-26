@@ -43,3 +43,56 @@ studio-art{position:relative}
 .expanded .pile-button{max-width:min(100%,max(22px,calc((100cqh - 48px)*.716)))}
 .expanded .life-strip .expand-toggle{padding:3px 8px;min-height:30px;font-size:12px}
 .gc-inline{color:#ffdc76;margin-left:4px}
+.deck-heading-main{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
+.deck-heading-copy{min-width:0;flex:1}
+.deck-name-row{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.deck-name-row h1{margin-bottom:0}
+.commander-heading-art{display:flex;align-items:stretch;gap:5px;flex-shrink:0}
+.commander-portrait,.commander-add{width:93px;height:110px;border:1px solid var(--bs-border-color,#344359);border-radius:8px;position:relative;overflow:hidden;padding:0;background:#1f303e;color:#a8e8d8}
+.commander-portrait img,.commander-portrait studio-art{width:100%;height:100%;object-fit:cover;display:block}
+.commander-portrait studio-art img{object-fit:cover;height:100%;width:100%}
+.commander-portrait>span{position:absolute;bottom:0;left:0;right:0;background:#111b26dd;font-size:.67rem;padding:3px;line-height:1.1;color:white}
+.commander-add{display:flex;flex-direction:column;justify-content:center;align-items:center;width:45px;border-style:dashed}
+.commander-add.empty-commander{width:93px}
+.commander-add b{font-size:1.6rem}
+.commander-add small{font-size:.65rem}
+.deck-assessment{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}
+.assessment-chip{display:flex;flex-direction:column;text-align:left;background:#20313e;color:#9be5d2;border:1px solid #3c5965;border-radius:6px;padding:4px 10px}
+.assessment-chip small{color:#a7bacb;font-size:.68rem}
+.assessment-chip b{font-size:.88rem}
+.combo-panel{margin-top:10px;padding:14px}
+.combo-text{white-space:pre-wrap}
+@media(max-width:680px){.editor-heading{align-items:flex-start;flex-wrap:wrap}.deck-heading-main{width:100%;gap:8px;align-items:flex-start}.commander-heading-art{gap:3px}.commander-portrait,.commander-add.empty-commander{width:58px;height:82px}.commander-add{height:82px;width:32px}.commander-portrait>span{font-size:.57rem}.deck-heading-copy h1{font-size:1.35rem}.deck-assessment{gap:4px}.assessment-chip{padding:3px 6px}}
+/* Deck analysis: independent ratings and readable illustrated combo cards. */
+.analysis-tabs{position:sticky;top:-16px;z-index:3;margin-top:0;background:#192431}
+.power-score-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px}
+.power-score{display:flex;flex-direction:column;gap:7px;min-width:0;background:#202e3b}
+.power-score h3{margin:0;font-size:17px}
+.score-source,.score-status{color:#b4c7d7;font-size:11px}
+.score-status{display:inline-block;background:#293f4c;border:1px solid #3e5868;border-radius:4px;padding:3px 6px;max-width:100%;width:fit-content}
+.score-value{font-size:35px;font-weight:700;color:#7be0c8;line-height:1.15;letter-spacing:-.03em}
+.score-value small{font-size:14px;color:#a6bbc9;font-weight:500;margin-left:4px}
+.score-value.empty{color:#899aaa}
+.score-line{display:flex;justify-content:space-between;gap:5px;border-bottom:1px solid #405161;padding-bottom:4px;font-size:12px}
+.score-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:5px}
+.score-actions .btn{font-size:12px;white-space:normal}
+.score-form{display:grid;gap:10px;margin:12px 0}
+.combo-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:12px}
+.combo-heading h3{margin:0;line-height:1.3}
+.combo-layout{display:grid;grid-template-columns:minmax(160px,35%) minmax(0,1fr);gap:18px;align-items:start}
+.combo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));gap:9px;align-items:start}
+.combo-card{min-width:0;display:flex;flex-direction:column;gap:4px;text-align:center}
+.combo-card studio-art{position:relative;max-width:170px;margin:auto}
+.combo-card strong{font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.combo-card small{font-size:11px;color:#b1bfcc}
+.combo-content{min-width:0;overflow-wrap:anywhere}
+.combo-section{padding:9px 10px 10px;border-bottom:1px solid #344858;margin-bottom:8px}
+.combo-section h4{font-size:15px;color:#c5d6e0;margin:0 0 7px}
+.combo-list,.combo-steps{padding-left:22px;margin:0}
+.combo-list li,.combo-steps li{padding:3px 0}
+.combo-steps li::marker{font-weight:700;color:#7be0c8}
+.combo-mana{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px;color:#c0d0dd}
+.combo-results{background:#193e37;border:1px solid #396d5e;border-radius:5px;color:#d4f4e5}
+.combo-results h4{color:#8ce5c7}
+.combo-panel .oracle{white-space:normal}
+@media(max-width:680px){.combo-layout{grid-template-columns:1fr;gap:10px}.combo-cards{display:flex;overflow-x:auto;gap:8px;padding-bottom:6px}.combo-card{width:109px;flex:0 0 109px}.combo-heading h3{font-size:15px}.combo-section{padding:8px 4px}.combo-results{padding:10px}.analysis-tabs{top:-10px}}

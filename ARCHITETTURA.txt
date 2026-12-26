@@ -1,8 +1,12 @@
-MTG DECK STUDIO 4.2 — ARCHITETTURA
+MTG DECK STUDIO 4.4 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
 services/: EDHREC, mazzi tipici, confronto e statistiche.
+  power_scores.py: scorer locali, lettura risultati Commander Salt,
+  API ScryCheck e salvataggio per fingerprint nella tabella meta.
+  deck_power.py: MDFC, Game Changer, bracket, stima power e client Commander Spellbook.
+  Cache spellbook_cache accanto al database; nessuna modifica allo schema.
 practice/: modello di partita, token, loyalty, automazioni.
 desktop/: schermate Tkinter, tavolo, catalogo, dashboard, comparazione.
 shared/: componenti riutilizzabili, prezzi, anteprime e statistiche.
@@ -15,6 +19,8 @@ frontend/: progetto Angular 20 + Bootstrap 5, package-lock.json.
   src/app/cards.ts: immagini, mana, liste, griglie, dettagli e ruling.
   src/app/dialogs.ts: modali di importazione, ricerca e layout.
   src/app/decks.ts: Dashboard ed Editor.
+  src/app/analysis.ts: schede power, bracket e combo illustrate.
+  desktop/analysis_ui.py: controparte Tkinter.
   src/app/collection.ts: collezione e classifica commander.
   src/app/statistics.ts: EDHREC e statistiche.
   src/app/compare.ts: confronto e statistiche dei mazzi.

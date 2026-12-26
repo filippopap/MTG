@@ -1,6 +1,6 @@
 import tempfile,unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 from flask.testing import FlaskClient
 from core.catalog import DB
 from tests.test_collection import legal
@@ -25,6 +25,33 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_deck_analysis_access_and_payload(self):
+        did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Analysis","Commander"))
+        self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",1)])
+        self.assertEqual(self.req("POST",f"/api/decks/{did}/analysis",{}).status_code,404)
+        self.login()
+        p=self.client.get(f"/api/decks/{did}").get_json()
+        self.assertEqual(p["analysis"]["combo_status"],"pending")
+        self.assertEqual(p["metrics"]["mdfc_lands"],0)
+        with patch("services.deck_power.Spellbook.analyze",return_value={"status":"ok","combos":[],"signals":{}}):
+            r=self.req("POST",f"/api/decks/{did}/analysis",{})
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.get_json()["combo_status"],"ok")
+        renamed=self.req("PUT",f"/api/decks/{did}",{"name":"Renamed","format":"Commander"})
+        self.assertEqual(renamed.get_json()["name"],"Renamed")
+    def test_external_power_permissions_and_fingerprint(self):
+        did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Power","Commander"))
+        self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",1)])
+        self.login()
+        a=self.client.get(f"/api/decks/{did}").get_json()["analysis"]
+        data={"provider":"salt","action":"manual","fingerprint":a["scores"]["fingerprint"],"value":7.2}
+        r=self.req("POST",f"/api/decks/{did}/power",data);self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(r.get_json()["scores"]["external"]["salt"]["value"],7.2)
+        self.db.add_many(did,[("g","Mazzo",1)])
+        self.assertNotEqual(self.req("POST",f"/api/decks/{did}/power",data).status_code,200)
+        self.assertEqual(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["scores"]["external"],{})
+        self.req("POST","/api/logout",{})
+        self.assertEqual(self.req("POST",f"/api/decks/{did}/power",data).status_code,404)
     def test_auth_csrf_logout(self):
         self.assertEqual(self.client.get("/api/decks").status_code,200)
         self.assertEqual(self.client.post("/api/login",json={"password":"correct horse battery"}).status_code,403)

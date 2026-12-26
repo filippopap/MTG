@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from core.catalog import DB, ROOT, Scryfall, FORMATS, ZONES, ZONE_LABELS, make_import, norm, API
 from core.collection_data import CollectionStore, context_for, candidate_error, commander_group_valid, identity, FORMAT_KEYS, parse_manabox, resolve_import, printing_metadata
 from shared.card_display import market_total, price_text, enrich_cards, load_columns, save_columns, EXTRA_COLUMNS, DEFAULT_HIDDEN
-from shared.card_preview import PreviewService
+from shared.card_preview import PreviewService,commander_art_url
 from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
@@ -23,6 +23,8 @@ from practice.tokens import token_specs, fetch_related, may_have_related
 from practice.metadata import hydrate_loyalty,resolve_token_art,apply_token_art
 from services.deck_compare import commander_search,load_typical,compare_decks,payload_typical,save_typical
 from services.commander_similarity import discover_similar
+from services.deck_power import Spellbook,evaluate,game_changer
+from services.power_scores import PowerScores,fingerprint
 
 ASSETS=Path(__file__).resolve().parents[1]/"web_dist"
 COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
@@ -33,6 +35,15 @@ def hash_password(password,salt):
     return hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=2**14,r=8,p=1,dklen=32).hex()
 def password_ok(password,config):
     return hmac.compare_digest(hash_password(password,config["salt"]),config["hash"])
+
+class PowerForm(BaseModel):
+    provider:str
+    action:str
+    fingerprint:str=Field(max_length=64)
+    value:float|None=None
+    salt:float|None=None
+    bracket:str=Field("",max_length=100)
+    link:str=Field("",max_length=2048)
 
 class Login(BaseModel):
     username:str=Field("admin",max_length=32)
@@ -82,6 +93,8 @@ class GameAction(BaseModel):
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     api=api or Scryfall();legacy_store=CollectionStore(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api)
+    spellbook=Spellbook(db.path.parent/"spellbook_cache")
+    power_scores=PowerScores(db)
     app=Flask(__name__,static_folder=None)
     app.config["MAX_CONTENT_LENGTH"]=MAX_BODY
     if allowed_hosts:app.config["TRUSTED_HOSTS"]=allowed_hosts
@@ -241,14 +254,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             save_columns(prefs(),key,list(dict.fromkeys(["Nome",*data.columns])))
         save_layout(prefs(),settings,key)
         return settings
+    def deck_analysis(did,entries,fmt,remote):
+        a=evaluate(entries,fmt,remote)
+        if a:a["scores"]=power_scores.output(did,entries,scope()=="owner")
+        return a
     def entries_payload(did):
         d=deck(did);entries=db.deck_entries(did);owned=store().counts()
+        if d["format"]=="Commander":entries=[({**c,"game_changer":game_changer(c),"art_crop":commander_art_url(c)},z,q) for c,z,q in entries]
         settings=load_layout(prefs())
         grouped={}
         for zone in ZONES:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings)
-        return {**d,"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
+        return {**d,"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
     catalog_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/catalog/status")
@@ -289,6 +307,22 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"id":did}
     @register(app,"GET","/api/decks/{did}")
     def get_deck(did:int):return entries_payload(did)
+    @register(app,"POST","/api/decks/{did}/analysis")
+    def analyze_deck(did:int):
+        d=deck(did);entries=db.deck_entries(did)
+        if d["format"]!="Commander":raise ValueError("Analisi bracket disponibile per Commander.")
+        return deck_analysis(did,entries,d["format"],spellbook.analyze(entries))
+    @register(app,"POST","/api/decks/{did}/power")
+    def score_deck(did:int,data:PowerForm):
+        d=deck(did,True);entries=db.deck_entries(did)
+        if d["format"]!="Commander" or data.fingerprint!=fingerprint(entries):raise ValueError("Mazzo cambiato o formato non valido.")
+        if data.action=="manual":power_scores.manual(did,entries,data.provider,data.value,data.link,data.salt,data.bracket)
+        elif data.action=="import" and data.provider=="salt":power_scores.from_salt(did,entries,data.link)
+        elif data.action=="analyze" and data.provider=="scrycheck":
+            if scope()!="owner":raise HTTPException(403,"Analisi ScryCheck riservata al proprietario del server.")
+            power_scores.from_scrycheck(did,entries)
+        else:raise ValueError("Operazione scorer non supportata.")
+        return deck_analysis(did,entries,d["format"],spellbook.cached(entries))
     @register(app,"GET","/api/decks/{did}/filter")
     def filter_deck(did:int,q:str=Query("",max_length=1000)):
         deck(did);pred=compile_query(q)
@@ -300,7 +334,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         db.write("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did));return entries_payload(did)
     @register(app,"DELETE","/api/decks/{did}")
     def delete_deck(did:int):
-        deck(did,True);db.write("DELETE FROM decks WHERE id=?",(did,));return {"ok":True}
+        deck(did,True)
+        with db.connect() as c:
+            c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(did),));c.execute("DELETE FROM decks WHERE id=?",(did,))
+        return {"ok":True}
     @register(app,"POST","/api/decks/{did}/duplicate")
     def duplicate(did:int):
         d=deck(did)

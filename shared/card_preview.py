@@ -68,6 +68,14 @@ def preview_metadata(raw):
     return {"images":images,"rulings_uri":raw.get("rulings_uri",""),
             "face_names":[f.get("name","") for f in faces] if len(images)>1 else [raw.get("name","")]}
 
+def commander_art_url(card):
+    """Use Scryfall's artwork crop; old PNG catalog entries use the same printing."""
+    if card.get("art_crop"):return card["art_crop"]
+    url=(card.get("images") or [""])[0] or ""
+    if re.match(r"https://cards\.scryfall\.io/png/(front|back)/",url):
+        return url.replace("/png/","/art_crop/",1).replace(".png",".jpg",1)
+    return ""
+
 class ManaIcons:
     def __init__(self,master,size=20):
         self.master=master;self.size=size;self.icons={};self.strips={}
@@ -185,6 +193,22 @@ class PreviewService:
         if f is None:
             f=self.art_pool.submit(self.load_art,dict(card));self.art_jobs[key]=f
         return f
+    def load_commander_art(self,card):
+        try:
+            url=commander_art_url(card)
+            parsed=urllib.parse.urlsplit(url)
+            if parsed.scheme=="https" and parsed.hostname=="cards.scryfall.io":
+                path=self.cachepath("commander",url,".jpg")
+                if not path.exists():
+                    req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.3","Accept":"image/jpeg"})
+                    with urllib.request.urlopen(req,timeout=12) as res:data=res.read(4_000_001)
+                    if len(data)>4_000_000 or not data.startswith(b"\xff\xd8"):raise ValueError("Artwork non disponibile")
+                    tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_bytes(data);tmp.replace(path)
+                return [str(path)]
+        except Exception:pass
+        return self.load_art(card)
+    def request_commander_art(self,card):
+        return self.art_pool.submit(self.load_commander_art,dict(card))
     def load_art(self,card):
         try:meta=self.metadata(card)
         except Exception:return []

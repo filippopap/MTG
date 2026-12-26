@@ -1,6 +1,7 @@
 """Deck-local statistics plus cache-first EDHREC comparison, without invented data."""
 from __future__ import annotations
 from collections import Counter
+from services.deck_power import land_back
 import math,re,time,webbrowser,urllib.parse
 from shared.card_display import enrich_cards,market_total,price_text
 import tkinter as tk
@@ -18,9 +19,10 @@ COLORS={"W":"#eee5c8","U":"#67a8e7","B":"#a6a4ae","R":"#ec786a","G":"#76b78b","C
 def deck_metrics(entries,owned,scope="Deck"):
     chosen=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
     curve=Counter();types=Counter();pips=Counter();color_ids=Counter();rarities=Counter();quantities=Counter();names={}
-    lands=0;nonland=0;mv_sum=0
+    lands=0;mdfc_lands=0;nonland=0;mv_sum=0
     for card,zone,q in chosen:
         head=card.get("type","").split(" // ")[0].split(" — ")[0]
+        if land_back(card):mdfc_lands+=q
         if "Land" in head:kind="Terre";lands+=q
         else:
             kind=next((it for t,it in [("Creature","Creature"),("Planeswalker","Planeswalker"),("Artifact","Artefatti"),("Enchantment","Incantesimi"),("Instant","Istantanei"),("Sorcery","Stregonerie"),("Battle","Battaglie")] if t in head),"Altro")
@@ -34,7 +36,7 @@ def deck_metrics(entries,owned,scope="Deck"):
         quantities[card["id"]]+=q;names[card["id"]]=card["name"]
     missing=[(names[i],n-owned.get(i,0)) for i,n in quantities.items() if n>owned.get(i,0)]
     total=sum(quantities.values());covered=total-sum(q for _,q in missing)
-    return dict(total=total,distinct=len(quantities),lands=lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in LABELS}))
+    return dict(total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in LABELS}))
 
 def integer(x):
     try:return int(x)
@@ -224,7 +226,7 @@ class DeckStatsWindow(tk.Toplevel):
         scope=next((z for z,label in LABELS.items() if label==self.scope.get()),self.scope.get())
         self.m=deck_metrics(self.entries,self.owned,scope);m=self.m
         value,known,total=market_total([(c,z,q) for c,z,q in self.entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope])
-        for label,v in zip(self.metrics,(m["total"],m["distinct"],m["lands"],f'{m["avg"]:.2f}',f'{m["covered"]}/{m["total"]}', (price_text(value) if known else "—")+f" ({known}/{total})")):label["text"]=str(v)
+        for label,v in zip(self.metrics,(m["total"],m["distinct"],str(m["lands"])+(f" (+{m['mdfc_lands']})" if m["mdfc_lands"] else ""),f'{m["avg"]:.2f}',f'{m["covered"]}/{m["total"]}', (price_text(value) if known else "—")+f" ({known}/{total})")):label["text"]=str(v)
         for t in (self.breakdown,self.missing):t.delete(*t.get_children())
         for cat,values in (("Tipo",m["types"]),("Zona",m["zones"]),("Rarità",m["rarities"]),("Identità colore",{COLOR_LABELS[k]:v for k,v in m["color_ids"].items() if k in COLOR_LABELS})):
             for name,q in values.items():self.breakdown.insert("","end",values=(cat,LABELS.get(name,name),q))

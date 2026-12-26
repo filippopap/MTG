@@ -20,6 +20,10 @@ from core.collection_data import CollectionStore, context_for, candidate_error, 
 from desktop.collection_ui import CollectionPanel
 from desktop.loading_ui import JobTracker, LoadingBanner
 from shared.deck_stats import DeckStatsWindow
+from services.deck_power import Spellbook,evaluate,land_back,game_changer
+from services.power_scores import PowerScores
+from desktop.analysis_ui import AnalysisWindow
+from shared.image_render import render_photo
 from desktop.compare_ui import TypicalPanel,CompareWindow,source_from_deck
 from shared.editor_view import CardGrid,load_layout,save_layout,group_entries
 from practice.tokens import related_token_parts
@@ -35,7 +39,7 @@ class Studio(tk.Tk):
         super().__init__()
         self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set()
         self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
-        self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
+        self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
     def style(self):
         s=ttk.Style(self);s.theme_use("clam")
         s.configure(".",background=PANEL,foreground=TEXT,font=("Segoe UI",10),bordercolor=LINE,fieldbackground=FIELD,lightcolor=LINE,darkcolor=LINE)
@@ -159,13 +163,19 @@ class Studio(tk.Tk):
         self.editor_loading=LoadingBanner(self.editor,"Editor pronto");self.editor_loading.pack(fill="x",padx=4,pady=(3,0))
         head=self.frame(self.editor,padding=(14,9));head.pack(fill="x")
         title_row=self.frame(head);title_row.pack(fill="x")
+        self.commander_header=self.frame(title_row);self.commander_header.pack(side="left",padx=(0,10))
         self.deck_title=ttk.Label(title_row,text="Nessun mazzo selezionato",style="Hero.TLabel");self.deck_title.pack(side="left")
+        self.button(title_row,"Rinomina",self.quick_rename).pack(side="left",padx=8)
         self.button(title_row,"Torna alla dashboard",lambda:self.nav.select(self.dashboard)).pack(side="right")
         self.deck_menu=ttk.Menubutton(title_row,text="Gestisci mazzo  ▾");self.deck_menu.pack(side="right",padx=6)
         menu=tk.Menu(self.deck_menu,tearoff=False)
         for label,cmd in [("Rinomina / formato",self.rename),("Duplica mazzo",self.duplicate),("Elimina mazzo",self.delete_deck)]:menu.add_command(label=label,command=cmd)
         self.deck_menu.configure(menu=menu)
         self.stats=ttk.Label(head,text="Crea o apri un mazzo dalla dashboard.",style="Metric.TLabel");self.stats.pack(anchor="w",pady=(5,8))
+        self.assessment=self.frame(head);self.assessment.pack(fill="x",pady=(0,5))
+        self.assessment_label=ttk.Label(self.assessment,text="",style="Metric.TLabel");self.assessment_label.pack(side="left",padx=(0,8))
+        self.button(self.assessment,"Power / bracket / combo",self.open_analysis).pack(side="left")
+        self.assessment.pack_forget()
         actions=self.frame(head);actions.pack(fill="x")
         self.add_card_btn=self.button(actions,"+ Aggiungi carta",self.open_catalog,True);self.add_card_btn.pack(side="left",padx=(0,5))
         self.button(actions,"Incolla lista",self.import_dialog).pack(side="left",padx=3)
@@ -426,7 +436,44 @@ class Studio(tk.Tk):
         self.refresh_decks(new)
     def delete_deck(self):
         if self.get_deck() and messagebox.askyesno(APP,f"Eliminare il mazzo «{self.deck_map[str(self.deck)]['name']}»? Le carte del catalogo resteranno disponibili.",parent=self):
-            self.db.write("DELETE FROM decks WHERE id=? AND id NOT IN (SELECT deck_id FROM web_deck_owner)",(self.deck,));self.deck=None;self.refresh_decks()
+            with self.db.connect() as c:
+                deleted=c.execute("DELETE FROM decks WHERE id=? AND id NOT IN (SELECT deck_id FROM web_deck_owner)",(self.deck,))
+                if deleted.rowcount:c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(self.deck),))
+            self.deck=None;self.refresh_decks()
+    def quick_rename(self):
+        if not self.get_deck():return
+        old=self.deck_map[str(self.deck)]
+        name=simpledialog.askstring("Rinomina mazzo","Nome del mazzo:",initialvalue=old["name"],parent=self)
+        if name and name.strip():
+            self.db.write("UPDATE decks SET name=?,updated=CURRENT_TIMESTAMP WHERE id=?",(name.strip()[:150],self.deck));self.refresh_decks()
+    def choose_commander(self):
+        self.select_zone("Comandante");self.open_catalog()
+    def update_commander_header(self,cards,fmt):
+        commanders=[c for c,z,q in cards if z=="Comandante"] if fmt in ("Commander","Brawl") else []
+        signature=(self.deck,fmt,tuple(c["id"] for c in commanders))
+        if signature==self.commander_signature:return
+        self.commander_signature=signature
+        for w in self.commander_header.winfo_children():w.destroy()
+        if fmt not in ("Commander","Brawl"):return
+        for c in commanders:
+            b=self.button(self.commander_header,c["name"],lambda card=c:(self.select_zone("Comandante"),self.show_card(card)))
+            b.configure(width=12,compound="top");b.pack(side="left",padx=2)
+            future=self.preview_service.request_commander_art(c)
+            # Each callback owns its own future and widget.
+            def watch(b=b,future=future):
+                if not b.winfo_exists() or future is None:return
+                if not future.done():self.after(100,lambda b=b,future=future,watch=watch:watch(b,future));return
+                try:
+                    path=next((p for p in future.result() if p),None)
+                    if path:b.photo=render_photo(b,path,90,79);b.configure(image=b.photo,text="",width=0)
+                except Exception:pass
+            watch()
+        if len(commanders)<(2 if fmt=="Commander" else 1):
+            self.button(self.commander_header,"+ Partner" if commanders else "+ Commander",self.choose_commander,not commanders).pack(side="left",padx=2)
+    def open_analysis(self):
+        if not self.get_deck():return
+        did=self.deck;d=self.deck_map[str(did)]
+        if d["format"]=="Commander":AnalysisWindow(self,did,d,self.db.deck_entries(did))
     def select_grid_card(self,zone,key):
         if zone!=self.active_zone or key not in self.entries:return
         self.deck_cards.selection_set(key);self.deck_cards.focus(key);self.detail_from_deck()
@@ -448,20 +495,32 @@ class Studio(tk.Tk):
         tree.delete(*tree.get_children());tree._card_rows.clear();self.entries={}
 
         if not self.deck:
-            self.deck_title["text"]="Nessun mazzo selezionato";self.stats["text"]="Crea o apri un mazzo dalla dashboard."
+            self.update_commander_header([],None);self.assessment.pack_forget();self.deck_title["text"]="Nessun mazzo selezionato";self.stats["text"]="Crea o apri un mazzo dalla dashboard."
             for zone,page in self.zone_pages.items():self.zone_tabs.tab(page,text=ZONE_LABELS[zone]+" (0)")
             self.add_card_btn.state(["disabled"]);self.preview.clear();self.apply_editor_view([],{},None,True);return
         self.add_card_btn.state(["!disabled"]);d=self.deck_map[str(self.deck)];self.deck_title["text"]=d["name"]+"  ·  "+d["format"]
-        cards=self.db.deck_entries(self.deck);main=sum(q for c,z,q in cards if z=="Mazzo");cmd=sum(q for c,z,q in cards if z=="Comandante");lands=sum(q for c,z,q in cards if z=="Mazzo" and "Land" in c["type"].split(" // ")[0]);side=sum(q for c,z,q in cards if z=="Sideboard")
+        cards=self.db.deck_entries(self.deck);self.update_commander_header(cards,d["format"]);main=sum(q for c,z,q in cards if z=="Mazzo");cmd=sum(q for c,z,q in cards if z=="Comandante");lands=sum(q for c,z,q in cards if z=="Mazzo" and "Land" in c["type"].split(" // ")[0]);side=sum(q for c,z,q in cards if z=="Sideboard")
         avgcards=[(c,q) for c,z,q in cards if z in ("Mazzo","Comandante") and "Land" not in c["type"].split(" // ")[0]]
         avg=sum(c["cmc"]*q for c,q in avgcards)/max(1,sum(q for c,q in avgcards))
         total=main+cmd;target=f"/100" if d["format"]=="Commander" else ""
-        self.stats["text"]=f"{total}{target} carte  •  {cmd} comandante/i  •  {lands} terre  •  MV {avg:.2f}  •  Side {side}"
+        mdfc=sum(q for c,z,q in cards if z=="Mazzo" and land_back(c));land_label=str(lands)+(f" (+{mdfc})" if mdfc else "")
+        self.stats["text"]=f"{total}{target} carte  •  {cmd} comandante/i  •  {land_label} terre  •  MV {avg:.2f}  •  Side {side}"
         value,known,priced_total=market_total([(c,z,q) for c,z,q in cards if z in ("Mazzo","Comandante")])
         self.stats["text"]+="  •  Cardmarket: "+(price_text(value) if known else "—")+f" ({known}/{priced_total})"
         if d["format"]=="Commander":
             ctx=context_for(cards,"Commander","Mazzo")
             self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
+        a=evaluate(cards,d["format"],self.spellbook.cached(cards))
+        if a:
+            self.assessment.pack(fill="x",pady=(0,5),after=self.stats)
+            self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Bracket indicativo {a['bracket']} ({a['bracket_name']})  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
+            scores=self.power_scores.output(self.deck,cards)
+            value=scores["consistency"]["value"]
+            if value is not None:self.assessment_label["text"]+=f" · Consistenza {value}/10"
+            for k,label in (("salt","Salt"),("edhpower","EDH Power"),("scrycheck","ScryCheck")):
+                if k in scores["external"]:self.assessment_label["text"]+=f" · {label} {scores['external'][k]['value']}/10"
+            cards=[({**c,"game_changer":game_changer(c)},z,q) for c,z,q in cards]
+        else:self.assessment.pack_forget()
         counts=self.collection.counts()
         for zone,page in self.zone_pages.items():self.zone_tabs.tab(page,text=f"{ZONE_LABELS[zone]} ({sum(q for _,z,q in cards if z==zone)})")
         from core.local_query import compile_query
