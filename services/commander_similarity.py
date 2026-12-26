@@ -84,16 +84,17 @@ def related_names(service,commanders,online,progress):
             except Exception:
                 if cached:found.extend(cached.get("names",[]));sources.append("EDHREC (cache precedente)")
     return list(dict.fromkeys(found)),list(dict.fromkeys(sources))
-def discover_similar(db,api,service,commanders,online=True,progress=lambda _:None):
+def discover_similar(db,api,service,commanders,online=True,progress=lambda _:None,candidate_cards=None):
     if not commanders or len(commanders)>2 or any(not eligible_commander(c) for c in commanders):raise ValueError("Seleziona almeno un comandante valido.")
     ref={}
     for c in commanders:ref.update(mechanics(c))
     ids={c["id"] for c in commanders};source_colors=set(x for c in commanders for x in c.get("colors",""))
     progress("Analisi meccaniche e catalogo locale…")
-    candidates={c["id"]:c for row in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0") if eligible_commander(c:=json.loads(row["data"])) and c["id"] not in ids}
+    pool=candidate_cards if candidate_cards is not None else [json.loads(row["data"]) for row in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0")]
+    candidates={c["id"]:c for c in pool if eligible_commander(c) and c["id"] not in ids}
     related,sources=related_names(service,commanders,online,progress)
     explicit={norm(n) for n in related}
-    missing=[n for n in related if not db.find(n)]
+    missing=[n for n in related if not db.find(n)] if candidate_cards is None else []
     if online and missing:
         try:
             progress("Scryfall · dati dei commander simili…")
@@ -110,7 +111,7 @@ def discover_similar(db,api,service,commanders,online=True,progress=lambda _:Non
         return features,sorted(common,key=lambda k:(-ref[k],k)),sim
     # In a partial catalog, supplement mechanical hits with one targeted search.
     local_hits=sum(bool(score(c)[1]) for c in candidates.values())
-    if online and local_hits<30 and ref:
+    if candidate_cards is None and online and local_hits<30 and ref:
         phrases=list(dict.fromkeys(PHRASES.get(k,k.split(" · ")[-1]) for k in sorted(ref,key=lambda k:-ref[k])))[:3]
         if phrases:
             try:

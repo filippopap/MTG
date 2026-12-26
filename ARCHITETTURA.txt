@@ -1,4 +1,4 @@
-MTG DECK STUDIO 4.1 — ARCHITETTURA
+MTG DECK STUDIO 4.2 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
@@ -24,6 +24,15 @@ frontend/: progetto Angular 20 + Bootstrap 5, package-lock.json.
 web_dist/: build Angular già compilata e servita localmente da Flask,
   senza CDN o Node.js a runtime. Licenze di terze parti incluse.
 tests/: test Python e browser E2E opzionale (Playwright + Chromium).
+
+NOVITÀ 4.2
+- Collezione ospite e nuove ricerche carte interrogano Scryfall online,
+  senza usare il catalogo locale come fallback. I dati dei mazzi
+  salvati rimangono nel database condiviso.
+- Nuova guida DATABASE.txt: schema, backup e query SQL amministrative.
+  Puoi associare un account web registrato ai dati desktop esistenti,
+  oppure trasferire mazzi e collezione a un account separato.
+
 
 NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
 - Avvio in modalità ospite. Il catalogo locale completo è consultabile

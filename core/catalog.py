@@ -187,8 +187,18 @@ def parse_list(text):
         rows.append((qty,name,z))
     return rows,invalid
 
-def make_import(db,api,text,online):
+def make_import(db,api,text,online,online_only=False):
     rows,invalid=parse_list(text)
+    if online_only:
+        # Guest imports never resolve missing names against the personal cache.
+        fetched=api.resolve(list(dict.fromkeys(name for _,name,_ in rows))) if rows else []
+        db.upsert(fetched)
+        by_name={}
+        for c in fetched:
+            for n in [c["name"],*c.get("aliases",[])]:
+                if n:by_name[norm(n)]=c
+        return ([(by_name[norm(n)]["id"],z,q,by_name[norm(n)]["name"]) for q,n,z in rows if norm(n) in by_name],
+                [*invalid,*[f"{q} {n} [{z}]" for q,n,z in rows if norm(n) not in by_name]],None)
     missing=list(dict.fromkeys(name for _,name,_ in rows if not db.find(name)))
     error=None
     if missing and online:

@@ -1,0 +1,225 @@
+MTG DECK STUDIO 4.2 — GUIDA DATABASE SQLITE
+==========================================
+
+1. DOVE SI TROVA IL DATABASE
+----------------------------
+Windows: %LOCALAPPDATA%\MTGDeckStudio\studio.sqlite3
+Linux/macOS (default): ~/.local/share/MTGDeckStudio/studio.sqlite3
+
+Non è il database dentro lo ZIP: rimane nella cartella dati del PC.
+web_auth.json, nella stessa cartella, contiene le credenziali hash
+dell'account principale admin (non una password in chiaro).
+Non modificare manualmente hash/salt, non condividere la cartella dati.
+Chiudi app desktop e server prima di qualunque modifica SQL.
+Esegui il backup dell'INTERA cartella MTGDeckStudio (inclusi eventuali
+studio.sqlite3-wal e studio.sqlite3-shm). Non copiare il solo DB con
+il server attivo.
+
+Puoi aprire studio.sqlite3 con DB Browser for SQLite, SQLiteStudio o
+sqlite3 (CLI). In DB Browser: Apri database > Esegui SQL. Per SELECT
+premi Esegui. I blocchi seguenti vanno eseguiti interamente, non una
+riga per volta in ordine casuale. Prima salva/annulla modifiche pendenti.
+Se il programma gestisce da sé le transazioni, ometti BEGIN/COMMIT e usa
+"Scrivi modifiche" soltanto dopo le verifiche, oppure "Annulla modifiche".
+Se compare un errore, interrompi e fai ROLLBACK/Annulla; non continuare.
+
+2. TABELLE E RELAZIONI
+----------------------
+decks         id (PK intero), name, format, updated.
+entries       deck_id -> decks.id; card_id -> cards.id; zone; qty.
+              Chiave composta (deck_id, card_id, zone).
+              Zone: Mazzo, Comandante, Sideboard, Companion, Maybeboard.
+cards         id (normalmente Oracle ID, PK), name, key (nome normalizzato),
+              type, oracle, colors (identità), cmc, rarity, data (JSON).
+              Metadati delle carte, non inventario posseduto. Le carte
+              recuperate online sono memorizzate come cache condivisa
+              per poterle aggiungere ai mazzi e consultare immagini/ruling.
+aliases       key, card_id -> cards.id; nomi alternativi per la ricerca.
+meta          key (PK), value; impostazioni, layout e colonne, JSON o testo.
+              Le preferenze di utenti separati hanno prefisso user:NOME:.
+              web_desktop_account è il nome dell'account web associato
+              ai dati desktop (opzionale, introdotto nella v4.2).
+collection_lots
+              lot_id (PK hash), card_id -> cards.id, qty, details (JSON).
+              Inventario del proprietario, condiviso con l'app desktop.
+              Ogni lotto rappresenta una combinazione di carta/stampa,
+              foil, lingua, condizione, raccoglitore ecc.
+web_users     username (PK minuscolo), salt, hash. Account web registrati.
+              admin non compare qui normalmente: è in web_auth.json.
+web_deck_owner
+              deck_id (PK e FK -> decks.id), scope, editor_key.
+              Nessuna riga per un mazzo del proprietario/desktop.
+              scope = user:NOME per un account separato.
+              scope = common per un mazzo comunitario.
+              editor_key è il riferimento alla sessione ospite autorizzata.
+              NON impostarlo manualmente; non è lo username.
+web_collection
+              owner (user:NOME), lot_id, card_id, qty, details.
+              PK composta (owner, lot_id); collezione di un account
+              separato. Stesso significato di collection_lots.
+              I dati posseduti non sono ricavati dal catalogo cards.
+
+Le chiavi esterne vanno abilitate nella sessione SQL:
+PRAGMA foreign_keys = ON;
+
+Per leggere il DDL reale (autorevole, anche dopo aggiornamenti):
+SELECT name, sql FROM sqlite_master
+WHERE type IN ('table','index') AND sql IS NOT NULL ORDER BY name;
+
+3. TROVARE ACCOUNT, MAZZI E COLLEZIONI
+-------------------------------------
+SELECT username FROM web_users ORDER BY username;
+
+SELECT d.id,d.name,d.format,COALESCE(w.scope,'owner/desktop') AS proprietario
+FROM decks d LEFT JOIN web_deck_owner w ON d.id=w.deck_id
+ORDER BY d.name;
+
+SELECT COUNT(DISTINCT card_id) AS diverse,
+       COALESCE(SUM(qty),0) AS copie FROM collection_lots;
+
+SELECT owner,COUNT(DISTINCT card_id) AS diverse,SUM(qty) AS copie
+FROM web_collection GROUP BY owner;
+
+SELECT value AS account_desktop
+FROM meta WHERE key='web_desktop_account';
+
+4. COLLEGARE IL NUOVO ACCOUNT AI DATI DESKTOP — CONSIGLIATO
+---------------------------------------------------------
+Se hai già creato un account web, puoi renderlo l'account proprietario
+associato al desktop. NON devi spostare i vecchi mazzi/collezione:
+rimangono in decks/entries e collection_lots come prima.
+Il nuovo username e la sua password continuano a funzionare.
+Anche admin mantiene l'accesso di recupero ai medesimi dati: collega
+solo un account che controlli personalmente. Gli altri account restano
+separati. Il nuovo account assume le autorizzazioni del proprietario
+(compreso aggiornamento catalogo) e le preferenze desktop/proprietario.
+
+Esempio: sostituisci SOLO 'filippo' con lo username effettivo registrato
+nella web app. Prima controlla il risultato di SELECT username FROM
+web_users. Il seguente script unisce anche eventuali mazzi e collezione
+già creati nell'account web nuovo; le quantità di lotti identici si
+sommano. Eseguilo una sola volta e dopo il backup. Non cancella carte
+dal catalogo e non altera password.
+
+PRAGMA foreign_keys = ON;
+BEGIN IMMEDIATE;
+DROP TABLE IF EXISTS temp.mtg_target;
+CREATE TEMP TABLE mtg_target AS
+SELECT username, 'user:'||username AS scope
+FROM web_users WHERE username=lower('filippo');
+
+-- Verifica: deve esserci esattamente una riga, con il nome giusto.
+SELECT * FROM mtg_target;
+
+-- I mazzi già creati dal nuovo account diventano visibili nel desktop.
+DELETE FROM web_deck_owner
+WHERE scope IN (SELECT scope FROM mtg_target);
+
+-- Unisci collezione dell'account con quella storica del desktop.
+INSERT INTO collection_lots(lot_id,card_id,qty,details)
+SELECT lot_id,card_id,qty,details FROM web_collection
+WHERE owner IN (SELECT scope FROM mtg_target)
+ON CONFLICT(lot_id) DO UPDATE SET qty=collection_lots.qty+excluded.qty;
+DELETE FROM web_collection WHERE owner IN (SELECT scope FROM mtg_target);
+
+-- Associazione permanente: non richiede modifiche al codice.
+INSERT INTO meta(key,value)
+SELECT 'web_desktop_account',username FROM mtg_target WHERE 1
+ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+SELECT value AS account_desktop FROM meta WHERE key='web_desktop_account';
+COMMIT;
+
+Se lo username non esiste la query mtg_target è vuota: nessun dato
+viene trasferito e nessuna nuova associazione viene creata.
+Ora riavvia desktop e server; esci dalla web app e accedi con il nuovo
+account. Apri Dashboard e Collezione: dovresti trovare i dati storici.
+L'account admin resta un accesso alternativo. Non eseguire il metodo
+alternativo sotto dopo aver scelto questo metodo.
+Attenzione: rimuovere web_desktop_account dal DB annulla l'accesso
+condiviso del nuovo account, ma non annulla l'unione degli inventari
+o dei mazzi; per ripristinare separazione originale usa il backup.
+Non associare un altro utente senza valutare il cambio di accesso.
+
+5. ALTERNATIVA: TRASFERIRE A UN UTENTE SEPARATO (SOLO WEB)
+---------------------------------------------------------
+Se vuoi mantenere separato il nuovo account da admin e desktop,
+puoi invece assegnargli tutti i mazzi storici e spostare la collezione.
+Questo metodo li rimuove dalla vista desktop/admin; il DB conserva
+le carte e i mazzi. NON fare anche il metodo 4. Se c'è già un
+web_desktop_account configurato, usa il backup/consulta la sezione 4
+prima di procedere. I lotti identici verranno sommati. Usa il backup.
+
+PRAGMA foreign_keys = ON;
+BEGIN IMMEDIATE;
+DROP TABLE IF EXISTS temp.mtg_target;
+CREATE TEMP TABLE mtg_target AS
+SELECT username,'user:'||username AS scope FROM web_users
+WHERE username=lower('filippo')
+AND NOT EXISTS (SELECT 1 FROM meta WHERE key='web_desktop_account');
+SELECT * FROM mtg_target;
+
+INSERT INTO web_deck_owner(deck_id,scope,editor_key)
+SELECT d.id,t.scope,NULL FROM decks d CROSS JOIN mtg_target t
+WHERE NOT EXISTS (SELECT 1 FROM web_deck_owner w WHERE w.deck_id=d.id);
+
+INSERT INTO web_collection(owner,lot_id,card_id,qty,details)
+SELECT t.scope,l.lot_id,l.card_id,l.qty,l.details
+FROM collection_lots l CROSS JOIN mtg_target t WHERE 1
+ON CONFLICT(owner,lot_id) DO UPDATE SET qty=web_collection.qty+excluded.qty;
+DELETE FROM collection_lots WHERE EXISTS (SELECT 1 FROM mtg_target);
+COMMIT;
+
+6. ASSEGNARE SOLO UNO O PIU' MAZZI
+-----------------------------------
+Esempio: assegna i mazzi del desktop ID 12 e 15 ad alice
+(utente separato, non l'account associato al desktop).
+Sostituisci gli ID usando SELECT della sezione 3 e il nome reale.
+
+INSERT INTO web_deck_owner(deck_id,scope,editor_key)
+SELECT d.id,'user:'||u.username,NULL FROM decks d CROSS JOIN web_users u
+WHERE d.id IN (12,15) AND u.username=lower('alice')
+AND NOT EXISTS (SELECT 1 FROM web_deck_owner w WHERE w.deck_id=d.id)
+AND NOT EXISTS (SELECT 1 FROM meta
+                WHERE key='web_desktop_account' AND value=u.username);
+
+Per riassegnare un mazzo comune (ID 22) a tale utente:
+UPDATE web_deck_owner
+SET scope='user:alice',editor_key=NULL
+WHERE deck_id=22 AND scope='common'
+AND EXISTS (SELECT 1 FROM web_users WHERE username='alice')
+AND NOT EXISTS (SELECT 1 FROM meta
+                WHERE key='web_desktop_account' AND value='alice');
+
+Per riportare un mazzo ID 12 al proprietario/desktop (operazione
+amministrativa: rendilo accessibile al proprietario, non agli ospiti):
+DELETE FROM web_deck_owner WHERE deck_id=12 AND scope='user:alice';
+
+7. OPERAZIONI QUOTIDIANE / NOTE
+-------------------------------
+-- Leggi le carte di un mazzo:
+SELECT e.zone,e.qty,c.name,c.cmc FROM entries e
+JOIN cards c ON c.id=e.card_id WHERE e.deck_id=12 ORDER BY e.zone,c.name;
+
+-- Rinomina (ID 12):
+UPDATE decks SET name='Nuovo nome',updated=CURRENT_TIMESTAMP WHERE id=12;
+
+-- Leggi la collezione desktop con nomi e stampe:
+SELECT c.name,l.qty,json_extract(l.details,'$.set') AS edizione,l.lot_id
+FROM collection_lots l JOIN cards c ON c.id=l.card_id ORDER BY c.name;
+
+-- Verifica integrità alla fine:
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+
+Non modificare id/lot_id, non eliminare righe cards con riferimenti.
+Per modifiche di carte, legalità, import o copie preferisci l'app.
+Il DB non contiene immagini: si trovano nella cache e/o vengono
+caricate online. Sessioni e partite di prova sono in memoria.
+Le preferenze personali e le partite non appartengono ai mazzi comuni.
+In modalità ospite la ricerca e Collezione interrogano Scryfall online;
+i dati locali non vengono usati come catalogo di scoperta.
+Se Scryfall non risponde viene mostrato un errore, non un elenco
+personale di fallback. Le carte dei mazzi già salvati restano disponibili
+localmente. I metadati recuperati online sono salvati per i riferimenti
+dei mazzi; questo non aggiunge copie possedute alla collezione.
+

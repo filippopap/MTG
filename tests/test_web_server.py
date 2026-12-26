@@ -39,8 +39,13 @@ class WebTests(unittest.TestCase):
         private=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Private","Commander"))
         self.assertEqual(self.client.get("/api/decks").get_json()["decks"],[])
         self.assertEqual(self.client.get(f"/api/decks/{private}").status_code,404)
+        online_card=legal("online","Online Card","Creature","G")
+        self.api.search.return_value=([online_card],"https://api.scryfall.com/cards/search?page=2")
         catalog=self.client.get("/api/collection").get_json()
-        self.assertTrue(catalog["guest"]);self.assertEqual(len(catalog["cards"]),3)
+        self.assertTrue(catalog["guest"]);self.assertEqual([x["card"]["id"] for x in catalog["cards"]],["online"])
+        self.assertEqual(catalog["source"],"Scryfall online");self.assertEqual(catalog["next"],1)
+        self.assertEqual(catalog["stats"],[None,None,0])
+        self.assertIsNone(self.client.get("/api/decks").get_json()["catalog"])
         self.assertTrue(all(c["owned"] is None for c in catalog["cards"]))
         self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":1}).status_code,403)
         common=self.req("POST","/api/decks",{"name":"Guest"}).get_json()["id"]
@@ -63,6 +68,41 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/login",{"username":"Alice","password":"long password 123"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"collection"}).get_json()["view"],"Griglia")
         self.assertEqual(self.client.get("/api/collection").get_json()["cards"][0]["owned"],3)
+    def test_guest_catalog_online_only(self):
+        c=legal("remote","Remote Creature","Creature","R")
+        self.api.search.return_value=([c],None)
+        r=self.client.get("/api/search",params={"q":"t:creature","online":False,"owned":True})
+        self.assertEqual(r.status_code,200,r.text);self.assertEqual([x["card"]["id"] for x in r.get_json()["cards"]],["remote"])
+        self.assertIn("game:paper",self.api.search.call_args.args[0])
+        self.api.search.side_effect=RuntimeError("Scryfall indisponibile")
+        self.assertEqual(self.client.get("/api/collection").status_code,502)
+        self.api.search.side_effect=None
+        d=self.req("POST","/api/decks",{"name":"Guest import","format":"Casual"}).get_json()["id"]
+        self.api.resolve.return_value=[c]
+        r=self.req("POST",f"/api/decks/{d}/import",{"text":"1 Green\n1 Remote Creature","online":False,"commit":True})
+        self.assertEqual(r.status_code,200,r.text);self.assertEqual([x["name"] for x in r.get_json()["recognized"]],["Remote Creature"])
+        self.assertEqual(self.api.resolve.call_args.args[0],["Green","Remote Creature"])
+    def test_desktop_account_link_documented_sql(self):
+        from core.collection_data import CollectionStore,printing_metadata
+        owned=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Legacy","Commander"))
+        CollectionStore(self.db).add([(self.green,printing_metadata(self.green,2))])
+        self.assertEqual(self.req("POST","/api/register",{"username":"filippo","password":"long password 123"}).status_code,201)
+        added=self.req("POST","/api/decks",{"name":"Account deck"}).get_json()["id"]
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":3}).status_code,200)
+        # Execute the SQL exactly as documented, including the guard and merge.
+        doc=(Path(__file__).resolve().parents[1]/"DATABASE.txt").read_text()
+        block=doc.split("4. COLLEGARE",1)[1].split("5. ALTERNATIVA",1)[0].split("PRAGMA foreign_keys = ON;",1)[1].split("COMMIT;",1)[0]
+        with self.db.connect() as con:con.executescript("PRAGMA foreign_keys = ON;"+block+"COMMIT;")
+        self.assertEqual(CollectionStore(self.db).counts()["g"],5)
+        self.assertFalse(self.db.rows("SELECT * FROM web_deck_owner WHERE deck_id=?",(added,)))
+        app=create_app(self.db,credential("correct horse battery"),api=self.api)
+        try:
+            client=app.test_client()
+            r=client.post("/api/login",headers={"X-MTG-Request":"1"},json={"username":"filippo","password":"long password 123"})
+            self.assertTrue(r.get_json()["owner"])
+            self.assertEqual({x["id"] for x in client.get("/api/decks").get_json()["decks"]},{owned,added})
+            self.assertEqual(client.get("/api/collection").get_json()["cards"][0]["owned"],5)
+        finally:app.extensions["studio_preview"].shutdown()
     def test_editor_filter_local(self):
         self.login()
         c=legal("monk","Red Monk","Creature — Monk","R",oracle="Flying",cmc=5)

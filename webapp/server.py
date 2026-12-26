@@ -89,6 +89,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     app.extensions["studio_preview"]=preview
     lock=threading.RLock();auth_lock=threading.Lock()
     owner_name=config.get("username","admin");sessions={};guest_prefs={};attempts=defaultdict(deque);global_attempts=deque();games={}
+    # Optional owner alias configured directly in SQLite by the PC owner.
+    # An unregistered name can never gain owner privileges by registering later.
+    linked=db.rows("SELECT u.username FROM meta m JOIN web_users u ON u.username=m.value WHERE m.key='web_desktop_account'")
+    linked_owner=linked[0]["username"] if linked else None
     app.extensions["studio_db"]=db
     def clean(now):
         for token,(expires,_) in list(sessions.items()):
@@ -104,7 +108,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             sessions.pop(old,None);games.pop(old,None);guest_prefs.pop(old,None)
         sessions[key]=(time.monotonic()+TTL,account)
         g.session_key=key;g.account=account;g.new_token=token
-    def scope():return "owner" if g.account==owner_name else "user:"+g.account if g.account else "common"
+    def scope():return "owner" if g.account and g.account in (owner_name,linked_owner) else "user:"+g.account if g.account else "common"
     def prefs():return Preferences(db,scope(),guest_prefs.setdefault(g.session_key,{}) if not g.account else {})
     def store():return legacy_store if scope()=="owner" else AccountCollection(db,scope())
     def require_account():
@@ -248,7 +252,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     catalog_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/catalog/status")
-    def catalog_status():return {**catalog_job,"count":db.catalog_count()}
+    def catalog_status():
+        return {**catalog_job,"count":db.catalog_count()} if g.account else {"running":False,"message":"Catalogo online Scryfall","error":None,"count":None}
     @register(app,"POST","/api/catalog/update")
     def catalog_update():
         if scope()!="owner":raise HTTPException(403,"Solo amministratore.")
@@ -274,7 +279,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             cmd=next((c for c,z,q in e if z=="Comandante"),None)
             art=(cmd.get("images") or [None])[0] if cmd else None
             rows.append({**dict(d),"commander_art":art,"cards":sum(q for _,_,q in chosen),"commanders":[c["name"] for c,z,q in e if z=="Comandante"],"value":priced(chosen)})
-        return {"decks":rows,"catalog":db.catalog_count()}
+        return {"decks":rows,"catalog":db.catalog_count() if g.account else None}
     @register(app,"POST","/api/decks",status=201)
     def create_deck(data:DeckForm):
         check_fmt(data.format)
@@ -332,7 +337,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             db.move(did,c["id"],data.source,data.target,qty);return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/import")
     def import_deck(did:int,data:ImportForm):
-        deck(did,True);found,missing,error=make_import(db,api,data.text,data.online)
+        deck(did,True);found,missing,error=make_import(db,api,data.text,data.online,online_only=not g.account)
+        if data.commit and not found:raise ValueError("Nessuna carta riconosciuta. Il mazzo non è stato modificato.")
         if data.commit:
             with lock,db.connect() as con:
                 if data.replace:con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
@@ -341,7 +347,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"recognized":[{"name":n,"zone":z,"quantity":q} for _,z,q,n in found],"missing":missing,"error":error,"committed":data.commit}
     @register(app,"GET","/api/search")
     def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000)):
-        check_zone(zone);owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
+        check_zone(zone);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
         if deck_id is not None:
             d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],zone,counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
             if d["format"]=="Commander" and zone!="Comandante":
@@ -349,13 +355,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                 colors=identity(ctx["commanders"])
         pred=lambda c:not ctx or not candidate_error(c,ctx)
         if online and not owned:
-            base=f"({q})" if q.strip() else "game:paper"
+            base=(f"({q}) " if q.strip() else "")+"game:paper"
             if fmt:base+=" f:"+fmt
             if ctx and ctx["fmt"]=="Commander" and zone=="Comandante":base+=" is:commander"
             if zone=="Companion":base+=" keyword:companion"
             if colors is not None:base+=" id:"+(colors.lower() or "c")
             url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":"name","page":page+1})
-            items,nxt=api.search(base,url);db.upsert(items);items=[c for c in items if pred(c)];next_page=page+1 if nxt else None
+            items,nxt=api.search(base,url);items=[c for c in items if pred(c)];db.upsert(items);next_page=page+1 if nxt else None
         else:
             items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
             next_page=page+1 if nxt is not None else None
@@ -370,10 +376,32 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         c=card(cid);paths=preview.load_art(c)
         if face>=len(paths) or not paths[face]:raise HTTPException(404,"Immagine non disponibile.")
         response=send_file(paths[face],mimetype="image/png");response.headers["Cache-Control"]="private, max-age=3600";return response
+    def public_page(q,page,order="name"):
+        url=API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":order,"page":page+1})
+        return api.search(q,url)
     @register(app,"GET","/api/collection")
-    def collection(q:str="",page:int=Query(0,ge=0,le=10000)):
-        owned=store().counts();cards,nxt=db.offline(q,page*100,collection_only=scope()=="owner",collection_scope=scope() if g.account and scope()!="owner" else None)
-        return {"cards":[{"card":c,"owned":owned.get(c["id"],0) if g.account else None} for c in cards],"next":page+1 if nxt is not None else None,"stats":store().stats() if g.account else [db.catalog_count(),None,0],"guest":not g.account}
+    def collection(q:str=Query("",max_length=300),page:int=Query(0,ge=0,le=10000)):
+        if not g.account:
+            cards,nxt=public_page((f"({q}) " if q.strip() else "")+"game:paper",page)
+            db.upsert(cards)
+            return {"cards":[{"card":c,"owned":None} for c in cards],"next":page+1 if nxt else None,"stats":[None,None,0],"guest":True,"source":"Scryfall online"}
+        owned=store().counts();cards,nxt=db.offline(q,page*100,collection_only=scope()=="owner",collection_scope=scope() if scope()!="owner" else None)
+        return {"cards":[{"card":c,"owned":owned.get(c["id"],0)} for c in cards],"next":page+1 if nxt is not None else None,"stats":store().stats(),"guest":False,"source":"Collezione personale"}
+    # Public commander discoveries use a brief online-only cache, never the owner's catalogue.
+    public_commanders_cache={"at":0,"cards":None}
+    public_commanders_lock=threading.Lock()
+    def public_commanders():
+        with public_commanders_lock:
+            if public_commanders_cache["cards"] is not None and time.monotonic()-public_commanders_cache["at"]<600:return public_commanders_cache["cards"]
+            result={};query="game:paper is:commander legal:commander"
+            for page in range(100):
+                cards,nxt=public_page(query,page)
+                for c in cards:
+                    if eligible_commander(c):result[c["id"]]=c
+                if not nxt:break
+            else:raise RuntimeError("Risposta Scryfall incompleta: riprova.")
+            public_commanders_cache.update(at=time.monotonic(),cards=list(result.values()))
+            return public_commanders_cache["cards"]
     @register(app,"POST","/api/collection")
     def add_collection(data:CollectionForm):
         require_account();c=card(data.card_id);store().add([(c,printing_metadata(c,data.quantity))]);return {"ok":True}
@@ -390,14 +418,15 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"recognized":[{"name":c["name"],"quantity":m["quantity"],"set":m.get("set")} for c,m in found],"missing":missing,"unverified":unverified,"errors":errors,"committed":data.commit}
     @register(app,"GET","/api/commanders")
     def commanders(q:str="",owned:bool=True,page:int=Query(0,ge=0,le=500)):
-        owned=owned and bool(g.account);counts=store().counts();all_cards=[json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0")]
+        owned=owned and bool(g.account);counts=store().counts();all_cards=public_commanders() if not g.account else [json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE instr(type,'Legendary')>0 OR instr(lower(oracle),'can be your commander')>0")]
         found=[c for c in all_cards if eligible_commander(c) and (not owned or counts.get(c["id"],0)) and norm(q) in norm(c["name"])]
         ranks,source=edhrec.ranking();ordered=rankings_sort(found,ranks);chunk=ordered[page*50:(page+1)*50]
+        if not g.account:db.upsert(chunk);source="Scryfall online · "+source
         output=[]
         for c in chunk:
             cached,_=edhrec.cached_tags(c,ranks)
             tags=[f"{n} ({q})" for n,q in cached["tags"]] if cached and cached.get("tags") else inferred_tags(c)
-            output.append({"card":c,"owned":counts.get(c["id"],0),"rank":ranks.get(norm(c["name"]),{}),"tags":tags,"tag_source":"EDHREC (cache)" if cached and cached.get("tags") else "Stimati dal testo"})
+            output.append({"card":c,"owned":counts.get(c["id"],0) if g.account else None,"rank":ranks.get(norm(c["name"]),{}),"tags":tags,"tag_source":"EDHREC (cache)" if cached and cached.get("tags") else "Stimati dal testo"})
         return {"cards":output,"source":source,"next":page+1 if len(ordered)>(page+1)*50 else None}
     @register(app,"PUT","/api/edhrec/view")
     def edhrec_view(data:EDHRECViewForm):
@@ -430,9 +459,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(prefs()),"columns":{mode:edh_columns(mode) for mode in edhrec_columns},"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
     @register(app,"GET","/api/typical/commanders")
     def typical_commanders(q:str=Query("",max_length=150),online:bool=True):
+        if not g.account:
+            if not q.strip():return {"cards":[]}
+            safe=q.replace('"','').replace(chr(92),'').replace(chr(10),' ').replace(chr(13),' ')
+            rows,_=public_page('game:paper is:commander legal:commander name:"'+safe+'"',0)
+            rows=[c for c in rows if eligible_commander(c)]
+            rows=sorted(rows,key=lambda c:(norm(c["name"])!=norm(q),not norm(c["name"]).startswith(norm(q)),c["name"].casefold()))[:100]
+            db.upsert(rows);return {"cards":rows}
         return {"cards":commander_search(db,api,q,online)}
     @register(app,"GET","/api/typical/similar")
     def typical_similar(commanders:list[str]=Query(...,max_length=2),online:bool=True):
+        if not g.account:
+            result=discover_similar(db,api,edhrec,[card(cid) for cid in commanders],True,candidate_cards=public_commanders())
+            db.upsert([r["card"] for r in result["rows"]]);result["source"]="Scryfall online · "+result["source"];return result
         return discover_similar(db,api,edhrec,[card(cid) for cid in commanders],online)
     @register(app,"GET","/api/typical")
     def typical(commanders:list[str]=Query(...,max_length=2),force:bool=False):

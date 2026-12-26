@@ -27,7 +27,7 @@ def main():
         d2=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Other Deck","Commander"))
         db.add_many(d2,[("cmd","Comandante",1),("land","Mazzo",30)])
         img=Image.new("RGB",(320,448),"#27454d");dr=ImageDraw.Draw(img);dr.rectangle((12,12,308,436),outline="#8fbdb0",width=4);dr.text((32,40),"TEST IMAGE",fill="white");art=root/"test.png";img.save(art)
-        app=create_app(db,credential("correct horse battery"),api=Mock())
+        api=Mock();api.search.return_value=([creature],None);app=create_app(db,credential("correct horse battery"),api=api)
         preview=app.extensions["studio_preview"]
         preview.load_art=Mock(return_value=[art])
         preview.load=Mock(return_value={"rules":[{"date":"2026-01-01","text":"Test ruling"}],"warnings":[]})

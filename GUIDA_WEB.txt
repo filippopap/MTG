@@ -1,9 +1,18 @@
-MTG DECK STUDIO WEB — 4.1
+MTG DECK STUDIO WEB — 4.2
 ========================
 
+NOVITÀ 4.2
+- Collezione ospite e nuove ricerche carte interrogano Scryfall online,
+  senza usare il catalogo locale come fallback. I dati dei mazzi
+  salvati rimangono nel database condiviso.
+- Nuova guida DATABASE.txt: schema, backup e query SQL amministrative.
+  Puoi associare un account web registrato ai dati desktop esistenti,
+  oppure trasferire mazzi e collezione a un account separato.
+
+
 NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
-- Avvio in modalità ospite. Il catalogo locale completo è consultabile
-  in Collezione; le copie possedute non sono attribuite all'ospite.
+- Avvio in modalità ospite. Dalla 4.2 la sezione Collezione consulta
+  Scryfall online; le copie possedute non sono attribuite all'ospite.
 - Il proprietario accede con nome utente admin e password già configurata.
   Da Accedi > Crea account si registrano altri utenti con collezioni,
   mazzi e preferenze separate. L'account admin conserva i dati desktop.
