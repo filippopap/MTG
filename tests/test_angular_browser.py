@@ -48,7 +48,7 @@ def main():
                 guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
-                expect(desktop.locator(".app-version")).to_have_text("v4.15.0")
+                expect(desktop.locator(".app-version")).to_have_text("v4.16.0")
                 desktop.get_by_role("button",name="+ Cartella",exact=True).click()
                 desktop.get_by_role("dialog").get_by_label("Nome",exact=True).fill("Commander folder")
                 desktop.get_by_role("dialog").get_by_role("button",name="Salva",exact=True).click()
@@ -176,7 +176,7 @@ def main():
                 piece.click(button="right")
                 expect(desktop.get_by_role("menuitem",name="Gioca / risolvi")).to_be_visible()
                 desktop.get_by_role("menuitem",name="Gioca / risolvi").click()
-                expect(desktop.locator(".battle-lane.lands .piece,.battle-lane.creatures .piece")).to_have_count(1)
+                expect(desktop.locator(".battlefield .piece")).to_have_count(1)
                 desktop.locator(".pile-button").first.click(button="right")
                 expect(desktop.get_by_role("menuitem",name="Macina N")).to_be_visible()
                 desktop.get_by_role("menuitem",name="Macina N").click()
@@ -295,7 +295,7 @@ def main():
                 expect(mobile.get_by_role("menuitem",name="Gioca / risolvi")).to_be_visible()
                 assert mobile.locator(".context-menu").bounding_box()["width"]>=380
                 mobile.get_by_role("menuitem",name="Gioca / risolvi").tap()
-                expect(mobile.locator(".battle-lane.lands .piece,.battle-lane.creatures .piece")).to_have_count(1)
+                expect(mobile.locator(".battlefield .piece")).to_have_count(1)
                 mobile.get_by_role("button",name="Estendi schermo",exact=True).tap();expect(mobile.locator(".studio-main.expanded")).to_be_visible();expect(mobile.locator(".studio-nav")).to_have_count(0)
                 assert mobile.evaluate("document.querySelector('.board').getBoundingClientRect().bottom <= innerHeight+2"),"Expanded board exceeds screen"
                 mobile.get_by_role("button",name="Esci da esteso",exact=True).tap()

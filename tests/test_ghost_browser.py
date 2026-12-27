@@ -46,7 +46,7 @@ def main():
                     expect(page.locator(".life-widget")).to_contain_text("Tu · Main Deck")
                     expect(page.locator(".hand .piece-art").first).to_have_attribute("aria-label","Alpha")
                     page.locator(".hand .piece-art").first.dblclick()
-                    expect(page.locator(".creatures .piece-art")).to_have_count(1)
+                    expect(page.locator(".battlefield .piece-art")).to_have_count(1)
                     page.get_by_role("button",name="Prossimo turno · Ghost 1 ▶").click()
                     expect(page.locator(".life-widget")).to_contain_text("Ghost 1 · Ghost Deck")
                     expect(page.locator(".ghost-board .ghost-card[aria-label='Alpha']")).to_have_count(1)

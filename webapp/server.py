@@ -92,6 +92,10 @@ class GameAction(BaseModel):
     sides:int=Field(6,ge=2,le=1000000)
     target:str=""
     lane:str|None=None
+    grid_x:int|None=Field(None,ge=0,le=7)
+    grid_y:int|None=Field(None,ge=0,le=255)
+    auto_stack:bool=False
+    target_uid:int=0
     name:str=Field("",max_length=150)
     kind:str=Field("Creature — Token",max_length=150)
     pt:str=Field("1/1",max_length=30)
@@ -710,15 +714,22 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             current=games.get(session_key(request))
             if not current:raise HTTPException(404,"Avvia un test mazzo.")
             did,g=current;opt=load_automation(prefs());a=data.action;n=data.number
+            if (data.grid_x is None)!=(data.grid_y is None):raise ValueError("Specificare entrambe le coordinate.")
+            grid=(data.grid_x,data.grid_y) if data.grid_x is not None else None
             if a=="keep":g.keep(data.selected,opt["draw_first"])
             elif a=="mulligan":g.mulligan(opt["free_mulligan"])
             elif a=="draw":g.draw(max(1,min(100,n)))
             elif a=="turn":g.next_turn(opt["auto_draw"])
             elif a=="phase":g.next_phase()
             elif a=="untap":g.untap_all()
-            elif a=="play":g.play(data.uid,data.lane)
+            elif a=="play":g.play(data.uid,data.lane,grid=grid,auto_stack=data.auto_stack)
             elif a=="tap":g.toggle_tap(data.uid)
-            elif a=="move":g.move(data.uid,data.target,bottom=data.bottom,field_lane=data.lane)
+            elif a=="move":g.move(data.uid,data.target,bottom=data.bottom,field_lane=data.lane,grid=grid)
+            elif a=="group":g.group_public(data.uid,data.target_uid)
+            elif a=="ungroup":g.ungroup_public(data.uid)
+            elif a=="opponent_tap":g.public_effect(data.uid,"tap")
+            elif a=="opponent_counter":g.public_effect(data.uid,"counter",number=n,name=data.name)
+            elif a=="opponent_move":g.public_effect(data.uid,"move",target=data.target,bottom=data.bottom)
             elif a=="counter":g.counter(data.uid,data.name,n)
             elif a=="life":g.life(data.target,n)
             elif a=="attack":g.attack(data.uid,max(0,n),target=data.target)
