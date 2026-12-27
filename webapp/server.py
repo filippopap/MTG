@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
 from collections import defaultdict, deque
 import atexit
+from io import BytesIO
 from pathlib import Path
 from flask import Flask, Request, request, g, jsonify, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
@@ -25,6 +26,7 @@ from services.deck_compare import commander_search,load_typical,compare_decks,pa
 from services.commander_similarity import discover_similar
 from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
+from services.rule0 import render_rule0
 
 ASSETS=Path(__file__).resolve().parents[1]/"web_dist"
 COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
@@ -40,10 +42,7 @@ class PowerForm(BaseModel):
     provider:str
     action:str
     fingerprint:str=Field(max_length=64)
-    value:float|None=None
-    salt:float|None=None
-    bracket:str=Field("",max_length=100)
-    link:str=Field("",max_length=2048)
+    consent:bool=False
 
 class Login(BaseModel):
     username:str=Field("admin",max_length=32)
@@ -318,13 +317,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def score_deck(did:int,data:PowerForm):
         d=deck(did,True);entries=db.deck_entries(did)
         if d["format"]!="Commander" or data.fingerprint!=fingerprint(entries):raise ValueError("Mazzo cambiato o formato non valido.")
-        if data.action=="manual":power_scores.manual(did,entries,data.provider,data.value,data.link,data.salt,data.bracket)
-        elif data.action=="import" and data.provider=="salt":power_scores.from_salt(did,entries,data.link)
-        elif data.action=="analyze" and data.provider=="scrycheck":
-            if scope()!="owner":raise HTTPException(403,"Analisi ScryCheck riservata al proprietario del server.")
-            power_scores.from_scrycheck(did,entries)
-        else:raise ValueError("Operazione scorer non supportata.")
+        if data.action!="analyze" or not data.consent:raise ValueError("È necessario confermare l'invio della lista per il calcolo diretto.")
+        if scope()!="owner":raise HTTPException(403,"Calcolo esterno riservato al proprietario del server.")
+        power_scores.calculate(did,entries,data.provider)
         return deck_analysis(did,entries,d["format"],spellbook.cached(entries))
+    @register(app,"GET","/api/decks/{did}/rule0")
+    def rule0(did:int,download:bool=False,revision:str=""):
+        d=deck(did);entries=db.deck_entries(did)
+        if d["format"]!="Commander":raise ValueError("Rule 0 disponibile per Commander.")
+        if revision and revision!=fingerprint(entries):raise ValueError("Il mazzo è cambiato: aggiorna la scheda.")
+        a=deck_analysis(did,entries,d["format"],spellbook.cached(entries))
+        response=send_file(BytesIO(render_rule0(d["name"],entries,a,a["scores"])),mimetype="image/png",as_attachment=download,download_name="Rule0_"+str(did)+".png")
+        response.headers["Cache-Control"]="private, no-store"
+        return response
     @register(app,"GET","/api/decks/{did}/filter")
     def filter_deck(did:int,q:str=Query("",max_length=1000)):
         deck(did);pred=compile_query(q)

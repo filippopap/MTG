@@ -528,8 +528,8 @@ class Studio(tk.Tk):
             scores=self.power_scores.output(self.deck,cards)
             value=scores["consistency"]["value"]
             if value is not None:self.assessment_label["text"]+=f" · Consistenza {value}/10"
-            for k,label in (("salt","Salt"),("edhpower","EDH Power"),("scrycheck","ScryCheck")):
-                if k in scores["external"]:self.assessment_label["text"]+=f" · {label} {scores['external'][k]['value']}/10"
+            for k,label in (("edhpower","EDH Power"),("scrycheck","ScryCheck"),("otterly","Otterly")):
+                if k in scores["external"]:self.assessment_label["text"]+=f" · {label} {scores['external'][k]['value']}/{scores['external'][k].get('scale',10)}"
             cards=[({**c,"game_changer":game_changer(c)},z,q) for c,z,q in cards]
         else:self.assessment.pack_forget()
         counts=self.collection.counts()

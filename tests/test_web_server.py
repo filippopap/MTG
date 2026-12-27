@@ -41,17 +41,24 @@ class WebTests(unittest.TestCase):
         self.assertEqual(renamed.get_json()["name"],"Renamed")
     def test_external_power_permissions_and_fingerprint(self):
         did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Power","Commander"))
-        self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",1)])
+        self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",99)])
         self.login()
         a=self.client.get(f"/api/decks/{did}").get_json()["analysis"]
-        data={"provider":"salt","action":"manual","fingerprint":a["scores"]["fingerprint"],"value":7.2}
-        r=self.req("POST",f"/api/decks/{did}/power",data);self.assertEqual(r.status_code,200,r.text)
-        self.assertEqual(r.get_json()["scores"]["external"]["salt"]["value"],7.2)
+        data={"provider":"edhpower","action":"analyze","fingerprint":a["scores"]["fingerprint"],"consent":True}
+        with patch("services.power_scores.calculate_edhpower",return_value={"value":7.2}):
+            self.assertNotEqual(self.req("POST",f"/api/decks/{did}/power",{**data,"action":"manual"}).status_code,200)
+            self.assertNotEqual(self.req("POST",f"/api/decks/{did}/power",{**data,"consent":False}).status_code,200)
+            r=self.req("POST",f"/api/decks/{did}/power",data);self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual(r.get_json()["scores"]["external"]["edhpower"]["value"],7.2)
+        r=self.client.get(f"/api/decks/{did}/rule0",params={"download":True,"revision":data["fingerprint"]})
+        self.assertEqual(r.status_code,200);self.assertEqual(r.mimetype,"image/png");self.assertTrue(r.data.startswith(b"\x89PNG"));self.assertIn("attachment",r.headers["Content-Disposition"])
         self.db.add_many(did,[("g","Mazzo",1)])
         self.assertNotEqual(self.req("POST",f"/api/decks/{did}/power",data).status_code,200)
         self.assertEqual(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["scores"]["external"],{})
+        self.assertNotEqual(self.client.get(f"/api/decks/{did}/rule0",params={"revision":data["fingerprint"]}).status_code,200)
         self.req("POST","/api/logout",{})
         self.assertEqual(self.req("POST",f"/api/decks/{did}/power",data).status_code,404)
+        self.assertEqual(self.client.get(f"/api/decks/{did}/rule0").status_code,404)
     def test_auth_csrf_logout(self):
         self.assertEqual(self.client.get("/api/decks").status_code,200)
         self.assertEqual(self.client.post("/api/login",json={"password":"correct horse battery"}).status_code,403)

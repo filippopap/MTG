@@ -1,5 +1,24 @@
-MTG DECK STUDIO WEB — 4.5
+MTG DECK STUDIO WEB — 4.6
 ========================
+
+NOVITÀ 4.6
+- Power level: schede compatte, dettaglio espandibile, Calcola sulla lista
+  attualmente salvata (Main + Commander, 100 carte). Nessun input Moxfield,
+  URL da incollare o punteggio inserito manualmente.
+- EDH Power Level: calcolatore originale in Chromium headless, senza aprire
+  un sito sul dispositivo dell'utente; installazione iniziale con
+  InstallaEDHPower.bat. Se il sito cambia o interpreta male la lista,
+  il risultato viene rifiutato.
+- ScryCheck e Otterly MTG: API dirette, chiavi sul server; istruzioni e
+  payload in SCORER_API.txt. Otterly supporta solo il singolo commander
+  in questa integrazione. Nel web il calcolo remoto è riservato al
+  proprietario del server. I servizi esterni ricevono la lista su consenso.
+- Commander Salt e vecchi import manuali rimossi: i risultati precedenti
+  non verificati non vengono mostrati. Ogni modifica alla lista invalida
+  i punteggi non più corrispondenti. Nessuna migrazione SQLite.
+- Nuova scheda Rule 0: anteprima e download PNG con comandante/i, colori,
+  bracket indicativo, power locale, punteggi verificati disponibili,
+  statistiche e combo riconosciute. Disponibile desktop e web.
 
 NOVITÀ 4.5
 - Elenco rinominato Elenco dettagliato; preferenze precedenti conservate.
@@ -12,7 +31,7 @@ NOVITÀ 4.5
   anteprime e menu contestuali rimangono disponibili.
 - Nessuna modifica al database richiesta.
 
-NOVITÀ 4.4
+NOVITÀ 4.4 (storico: import manuali rimossi nella 4.6)
 - Tre schede Power level / Bracket / Combo, disponibili in desktop e web.
 - Due misure locali distinte: power generale (euristica) e consistenza di
   avvio (probabilità ipergeometrica di terre, ramp e carte a basso MV).

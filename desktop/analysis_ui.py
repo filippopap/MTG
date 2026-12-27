@@ -1,10 +1,13 @@
 """Desktop counterpart of the web deck analysis panel."""
 import tkinter as tk
-from tkinter import ttk,messagebox,simpledialog
+from tkinter import ttk,messagebox,filedialog
 import webbrowser
 from datetime import datetime
 from services.deck_power import evaluate
-from services.power_scores import PROVIDERS,SALT,EDH_POWER,SCRYCHECK
+from services.power_scores import PROVIDERS,PROVIDER_URLS,PROVIDER_MAX, fingerprint
+from services.rule0 import render_rule0
+from io import BytesIO
+from PIL import Image, ImageTk
 from shared.card_preview import PreviewPanel
 from shared.image_render import render_photo
 
@@ -20,8 +23,8 @@ class AnalysisWindow(tk.Toplevel):
         self.status=ttk.Label(top,text="",style="Muted.TLabel");self.status.pack(side="right")
         self.nb=ttk.Notebook(self);self.nb.pack(fill="both",expand=True,padx=10,pady=(0,10))
         self.power=studio.frame(self.nb,padding=10);self.bracket=studio.frame(self.nb,padding=10);self.combo=studio.frame(self.nb,padding=10)
-        self.nb.add(self.power,text="Power level");self.nb.add(self.bracket,text="Bracket");self.nb.add(self.combo,text="Combo")
-        self.build_power();self.build_bracket();self.build_combos();self.refresh()
+        self.nb.add(self.power,text="Power level");self.nb.add(self.bracket,text="Bracket");self.nb.add(self.combo,text="Combo");self.rule0=studio.frame(self.nb,padding=10);self.nb.add(self.rule0,text="Rule 0")
+        self.build_power();self.build_bracket();self.build_combos();self.build_rule0();self.refresh()
     def button(self,parent,text,fn,accent=False):return self.studio.button(parent,text,fn,accent)
     def text(self,parent):
         f=self.studio.frame(parent);f.pack(fill="both",expand=True)
@@ -39,19 +42,49 @@ class AnalysisWindow(tk.Toplevel):
             else:self.studio.icons.insert(text,str(value)+"\n")
         text.configure(state="disabled");text.yview_moveto(0)
     def build_power(self):
-        top=self.studio.frame(self.power);top.pack(fill="x",pady=(0,8))
-        columns=("Scorer","Valore / 10","Origine","Dettaglio")
-        self.score_tree=ttk.Treeview(top,columns=columns,show="headings",height=5,selectmode="browse")
-        for col,w in zip(columns,(180,100,250,450)):self.score_tree.heading(col,text=col);self.score_tree.column(col,width=w,minwidth=60,stretch=col in ("Origine","Dettaglio"))
-        self.score_tree.pack(fill="x")
-        actions=self.studio.frame(self.power);actions.pack(fill="x",pady=(0,8))
-        self.button(actions,"Copia lista",self.copy_list).pack(side="left",padx=2)
-        self.button(actions,"Apri scorer",self.open_provider).pack(side="left",padx=2)
-        self.button(actions,"Importa Commander Salt",self.import_salt).pack(side="left",padx=2)
-        self.button(actions,"Inserisci punteggio",self.manual).pack(side="left",padx=2)
-        self.button(actions,"Analizza ScryCheck",self.scrycheck,True).pack(side="left",padx=2)
-        ttk.Label(self.power,text="Seleziona uno scorer. Commander Salt importa un risultato già esistente; ScryCheck richiede SCRYCHECK_API_KEY.",style="Muted.TLabel",wraplength=950).pack(anchor="w",pady=(0,5))
-        self.power_text=self.text(self.power)
+        self.score_panel=self.studio.frame(self.power);self.score_panel.pack(fill="x")
+        self.score_rows={};self.expanded=set()
+        for key,name in [("local","Power locale · MTG Deck Studio"),("consistency","Consistenza iniziale · MTG Deck Studio"),*PROVIDERS.items()]:
+            box=self.studio.frame(self.score_panel,padding=6);box.pack(fill="x",pady=3)
+            row=self.studio.frame(box);row.pack(fill="x")
+            ttk.Label(row,text=name,style="Head.TLabel").pack(side="left")
+            value=ttk.Label(row,text="—",style="Metric.TLabel");value.pack(side="left",padx=18)
+            toggle=self.button(row,"Dettagli ▾",lambda k=key:self.toggle_score(k));toggle.pack(side="right",padx=4)
+            btn=None
+            if key in PROVIDERS:btn=self.button(row,"Calcola",lambda k=key:self.calculate(k),True);btn.pack(side="right",padx=4)
+            detail=ttk.Label(box,text="",justify="left",wraplength=950,style="Muted.TLabel")
+            self.score_rows[key]=(value,toggle,btn,detail)
+            if key in PROVIDERS:
+                link=self.button(box,"Fonte ↗",lambda k=key:self.open_provider(k));link.pack_forget()
+                self.score_rows[key]+=(link,)
+    def toggle_score(self,key):
+        row=self.score_rows[key];detail=row[3]
+        if key in self.expanded:
+            self.expanded.remove(key);detail.pack_forget();row[1].configure(text="Dettagli ▾")
+            if len(row)>4:row[4].pack_forget()
+        else:
+            self.expanded.add(key);detail.pack(fill="x",pady=5);row[1].configure(text="Dettagli ▴")
+            if len(row)>4:row[4].pack(anchor="w")
+    def build_rule0(self):
+        bar=self.studio.frame(self.rule0);bar.pack(fill="x",pady=(0,8))
+        self.button(bar,"Scarica PNG",self.download_rule0,True).pack(side="right")
+        ttk.Label(bar,text="Etichetta per la conversazione prepartita",style="Head.TLabel").pack(side="left")
+        self.rule_preview=ttk.Label(self.rule0,anchor="center");self.rule_preview.pack(fill="both",expand=True)
+        self.rule0.bind("<Configure>",lambda e:self.preview_rule0())
+    def preview_rule0(self):
+        if not hasattr(self,"rule_bytes"):return
+        image=Image.open(BytesIO(self.rule_bytes));image.thumbnail((max(120,self.rule0.winfo_width()-30),max(120,self.rule0.winfo_height()-65)))
+        self.rule_image=ImageTk.PhotoImage(image,master=self);self.rule_preview.configure(image=self.rule_image)
+    def update_rule0(self):
+        self.rule_bytes=render_rule0(self.deck["name"],self.entries,self.a,self.scores);self.preview_rule0()
+    def download_rule0(self):
+        if fingerprint(self.studio.db.deck_entries(self.did))!=fingerprint(self.entries):messagebox.showinfo("Rule 0","Il mazzo è cambiato. Riapri la schermata.",parent=self);return
+        path=filedialog.asksaveasfilename(parent=self,defaultextension=".png",initialfile="Rule0_"+str(self.did)+".png",filetypes=[("Immagine PNG","*.png")])
+        if path:
+            try:
+                with open(path,"wb") as file:file.write(self.rule_bytes)
+                self.status["text"]="Etichetta PNG salvata"
+            except OSError as exc:messagebox.showerror("Rule 0",str(exc),parent=self)
     def build_bracket(self):self.bracket_text=self.text(self.bracket)
     def build_combos(self):
         top=self.studio.frame(self.combo);top.pack(fill="x",pady=(0,6))
@@ -78,80 +111,51 @@ class AnalysisWindow(tk.Toplevel):
         self.link_btn=self.button(right,"Apri su Commander Spellbook",self.open_combo);self.link_btn.pack(anchor="e",pady=(0,4))
         self.combo_text=self.text(right)
     def refresh(self):
-        self.a=evaluate(self.entries,"Commander",self.remote);self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_bracket();self.fill_combo_list()
+        self.a=evaluate(self.entries,"Commander",self.remote);self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_bracket();self.fill_combo_list();self.update_rule0()
     def update_power(self):
         a=self.a;v=self.scores["consistency"];external=self.scores["external"]
-        preserve=self.score_tree.selection()
-        self.score_tree.delete(*self.score_tree.get_children())
-        def score(x):return "—" if x is None else f"{x:g}"
-        self.score_tree.insert("","end",iid="local",values=("MTG Deck Studio",score(a["power"]),"Stima locale","Ramp, draw, tutor, curva, interazione, GC, combo"))
-        self.score_tree.insert("","end",iid="consistency",values=("Consistenza iniziale",score(v["value"]),"Modello probabilistico",f"2–4 terre: {v['opening_lands']}% · Ramp: {v['early_ramp']}% · Giocate: {v['early_play']}%"))
+        def score(x,scale=10):return "—" if x is None else f"{x:g}/{scale:g}"
+        self.score_rows["local"][0]["text"]=score(a["power"])
+        self.score_rows["local"][3]["text"]=a["method"]+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
+        self.score_rows["consistency"][0]["text"]=score(v["value"])
+        self.score_rows["consistency"][3]["text"]=v["method"]+f"\n2–4 terre: {v['opening_lands']}% · Ramp: {v['early_ramp']}% · Giocate: {v['early_play']}%"
         for k,name in PROVIDERS.items():
-            r=external.get(k,{})
-            extra=[]
-            if r.get("salt") is not None:extra.append("Salt: "+str(r["salt"]))
-            if r.get("bracket"):extra.append("Bracket: "+str(r["bracket"]))
-            if r.get("win_turn"):extra.append("Turno: "+str(r["win_turn"]))
-            if r.get("incomplete"):extra.append("Lista parziale")
-            if r.get("version"):extra.append("Versione: "+str(r["version"]))
-            if r.get("at"):extra.append(datetime.fromtimestamp(r["at"]).strftime("%d/%m/%Y %H:%M"))
-            self.score_tree.insert("","end",iid=k,values=(name,score(r.get("value")),r.get("mode","Da analizzare")," · ".join(extra) or ("Risultato salvato" if r else "Apri lo scorer / importa risultato")))
-        if preserve and self.score_tree.exists(preserve[0]):self.score_tree.selection_set(preserve[0])
-        else:self.score_tree.selection_set("local")
-        lines=[("Power level locale","title"),(a["method"],None)]
-        if a["combo_status"]!="ok":lines.append(("Combo non ancora verificate: valutazione provvisoria.",None))
-        lines.extend((w,None) for w in a["warnings"])
-        lines.extend((f"{k}: +{x}",None) for k,x in a["components"].items())
-        lines.extend([("Consistenza iniziale","title"),(v["method"],None),("I risultati esterni vengono mostrati separatamente, senza media. Se la lista cambia non sono più associati.",None)])
-        self.write(self.power_text,lines)
+            r=external.get(k,{});row=self.score_rows[k];row[0]["text"]=score(r.get("value"),PROVIDER_MAX[k])
+            row[2].state(["!disabled"] if self.scores["ready"][k] and not self.working else ["disabled"])
+            lines=[r.get("mode","Da calcolare sulla lista attuale")]
+            if not self.scores["ready"][k]:lines.append({"edhpower":"Esegui InstallaEDHPower.bat.","scrycheck":"Configura SCRYCHECK_API_KEY.","otterly":"Configura OTTERLY_API_KEY."}[k])
+            for key,caption in (("bracket","Bracket"),("tier","Categoria"),("win_turn","Turno stimato"),("interval","Intervallo"),("version","Versione"),("recognized","Carte riconosciute")):
+                if r.get(key) is not None:lines.append(caption+": "+str(r[key]))
+            if r.get("at"):lines.append(datetime.fromtimestamp(r["at"]).strftime("%d/%m/%Y %H:%M"))
+            for key,value in r.get("details",{}).items():
+                if value is not None:lines.append(key+": "+str(value)[:1000])
+            row[3]["text"]="\n".join(lines)
     def update_bracket(self):
         a=self.a;lines=[(f"Bracket indicativo {a['bracket']} · {a['bracket_name']}","title"),(a["method"],None),("Regole: "+a["date"],None)]
         lines.extend((w,None) for w in a["warnings"]);lines.append(("Motivi del bracket","heading"))
         lines.extend(("• "+r,None) for r in a["reasons"])
         for k,label in [("gc","Game Changer"),("fast","Mana veloce"),("extra_turns","Turni extra"),("mass_land_denial","Mass land denial")]:lines.append((label+": "+(", ".join(a[k]) or "Nessuno rilevato"),None))
         self.write(self.bracket_text,lines)
-    def selected_provider(self):
-        sel=self.score_tree.selection();return sel[0] if sel else None
-    def copy_list(self):
-        self.clipboard_clear();self.clipboard_append(self.scores["list_text"]);self.status["text"]="Lista copiata"
-    def open_provider(self):
-        k=self.selected_provider()
-        if k not in PROVIDERS:messagebox.showinfo("Scorer","Seleziona una fonte esterna.",parent=self);return
-        r=self.scores["external"].get(k,{})
-        url=r.get("link") or {"salt":SALT,"edhpower":self.scores["edhpower_url"],"scrycheck":SCRYCHECK}[k]
-        webbrowser.open(url)
-    def manual(self):
-        k=self.selected_provider()
-        if k not in PROVIDERS:messagebox.showinfo("Scorer","Seleziona uno scorer esterno.",parent=self);return
-        r=self.scores["external"].get(k,{})
-        num=simpledialog.askfloat(PROVIDERS[k],"Power level (1–10):",initialvalue=r.get("value",7.0),minvalue=1,maxvalue=10,parent=self)
-        if num is None:return
-        salt=None
-        if k=="salt":salt=simpledialog.askfloat(PROVIDERS[k],"Salt score facoltativo (Annulla per omettere):",initialvalue=r.get("salt") or 0,minvalue=0,parent=self)
-        bracket=simpledialog.askstring(PROVIDERS[k],"Bracket facoltativo:",initialvalue=str(r.get("bracket") or ""),parent=self) or ""
-        link=simpledialog.askstring(PROVIDERS[k],"URL risultato facoltativo:",initialvalue=r.get("link",""),parent=self) or ""
-        try:self.service.manual(self.did,self.entries,k,num,link,salt,bracket);self.after_save()
-        except ValueError as exc:messagebox.showerror("Scorer",str(exc),parent=self)
-    def import_salt(self):
+    def open_provider(self,key):
+        webbrowser.open(self.scores["external"].get(key,{}).get("link") or PROVIDER_URLS[key])
+    def calculate(self,key):
         if self.working:return
-        link=simpledialog.askstring("Commander Salt","Incolla URL del risultato (details/deck/…) o ID:",parent=self)
-        if link:self.job("Commander Salt · importazione…",lambda:self.service.from_salt(self.did,self.entries,link),lambda _:self.after_save())
-    def scrycheck(self):
-        if self.working:return
-        if not self.scores["scrycheck_ready"]:messagebox.showinfo("ScryCheck","Configura SCRYCHECK_API_KEY prima di avviare l'app.",parent=self);return
-        if messagebox.askyesno("ScryCheck","ScryCheck riceverà la lista e potrebbe pubblicare l'analisi. Continuare?",parent=self):self.job("ScryCheck · analisi…",lambda:self.service.from_scrycheck(self.did,self.entries),lambda _:self.after_save())
+        if fingerprint(self.studio.db.deck_entries(self.did))!=fingerprint(self.entries):messagebox.showinfo("Scorer","Il mazzo è cambiato. Riapri l'analisi.",parent=self);return
+        note=" La lista può diventare pubblica." if key=="scrycheck" else ""
+        if messagebox.askyesno(PROVIDERS[key],"Inviare nomi e quantità della lista attuale al servizio?"+note,parent=self):
+            self.job(PROVIDERS[key]+" · calcolo…",lambda:self.service.calculate(self.did,self.entries,key),lambda _:self.after_save())
     def after_save(self):
-        self.scores=self.service.output(self.did,self.entries);self.update_power()
+        self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_rule0()
         if self.studio.deck==self.did:self.studio.refresh_entries()
     def job(self,label,fn,render):
         if self.working:return
-        self.working=True;self.status["text"]=label;self.fetch_btn.state(["disabled"])
+        self.working=True;self.status["text"]=label;self.fetch_btn.state(["disabled"]);self.update_power()
         def done(result):
             if not self.winfo_exists():return
-            self.working=False;self.status["text"]="Operazione completata";self.fetch_btn.state(["!disabled"]);render(result)
+            self.working=False;self.status["text"]="Operazione completata";self.fetch_btn.state(["!disabled"]);self.update_power();render(result)
         def fail(exc):
             if not self.winfo_exists():return
-            self.working=False;self.status["text"]="Operazione non riuscita";self.fetch_btn.state(["!disabled"]);messagebox.showerror("Analisi",str(exc),parent=self)
+            self.working=False;self.status["text"]="Operazione non riuscita";self.fetch_btn.state(["!disabled"]);self.update_power();messagebox.showerror("Analisi",str(exc),parent=self)
         self.studio.run_job(label,fn,done,fail,scope=self.studio.editor_loading)
     def fetch(self):
         def done(remote):

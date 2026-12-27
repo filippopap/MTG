@@ -1,10 +1,12 @@
-MTG DECK STUDIO 4.5 — ARCHITETTURA
+MTG DECK STUDIO 4.6 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
 services/: EDHREC, mazzi tipici, confronto e statistiche.
-  power_scores.py: scorer locali, lettura risultati Commander Salt,
-  API ScryCheck e salvataggio per fingerprint nella tabella meta.
+  power_scores.py: scorer locali, API ScryCheck e Otterly MTG,
+  salvataggio atomico per fingerprint nella tabella meta.
+  edhpower_browser.py: calcolatore originale EDH Power Level, Chromium headless.
+  rule0.py: generazione PNG condivisa tra desktop e web.
   deck_power.py: MDFC, Game Changer, bracket, stima power e client Commander Spellbook.
   Cache spellbook_cache accanto al database; nessuna modifica allo schema.
 practice/: modello di partita, token, loyalty, automazioni.
