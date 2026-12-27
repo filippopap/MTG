@@ -1,5 +1,16 @@
-MTG DECK STUDIO — versione 4.16
+MTG DECK STUDIO — versione 4.17
 ============================
+
+NOVITÀ 4.17
+- Campo libero a canvas, coordinate in pixel e snap ogni 5 px. Scorrimento
+  per espandere il campo; sovrapposizioni libere, nessuna corsia o cella grande.
+- Colori del turno: Tu verde petrolio, Ghost 1 viola, Ghost 2 blu, Ghost 3 ambra.
+- Menu Aura/Equipaggiamento: Assegna a permanente… anche su altri giocatori;
+  Rimuovi assegnazione. Le carte assegnate seguono il bersaglio sul campo
+  ma rimangono nella zona del giocatore che le controlla.
+- Quando il bersaglio lascia il campo si rimuove il collegamento grafico.
+  Gli effetti e le regole Magic restano manuali.
+- Desktop e web, nessuna modifica hosting.
 
 NOVITÀ 4.16
 - Unico campo di battaglia per ogni giocatore: griglia libera a 8 colonne, espandibile.
