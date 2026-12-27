@@ -1,5 +1,28 @@
-MTG DECK STUDIO — versione 4.7
+MTG DECK STUDIO — versione 4.10
 ============================
+
+NOVITÀ 4.10
+- Dettagli e ruling: precedente/successiva e swipe orizzontale, nell’ordine della lista di provenienza.
+- Ricerca carte: scorrimento automatico alla scheda selezionata (web).
+- Mazzi tipici: caricamento automatico dopo scelta di un comandante singolo senza opzioni di coppia, oppure di una coppia.
+
+NOVITÀ 4.9
+- Collezione: Altri risultati e Carica tutto (interrompibile); ricerca corrente mantenuta durante la paginazione.
+- Importa/esporta: unico menu con importazione ed esportazione CSV ManaBox.
+- Aggiorna dati carte vicino ad Aggiungi carta, senza duplicare il comando sopra l'elenco.
+- Valore Cardmarket della lista caricata, quantità possedute incluse; numero di copie quotate e avviso per prezzi assenti.
+- Mazzi tipici: valore totale del mazzo, incluso il Commander, e totale della lista filtrata.
+- La valutazione della collezione è indicativa e usa il prezzo di catalogo mostrato per ogni carta, non le singole edizioni del lotto.
+- In modalità ospite, Carica tutto richiede un filtro per non scaricare l'intero catalogo pubblico.
+
+NOVITÀ 4.8
+- Dashboard: cartelle personali/comuni, spostamento dei mazzi, rinomina e rimozione non distruttiva; griglia/elenco.
+- Navigazione: titolo cliccabile, indietro/avanti, collegamenti Ricerca carta e Mazzo tipico con comandante preselezionato.
+- Collezione: esportazione CSV ManaBox, con una riga per lotto e campi disponibili.
+- Aggiorna dati carte: aggiorna il catalogo Scryfall e il prezzo Cardmarket per la stampa esistente, invalida cache immagini e ruling. Dati non disponibili mantengono la stampa precedente.
+- Elenco compatto: icone più ravvicinate, prezzo e quantità in colonne fisse.
+- Aggiornamento automatico e non distruttivo dello schema SQLite, senza spostare il database.
+- Per l'export, i dati mancanti nei lotti precedenti non vengono inventati.
 
 NOVITÀ 4.7
 - Ricerca carte online: sintassi Scryfall e ordinamento per rank EDHREC

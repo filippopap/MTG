@@ -4,7 +4,7 @@ from unittest.mock import patch
 from core.catalog import DB
 from tests.test_studio import card
 from core.collection_data import (CollectionStore,parse_manabox,printing_metadata,resolve_import,
-    candidate_error,context_for,compatible_pair,copy_limit,eligible_commander)
+    candidate_error,context_for,compatible_pair,copy_limit,eligible_commander,needs_commander_choice)
 from services.commander_data import EDHREC,rank_page,rankings_sort,tag_extract
 
 def legal(i,name,kind="Artifact",colors="",oracle="",**kw):
@@ -66,6 +66,13 @@ class CollectionTests(unittest.TestCase):
         self.assertFalse(candidate_error(self.blue,ctx))
         self.assertTrue(candidate_error(self.green,ctx))
         self.assertFalse(eligible_commander(self.ban))
+    def test_typical_autoload_commander_choice(self):
+        self.assertFalse(needs_commander_choice(self.cmd))
+        for keyword in ("Partner","Partner with Other","Friends forever","Choose a Background","Doctor's companion"):
+            self.assertTrue(needs_commander_choice(legal("p","P","Legendary Creature — Human","G",keyword)),keyword)
+        self.assertTrue(needs_commander_choice(legal("d","D","Legendary Creature — Time Lord Doctor","G")))
+        self.assertTrue(needs_commander_choice(legal("b","B","Legendary Enchantment — Background","G")))
+        self.assertFalse(needs_commander_choice(legal("x","X","Legendary Creature — Human","G","Create a token with partner.")))
     def test_rank_and_tags(self):
         with tempfile.TemporaryDirectory() as d:
             ed=EDHREC(d)

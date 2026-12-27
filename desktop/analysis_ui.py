@@ -18,7 +18,7 @@ class AnalysisWindow(tk.Toplevel):
         self.service=studio.power_scores;self.remote=studio.spellbook.cached(entries)
         self.title("Power level, bracket e combo · "+deck["name"]);self.geometry("1180x760");self.minsize(750,500);self.transient(studio)
         self.configure(bg=PANEL);self.working=False;self.cards={c["id"]:c for c,z,q in entries};self.combo_rows=[]
-        top=studio.frame(self,padding=10);top.pack(fill="x")
+        studio.secondary_navigation(self);top=studio.frame(self,padding=10);top.pack(fill="x")
         ttk.Label(top,text=deck["name"],style="Hero.TLabel").pack(side="left")
         self.status=ttk.Label(top,text="",style="Muted.TLabel");self.status.pack(side="right")
         self.nb=ttk.Notebook(self);self.nb.pack(fill="both",expand=True,padx=10,pady=(0,10))
@@ -213,7 +213,7 @@ class AnalysisWindow(tk.Toplevel):
         except Exception:pass
     def details(self,c):
         if not c:return
-        win=tk.Toplevel(self);win.title(c["name"]);win.geometry("660x490");p=PreviewPanel(win,self.studio.preview_service,self.studio.icons,large=True);p.pack(fill="both",expand=True);p.show(c)
+        win=tk.Toplevel(self);win.title(c["name"]);win.geometry("660x490");p=PreviewPanel(win,self.studio.preview_service,self.studio.icons,large=True);p.pack(fill="both",expand=True);p.show(c,sequence=[card for card,z,q in self.entries])
     def open_combo(self):
         sel=self.combo_tree.selection()
         if sel and self.combo_rows[int(sel[0])].get("link"):webbrowser.open(self.combo_rows[int(sel[0])]["link"])

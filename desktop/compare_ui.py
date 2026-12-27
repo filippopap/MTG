@@ -3,9 +3,9 @@ import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 import webbrowser
 from services.deck_compare import commander_search,load_typical,compare_decks,SCOPES,FILTERS,save_typical
-from core.collection_data import commander_group_valid,norm,compatible_pair
+from core.collection_data import commander_group_valid,norm,compatible_pair,needs_commander_choice
 from shared.deck_stats import SUGGEST_TYPES,matches_type,LABELS
-from shared.card_display import price_text,configure_card_list,EXTRA_COLUMNS,EXTRA_WIDTHS,extra_values,column_dialog
+from shared.card_display import price_text,configure_card_list,EXTRA_COLUMNS,EXTRA_WIDTHS,extra_values,column_dialog,market_value_label
 from shared.card_preview import PreviewPanel
 from desktop.loading_ui import LoadingBanner
 from services.commander_similarity import discover_similar
@@ -19,8 +19,8 @@ def identity_cost(card):
 def cost(c):return price_text(c.get("price_eur")) if c.get("price_eur") is not None else "—"
 def selected(tree,rows):
     s=tree.selection();return rows.get(s[0]) if s else None
-def preview_card(preview,c):
-    if c and not c.get("unresolved"):preview.show(c)
+def preview_card(preview,c,rows=None,tree=None):
+    if c and not c.get("unresolved"):preview.show(c,sequence=([rows[k] for k in tree.get_children() if k in rows] if tree is not None else list(rows.values())) if rows is not None else None)
     else:preview.clear()
 def source_from_deck(app,did):
     rows=app.db.rows("SELECT * FROM decks WHERE id=? AND id NOT IN (SELECT deck_id FROM web_deck_owner)",(did,))
@@ -35,7 +35,7 @@ class TypicalPanel(ttk.Frame):
         search=app.frame(self);search.pack(fill="x",pady=8)
         self.query=tk.StringVar();entry=ttk.Entry(search,textvariable=self.query);entry.pack(side="left",fill="x",expand=True);entry.bind("<Return>",lambda e:self.search())
         self.online=tk.BooleanVar(value=True);ttk.Checkbutton(search,text="Online",variable=self.online).pack(side="left",padx=7)
-        app.button(search,"Cerca comandante",self.search,True).pack(side="left")
+        app.button(search,"Cerca comandante",self.search,True).pack(side="left");app.button(search,"Aggiorna dati",lambda:app.refresh_online(list(self.results.values())+list(self.similar_rows.values()),lambda:(self.render_search(),self.render_similar()))).pack(side="left",padx=3)
         choose=app.frame(self);choose.pack(fill="x")
         self.chosen=ttk.Label(choose,text="Seleziona un comandante");self.chosen.pack(side="left",fill="x",expand=True)
         app.button(choose,"Imposta comandante",lambda:self.choose(False)).pack(side="left",padx=2)
@@ -77,10 +77,11 @@ class TypicalPanel(ttk.Frame):
         self.commander_tabs.bind("<<NotebookTabChanged>>",lambda e:self.find_similar() if self.commander_tabs.select()==str(self.similar_page) else None)
 
         self.info=ttk.Label(right,text="Nessun mazzo caricato",style="Metric.TLabel",wraplength=730);self.info.pack(anchor="w",pady=3)
+        self.deck_value=ttk.Label(right,text="",style="Metric.TLabel",wraplength=730);self.deck_value.pack(anchor="w",fill="x",pady=(0,4))
         actions=app.frame(right);actions.pack(fill="x",pady=4)
         self.compare=app.button(actions,"Compare",lambda:CompareWindow(app,self.data),True);self.compare.pack(side="left");self.compare.state(["disabled"])
         self.link=app.button(actions,"Apri EDHREC",lambda:webbrowser.open(self.data["url"]));self.link.pack(side="left",padx=3);self.link.state(["disabled"])
-        app.button(actions,"Aggiorna",lambda:self.load(True)).pack(side="left",padx=3)
+        app.button(actions,"Aggiorna EDHREC",lambda:self.load(True)).pack(side="left",padx=3);app.button(actions,"Dati carte",lambda:app.refresh_online([c for c,z,q in self.data["entries"]] if self.data else [],self.render)).pack(side="left",padx=3)
         self.save_button=app.button(actions,"Salva nei miei mazzi",self.save,True);self.save_button.pack(side="left",padx=3);self.save_button.state(["disabled"])
         self.filter=tk.StringVar();self.kind=tk.StringVar(value="Tutte")
         opts=app.frame(right);opts.pack(fill="x",pady=3)
@@ -99,7 +100,7 @@ class TypicalPanel(ttk.Frame):
         self.deck_grid.canvas.bind("<Double-1>",lambda e:self.select_deck_grid(self.deck_grid.canvas.card_at(e.x,e.y)))
         app.hover.bind(self.tree,lambda row:(self.list_rows.get(row) if not self.list_rows.get(row,{}).get("unresolved") else None))
         self.preview=PreviewPanel(right,app.preview_service,app.icons);self.preview.pack(fill="x",pady=4)
-        self.tree.bind("<<TreeviewSelect>>",lambda e:preview_card(self.preview,selected(self.tree,self.list_rows)))
+        self.tree.bind("<<TreeviewSelect>>",lambda e:preview_card(self.preview,selected(self.tree,self.list_rows),self.list_rows,self.tree))
     def search(self):
         q=self.query.get().strip()
         if not q:return
@@ -111,6 +112,8 @@ class TypicalPanel(ttk.Frame):
     def select_commander(self,mode,key):
         if mode=="search":self.search_selected=key
         else:self.similar_selected=key
+        rows=self.results if mode=="search" else self.similar_rows
+        if key in rows and hasattr(self,"preview"):preview_card(self.preview,rows[key],rows,self.search_tree if mode=="search" else self.similar_tree)
     def choose_grid(self,mode,event):
         grid=self.search_grid if mode=="search" else self.similar_grid
         key=grid.canvas.card_at(event.x,event.y)
@@ -155,6 +158,9 @@ class TypicalPanel(ttk.Frame):
         self.chosen["text"]=" / ".join(c["name"] for c in self.commanders)
         self.similar_seq+=1;self.similar_ref=None;self.similar_data=None;self.similar_selected=None;self.render_similar()
         if self.commander_tabs.select()==str(self.similar_page):self.find_similar()
+        self.maybe_auto_load()
+    def maybe_auto_load(self):
+        if commander_group_valid(self.commanders) and (len(self.commanders)==2 or not needs_commander_choice(self.commanders[0])):self.load()
     def find_similar(self,force=False):
         if not self.commanders:
             self.similar_info["text"]="Seleziona un comandante nella scheda Ricerca.";return
@@ -202,7 +208,7 @@ class TypicalPanel(ttk.Frame):
         messagebox.showinfo("Mazzo salvato","La copia è disponibile nella Dashboard.",parent=self)
     def select_deck_grid(self,key):
         if key and self.tree.exists(key):
-            self.tree.selection_set(key);preview_card(self.preview,self.list_rows.get(key))
+            self.tree.selection_set(key);preview_card(self.preview,self.list_rows.get(key),self.list_rows,self.tree)
     def quick_layout(self,key):
         prefs=load_layout(self.app.db,"typical");prefs[key]=self.quick_vars[key].get();save_layout(self.app.db,prefs,"typical");self.render()
     def render(self):
@@ -216,6 +222,8 @@ class TypicalPanel(ttk.Frame):
         for c,z,q in (self.data["entries"] if self.data else []):
             if norm(self.filter.get()) not in norm(c["name"]) or not matches_type(c,self.kind.get()):continue
             rows[z+":"+c["id"]]=(c,z,q)
+        entries=self.data["entries"] if self.data else []
+        self.deck_value["text"]=("Valore mazzo completo · Cardmarket: "+market_value_label(entries)+(("\nValore lista filtrata: "+market_value_label(rows.values())) if len(rows)!=len(entries) else "")) if entries else ""
         # Keep commander separate, then group the Main with the editor's exact grouping.
         groups=[]
         for zone in ("Comandante","Mazzo"):
@@ -226,7 +234,7 @@ class TypicalPanel(ttk.Frame):
             for k,c,q in group:
                 z=rows[k][1];self.list_rows[k]=c
                 t.insert("","end",iid=k,image=self.app.icons.strip(c.get("mana","")),values=(LABELS[z],q,c["name"],c.get("mana",""),c.get("type") or "Non risolta",owned.get(c["id"],0),*extra_values(c)))
-        if key in rows:t.selection_set(key);preview_card(self.preview,self.list_rows[key])
+        if key in rows:t.selection_set(key);preview_card(self.preview,self.list_rows[key],self.list_rows,self.tree)
         if prefs["view"]=="Elenco dettagliato":
             self.deck_grid.pack_forget();t.master.pack(fill="both",expand=True,before=self.preview)
         else:
@@ -238,7 +246,7 @@ class TypicalPanel(ttk.Frame):
 class CompareWindow(tk.Toplevel):
     def __init__(self,app,source):
         super().__init__(app);self.app=app;self.source=source;self.target=None;self.rows={};self.seq=0
-        self.title("Compare · "+source["name"]);self.geometry("1150x770");self.minsize(820,570)
+        app.secondary_navigation(self);self.title("Compare · "+source["name"]);self.geometry("1150x770");self.minsize(820,570)
         frame=app.frame(self,padding=14);frame.pack(fill="both",expand=True)
         ttk.Label(frame,text="Compare",style="Hero.TLabel").pack(anchor="w")
         ttk.Label(frame,text="A · "+source["name"],style="Head.TLabel").pack(anchor="w",pady=(5,3))
@@ -251,7 +259,7 @@ class CompareWindow(tk.Toplevel):
         self.choice=tk.StringVar(value=next(iter(self.targets),""))
         ttk.Label(bar,text="B").pack(side="left")
         ttk.Combobox(bar,textvariable=self.choice,values=list(self.targets),state="readonly").pack(side="left",fill="x",expand=True,padx=6)
-        app.button(bar,"Compare",self.load,True).pack(side="left")
+        app.button(bar,"Compare",self.load,True).pack(side="left");app.button(bar,"Aggiorna dati carte",lambda:app.refresh_online([c for d in (self.source,self.target) if d for c,z,q in d["entries"]],self.render)).pack(side="left",padx=3)
         self.loading=LoadingBanner(frame,"Seleziona il mazzo B");self.loading.pack(fill="x",pady=5)
         self.summary=ttk.Label(frame,text="Seleziona due liste da confrontare.",style="Metric.TLabel",wraplength=1050);self.summary.pack(anchor="w",pady=6)
         self.scope=tk.StringVar(value="Main + Commander")
@@ -270,7 +278,7 @@ class CompareWindow(tk.Toplevel):
         for status,color in (("Solo A","#e9ae9d"),("Solo B","#79d9be"),("Quantità diverse","#e8c67d"),("Zone diverse","#e8c67d")):self.tree.tag_configure(status,foreground=color)
         self.app.hover.bind(self.tree,lambda row:self.rows.get(row) if not self.rows.get(row,{}).get("unresolved") else None)
         self.preview=PreviewPanel(cards_page,app.preview_service,app.icons);self.preview.pack(fill="x",pady=4)
-        self.tree.bind("<<TreeviewSelect>>",lambda e:preview_card(self.preview,selected(self.tree,self.rows)))
+        self.tree.bind("<<TreeviewSelect>>",lambda e:preview_card(self.preview,selected(self.tree,self.rows),self.rows,self.tree))
         stats_bar=app.frame(stats_page);stats_bar.pack(fill="x",pady=3)
         ttk.Label(stats_bar,text="Categoria").pack(side="left")
         self.stats_filter=tk.StringVar(value="Tutte");self.stats_choice=ttk.Combobox(stats_bar,textvariable=self.stats_filter,values=("Tutte",),state="readonly",width=35);self.stats_choice.pack(side="left",padx=6);self.stats_choice.bind("<<ComboboxSelected>>",lambda e:self.render_stats())

@@ -26,6 +26,8 @@ def partner_name(card):
     return norm(m.group(1).strip()) if m else ""
 def is_doctor(card):
     return is_legendary_creature(card) and type_front(card).split(" — ")[-1].strip()=="Time Lord Doctor"
+def needs_commander_choice(card):
+    return is_background(card) or is_doctor(card) or bool(partner_name(card)) or any(ability(card,k) for k in ("partner","friends forever","choose a background","doctor's companion"))
 def compatible_pair(a,b):
     if not (eligible_commander(a) and eligible_commander(b)) or a["id"]==b["id"]:return False
     if ability(a,"partner") and ability(b,"partner") and not partner_name(a) and not partner_name(b):return True
@@ -102,7 +104,7 @@ def parse_manabox(text):
         if not (name or pid):bad.append(f"Riga {reader.line_num}: nome e ID mancanti");continue
         finish=pick("foil","finish") or "normal"
         finish={"true":"foil","yes":"foil","1":"foil","false":"normal","no":"normal","0":"normal","nonfoil":"normal","non-foil":"normal"}.get(finish.casefold(),finish.casefold())
-        good.append({"name":name,"printing_id":pid,"set":pick("setcode","editioncode").upper(),"set_name":pick("setname","editionname"),"collector":pick("collectornumber","cardnumber","number"),"foil":finish,"language":pick("language","lang"),"condition":pick("condition"),"binder":pick("bindername","binder"),"binder_type":pick("bindertype"),"purchase_price":pick("purchaseprice"),"currency":pick("purchasepricecurrency","purchasecurrency"),"quantity":qty,"line":reader.line_num})
+        good.append({"name":name,"printing_id":pid,"set":pick("setcode","editioncode").upper(),"set_name":pick("setname","editionname"),"collector":pick("collectornumber","cardnumber","number"),"foil":finish,"language":pick("language","lang"),"condition":pick("condition"),"binder":pick("bindername","binder"),"binder_type":pick("bindertype"),"purchase_price":pick("purchaseprice"),"currency":pick("purchasepricecurrency","purchasecurrency"),"manabox_id":pick("manaboxid"),"rarity":pick("rarity"),"misprint":pick("misprint"),"altered":pick("altered"),"quantity":qty,"line":reader.line_num})
     return good,bad
 
 def load_csv(path):
@@ -114,7 +116,7 @@ def load_csv(path):
 from shared.card_display import MARKET_KEYS
 
 def printing_metadata(card,qty=1):
-    return {"name":card["name"],"printing_id":card.get("printing_id",""),"set":card.get("set",""),"set_name":card.get("set_name",""),"collector":card.get("collector",""),"foil":"normal","language":"","condition":"","binder":"","quantity":qty,**{k:card[k] for k in MARKET_KEYS if k in card}}
+    return {"name":card["name"],"printing_id":card.get("printing_id",""),"set":card.get("set",""),"set_name":card.get("set_name",""),"collector":card.get("collector",""),"foil":"normal","language":card.get("lang",""),"rarity":card.get("rarity",""),"condition":"","binder":"","quantity":qty,**{k:card[k] for k in MARKET_KEYS if k in card}}
 
 class CollectionStore:
     def __init__(self,db):
@@ -135,6 +137,7 @@ class CollectionStore:
             if replace:c.execute("DELETE FROM collection_lots")
             for card,meta in rows:
                 identity=[card["id"]]+[str(meta.get(x,"")).casefold() for x in ("printing_id","set","collector","foil","language","condition","binder","purchase_price","currency")]
+                identity.extend(f"{k}:{str(meta[k]).casefold()}" for k in ("misprint","altered") if str(meta.get(k,"")).casefold() in ("true","yes","1"))
                 ident=hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
                 details={k:v for k,v in meta.items() if k not in ("quantity","line")}
                 c.execute("INSERT INTO collection_lots VALUES(?,?,?,?) ON CONFLICT(lot_id) DO UPDATE SET qty=qty+excluded.qty",
@@ -194,3 +197,18 @@ def resolve_import(db,api,parsed,online=True,progress=lambda x:None):
             meta.update({k:card[k] for k in MARKET_KEYS if k in card})
         found.append((card,meta))
     return found,bad,unverified,errors
+
+MANABOX_COLUMNS=("Binder Name","Binder Type","Name","Set code","Set name","Collector number","Foil","Rarity","Quantity","ManaBox ID","Scryfall ID","Purchase price","Misprint","Altered","Condition","Language","Purchase price currency")
+def export_manabox(db,scope="owner"):
+    """ManaBox CSV, one row per stored printing/lot, never substitute another printing."""
+    if scope=="owner":
+        rows=db.rows("SELECT l.details,l.qty,c.data FROM collection_lots l JOIN cards c ON c.id=l.card_id ORDER BY c.name,l.lot_id")
+    else:
+        rows=db.rows("SELECT l.details,l.qty,c.data FROM web_collection l JOIN cards c ON c.id=l.card_id WHERE owner=? ORDER BY c.name,l.lot_id",(scope,))
+    out=io.StringIO(newline="");writer=csv.writer(out);writer.writerow(MANABOX_COLUMNS)
+    for row in rows:
+        m=json.loads(row["details"]);card=json.loads(row["data"])
+        # Legacy imports may lack an exact printing. Do not invent an ID.
+        same=bool(m.get("printing_id") and m["printing_id"]==card.get("printing_id"))
+        writer.writerow([m.get("binder") or "Collezione",m.get("binder_type") or "binder",m.get("name") or card["name"],m.get("set") or (card.get("set","") if same else ""),m.get("set_name") or (card.get("set_name","") if same else ""),m.get("collector") or (card.get("collector","") if same else ""),m.get("foil") or "normal",m.get("rarity") or (card.get("rarity","") if same else ""),row["qty"],m.get("manabox_id",""),m.get("printing_id",""),m.get("purchase_price",""),m.get("misprint",""),m.get("altered",""),m.get("condition",""),m.get("language",""),m.get("currency","")])
+    return out.getvalue()

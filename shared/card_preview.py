@@ -181,6 +181,22 @@ class PreviewService:
             if not raw.get("id"):raise ValueError("Carta non trovata.")
             meta=preview_metadata(raw);meta["url"]=raw.get("scryfall_uri","");self.write_json(path,meta)
             return meta
+    def invalidate(self,card):
+        """Remove cached preview data; next visible image reloads from Scryfall."""
+        key=card.get("id")
+        if not key:return
+        with self.lock:
+            self.jobs.pop(key,None);self.art_jobs.pop(key,None)
+        for kind,suffix in (("meta",".json"),("rules",".json")):
+            try:self.cachepath(kind,key,suffix).unlink(missing_ok=True)
+            except OSError:pass
+        for url in card.get("images") or []:
+            try:self.cachepath("img",url,".png").unlink(missing_ok=True)
+            except OSError:pass
+        url=commander_art_url(card)
+        if url:
+            try:self.cachepath("commander",url,".jpg").unlink(missing_ok=True)
+            except OSError:pass
     def request_art(self,card):
         """Only images; no ruling requests while rendering the table."""
         key=card.get("id")
@@ -252,7 +268,7 @@ from desktop.loading_ui import LoadingBanner
 class PreviewPanel(ttk.Frame):
     """Shared click panel and hover popup; always show local text immediately."""
     def __init__(self,parent,service,icons,large=False):
-        super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None
+        super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None;self.sequence=[];self.on_navigate=None;self.swipe_start=None
         left=ttk.Frame(self,width=230 if large else 132,height=450 if large else 315);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
         self.picture=ttk.Label(left,text="Anteprima",anchor="center",justify="center",wraplength=105);self.picture.pack(fill="both",expand=True)
         self.market_label=ttk.Label(left,text="",anchor="center",style="Metric.TLabel" if large else "Muted.TLabel");self.market_label.pack(fill="x",pady=(3,2))
@@ -263,6 +279,17 @@ class PreviewPanel(ttk.Frame):
         row=ttk.Frame(right);row.pack(fill="x")
         self.title=ttk.Label(row,text="Seleziona una carta",style="Head.TLabel");self.title.pack(side="left",fill="x",expand=True)
         self.link=ttk.Button(row,text="Scryfall",command=self.open_link);self.link.pack(side="right");self.link.state(["disabled"])
+        nav=ttk.Frame(right);nav.pack(fill="x",pady=2)
+        self.prev=ttk.Button(nav,text="‹",width=4,command=lambda:self.step(-1));self.prev.pack(side="left")
+        self.position=ttk.Label(nav,text="—",anchor="center");self.position.pack(side="left",fill="x",expand=True)
+        self.next=ttk.Button(nav,text="›",width=4,command=lambda:self.step(1));self.next.pack(side="right")
+        self.prev.state(["disabled"]);self.next.state(["disabled"])
+        self.picture.bind("<ButtonPress-1>",self.swipe_begin);self.picture.bind("<ButtonRelease-1>",self.swipe_end)
+        actions=ttk.Frame(right);actions.pack(fill="x",pady=2)
+        self.research_btn=ttk.Button(actions,text="Ricerca carta",command=self.jump_research);self.research_btn.pack(side="left")
+        self.typical_btn=ttk.Button(actions,text="Mazzo tipico",command=self.jump_typical);self.typical_btn.pack(side="left",padx=3)
+        self.refresh_btn=ttk.Button(actions,text="Aggiorna dati",command=self.refresh_data);self.refresh_btn.pack(side="left")
+        for b in (self.research_btn,self.typical_btn,self.refresh_btn):b.state(["disabled"])
         if large:
             self.nb=None
             oracle=ttk.Frame(right);oracle.pack(fill="both",expand=True,pady=(5,2))
@@ -278,6 +305,45 @@ class PreviewPanel(ttk.Frame):
         self.status=ttk.Label(right,text="",style="Muted.TLabel",wraplength=430 if large else 490);self.status.pack(anchor="w",fill="x",pady=(4,0))
         self.loading=LoadingBanner(right,"",compact=True);self.loading.pack(fill="x")
         self.bind("<Destroy>",self.on_destroy,add="+")
+    @staticmethod
+    def nav_key(card):
+        return (card or {}).get("_nav_uid") or (card or {}).get("id") or (card or {}).get("name")
+    def update_navigation(self,card):
+        i=next((i for i,c in enumerate(self.sequence) if self.nav_key(c)==self.nav_key(card)),-1) if card else -1
+        self.nav_index=i;self.prev.state(["!disabled"] if i>0 else ["disabled"]);self.next.state(["!disabled"] if 0<=i<len(self.sequence)-1 else ["disabled"])
+        self.position["text"]=f"{i+1} / {len(self.sequence)}" if i>=0 else "—"
+    def step(self,delta):
+        i=getattr(self,"nav_index",-1);j=i+delta
+        if i<0 or not 0<=j<len(self.sequence):return
+        card=self.sequence[j]
+        if self.on_navigate:self.on_navigate(card)
+        else:self.show(card,sequence=self.sequence)
+    def swipe_begin(self,e):
+        self.swipe_start=(e.x_root,e.y_root)
+    def swipe_end(self,e):
+        start=self.swipe_start;self.swipe_start=None
+        if start:
+            dx=e.x_root-start[0];dy=e.y_root-start[1]
+            if abs(dx)>55 and abs(dx)>1.5*abs(dy):self.step(1 if dx<0 else -1)
+    def jump_research(self):
+        app=self._root()
+        if self.card and hasattr(app,"jump_research"):
+            win=self.winfo_toplevel()
+            if win is not app and win.grab_current()==win:win.grab_release()
+            app.jump_research(self.card)
+    def jump_typical(self):
+        app=self._root()
+        if self.card and hasattr(app,"jump_typical"):
+            win=self.winfo_toplevel()
+            if win is not app and win.grab_current()==win:win.grab_release()
+            app.jump_typical([self.card])
+    def refresh_data(self):
+        if self.card and hasattr(self._root(),"refresh_online"):
+            c=self.card
+            def done():
+                if self.winfo_exists():
+                    self.card=None;self.show(c,getattr(self,"extra",""))
+            self._root().refresh_online([c],done)
     def ruling_title(self,text):
         if self.nb:self.nb.tab(1,text=text)
         else:self.rules_title["text"]=text
@@ -287,16 +353,25 @@ class PreviewPanel(ttk.Frame):
     def replace(self,t,text):
         t.configure(state="normal");t.delete("1.0","end");self.icons.insert(t,text);t.configure(state="disabled");t.yview_moveto(0)
     def clear(self):
-        self.cm.state(["disabled"]);self.ct.state(["disabled"]);self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
-    def show(self,card,extra=""):
+        self.sequence=[];self.on_navigate=None;self.update_navigation(None)
+        self.cm.state(["disabled"]);self.ct.state(["disabled"]);
+        for b in (self.research_btn,self.typical_btn,self.refresh_btn):b.state(["disabled"])
+        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
+    def show(self,card,extra="",sequence=None,on_navigate=None):
         if not card:self.clear();return
+        if sequence is not None:
+            self.sequence=[c for c in sequence if c and not c.get("unresolved")];self.on_navigate=on_navigate
+        elif not any(self.nav_key(c)==self.nav_key(card) for c in self.sequence):
+            self.sequence=[card];self.on_navigate=None
+        self.update_navigation(card)
         if self.card==card and getattr(self,"extra","")==extra:return
         self.serial+=1;serial=self.serial;self.card=dict(card);self.extra=extra;self.result=None;self.face=0
-        if self.nb:self.nb.select(0)
         self.title["text"]=card["name"];self.market_label["text"]="Cardmarket: "+price_text(card.get("price_eur")) if card.get("id") and not card.get("is_token") else "";self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
         self.link.state(["!disabled"] if card.get("url") else ["disabled"])
         state=["!disabled"] if card.get("id") and not card.get("is_token") and not card.get("unresolved") else ["disabled"]
-        self.cm.state(state);self.ct.state(state)
+        self.cm.state(state);self.ct.state(state);self.research_btn.state(state);self.refresh_btn.state(state)
+        from core.collection_data import eligible_commander
+        self.typical_btn.state(["!disabled"] if eligible_commander(card) else ["disabled"])
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"

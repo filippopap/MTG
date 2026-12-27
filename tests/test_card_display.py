@@ -2,7 +2,7 @@ import tempfile,time,unittest
 from pathlib import Path
 from unittest.mock import Mock
 from core.catalog import DB,compact
-from shared.card_display import market_metadata,price_text,game_changer_text,market_total,enrich_cards,save_columns,load_columns,needs_refresh
+from shared.card_display import market_metadata,price_text,game_changer_text,market_total,market_value_label,enrich_cards,save_columns,load_columns,needs_refresh
 from shared.deck_stats import suggestion_rows,expand_recommendations
 from tests.test_collection import legal
 
@@ -16,6 +16,10 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(price_text("0"),"€ 0,00")
         self.assertEqual(market_total([(m,"Mazzo",2),({},"Mazzo",3)]),(5,2,5))
         self.assertFalse(needs_refresh(m))
+    def test_list_value_coverage(self):
+        self.assertEqual(market_value_label([({"price_eur":"1.25"},"Mazzo",4),({},"Mazzo",2)]),"€ 5,00 (parziale) · 4/6 copie quotate")
+        self.assertEqual(market_value_label([({"price_eur":"0"},"Mazzo",2)]),"€ 0,00 · 2/2 copie quotate")
+        self.assertEqual(market_value_label([({},"Mazzo",2)]),"— (parziale) · 0/2 copie quotate")
     def test_columns_and_prints(self):
         with tempfile.TemporaryDirectory() as tmp:
             db=DB(Path(tmp)/"test.db")

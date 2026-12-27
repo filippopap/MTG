@@ -76,3 +76,5 @@ rendering compatto senza download delle immagini fino all’anteprima.
 
 4.7: desktop/research_ui.py e frontend/src/app/research.ts condividono il
 servizio di ricerca e i componenti vista/dettagli già esistenti.
+
+4.8: core/deck_folders.py condivide gestione cartelle e controlli scope desktop/Flask; core/collection_data.py esporta ManaBox; shared/card_display.py + card_preview.py aggiornano/invalida catalogo/cache. Frontend Studio gestisce cronologia, seed ricerca/mazzi tipici e aggiornamenti comuni delle carte.

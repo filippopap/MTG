@@ -25,6 +25,33 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_folders_and_collection_export(self):
+        self.assertNotEqual(self.client.get("/api/collection/export").status_code,200)
+        common=self.req("POST","/api/folders",{"name":"Community"}).get_json()["id"]
+        did=self.req("POST","/api/decks",{"name":"Guest deck","format":"Commander"}).get_json()["id"]
+        self.assertEqual(self.req("PUT",f"/api/decks/{did}/folder",{"folder_id":common}).status_code,200)
+        self.login()
+        self.assertNotEqual(self.req("DELETE",f"/api/folders/{common}",{}).status_code,200)
+        fid=self.req("POST","/api/folders",{"name":"Personal"}).get_json()["id"]
+        own=self.req("POST","/api/decks",{"name":"Personal deck","format":"Commander"}).get_json()["id"]
+        self.assertNotEqual(self.req("PUT",f"/api/decks/{own}/folder",{"folder_id":common}).status_code,200)
+        self.assertEqual(self.req("PUT",f"/api/decks/{own}/folder",{"folder_id":fid}).status_code,200)
+        self.assertEqual(next(d for d in self.client.get("/api/decks").get_json()["decks"] if d["id"]==own)["folder_id"],fid)
+        self.assertEqual(self.req("DELETE",f"/api/folders/{fid}",{}).status_code,200)
+        self.assertEqual(self.client.get(f"/api/decks/{own}").status_code,200)
+        from core.collection_data import CollectionStore,printing_metadata,parse_manabox
+        CollectionStore(self.db).add([(self.green,dict(printing_metadata(self.green,3),binder="My Binder",foil="foil",set="ABC",collector="1"))])
+        res=self.client.get("/api/collection/export")
+        self.assertEqual(res.status_code,200);self.assertIn("attachment",res.headers["Content-Disposition"])
+        rows,bad=parse_manabox(res.data.decode("utf-8-sig"))
+        self.assertFalse(bad);self.assertEqual((rows[0]["name"],rows[0]["quantity"],rows[0]["binder"],rows[0]["foil"]),("Green",3,"My Binder","foil"))
+        self.assertEqual(self.req("PUT","/api/preferences",{"section":"dashboard","view":"Elenco"}).status_code,200)
+        self.assertEqual(self.client.get("/api/preferences",params={"section":"dashboard"}).get_json()["view"],"Elenco")
+    def test_refresh_catalog(self):
+        self.api.resolve_identifiers.return_value=[dict(self.green,price_eur="12.34",printing_id="g",images=["https://cards.scryfall.io/png/test.png"])]
+        r=self.req("POST","/api/cards/refresh",{"ids":["g"]})
+        self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.get_json()["cards"][0]["price_eur"],"12.34")
+        self.assertEqual(self.db.find("Green")["price_eur"],"12.34")
     def test_research_and_market_links_guest(self):
         self.api.search.return_value=([self.green],None)
         r=self.client.get("/api/research/search",params={"q":"Green","order":"edhrec"})
@@ -34,7 +61,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.7.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.10.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

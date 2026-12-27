@@ -269,7 +269,7 @@ class VisualTestWindow(TextTestWindow):
         self.btn(top,"Ricomincia",self.restart).pack(side="right")
         self.btn(top,"Compare",lambda:self.app.open_compare(source={"name":name,"format":fmt,"id":getattr(self,"deck_id",None),"entries":self.game.entries})).pack(side="right",padx=5)
         self.btn(top,"Registro",self.show_log).pack(side="right",padx=5)
-        self.btn(top,"Ricarica immagini",self.retry_images).pack(side="right")
+        self.btn(top,"Dashboard",lambda:(self.app.nav.select(self.app.dashboard),self.app.lift())).pack(side="right",padx=3);self.btn(top,"Ricarica immagini",self.retry_images).pack(side="right");self.btn(top,"Aggiorna dati",self.refresh_catalog).pack(side="right",padx=3)
         metrics=self.frame(header);metrics.pack(fill="x",pady=(7,0))
         self.turn_label=ttk.Label(metrics,text="",style="Metric.TLabel");self.turn_label.pack(side="left",padx=(0,18))
         self.life_label=ttk.Label(metrics,text="",style="Head.TLabel");self.life_label.pack(side="left")
@@ -472,7 +472,7 @@ class VisualTestWindow(TextTestWindow):
         win=tk.Toplevel(self);self.ruling_window=win;win.title(p.name+" · Carta e ruling");win.geometry("850x530");win.minsize(630,400);win.transient(self)
         f=self.frame(win,12);f.pack(fill="both",expand=True)
         panel=PreviewPanel(f,self.app.preview_service,self.icons,large=True);panel.pack(fill="both",expand=True)
-        panel.show(self.piece_card(p),info)
+        panel.show(self.piece_card(p),info,sequence=[self.piece_card(x) for x in self.game.zones[z]])
         self.btn(f,"Chiudi",win.destroy).pack(anchor="e",pady=(6,0));win.bind("<Escape>",lambda e:win.destroy())
     def close_ruling(self):
         if self.ruling_window and self.ruling_window.winfo_exists():self.ruling_window.destroy()
@@ -666,6 +666,12 @@ class VisualTestWindow(TextTestWindow):
             if metadata:self.token_requests.pop(key,None)
             self.render();self.art_progress()
         self.app.run_job("Ricerca immagini pedine…",work,done,lambda error:done(None))
+    def refresh_catalog(self):
+        cards=[p.card for pieces in self.game.zones.values() for p in pieces if not p.token]
+        def done():
+            if self.winfo_exists():
+                self.art.paths.clear();self.art.photos.clear();self.art.waiting.clear();self.retry_images()
+        self.app.refresh_online(cards,done)
     def retry_images(self):
         self.art.retry()
         active={p.uid for p in self.game.zones[FIELD]}
@@ -709,6 +715,11 @@ class VisualTestWindow(TextTestWindow):
         self.hide_hover();z,p=self.game.locate(uid);menu=tk.Menu(self,tearoff=False)
         menu.add_command(label=p.name,state="disabled")
         menu.add_command(label="Visualizza carta e ruling",command=lambda:self.open_ruling(uid))
+        if not p.token and p.card.get("id"):
+            menu.add_command(label="Ricerca carta",command=lambda:self.app.jump_research(p.card))
+            from core.collection_data import eligible_commander
+            if eligible_commander(p.card):menu.add_command(label="Mazzo tipico",command=lambda:self.app.jump_typical([p.card]))
+            menu.add_command(label="Aggiorna dati carta",command=lambda:self.app.refresh_online([p.card],lambda:(self.art.paths.pop(p.card["id"],None),self.render())))
         self.add_token_menu(menu,p)
         if z in (HAND,COMMAND):menu.add_command(label="Gioca / risolvi",command=self.play)
         if z==HAND:menu.add_command(label="Scarta carta random dalla mano",command=lambda:self.do(self.game.discard_random))

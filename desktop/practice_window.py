@@ -114,9 +114,9 @@ class TestWindow(tk.Toplevel):
         except ValueError:return
         info=""
         if p.commander:info=f"Tassa prossimo lancio: +{2*p.casts} · danni comandante al Ghost: {self.game.commander_damage.get(p.uid,0)}"
-        self.preview.show(self.piece_card(p),info)
+        self.preview.show(self.piece_card(p),info,sequence=[self.piece_card(x) for x in self.game.zones[z]])
     def piece_card(self,p):
-        return {**p.card,"is_token":True} if p.token else p.card
+        return {**p.card,"_nav_uid":p.uid,**({"is_token":True} if p.token else {})}
     def hover_card(self,row):
         try:return self.piece_card(self.game.locate(int(row))[1])
         except ValueError:return None

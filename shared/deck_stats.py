@@ -196,7 +196,7 @@ def resolve_cards(db,api,rows,entries,progress,force=False):
 class DeckStatsWindow(tk.Toplevel):
     def __init__(self,app,deck,entries,owned):
         super().__init__(app);self.app=app;self.deck=deck;self.entries=list(entries);self.owned=owned;self.rows={};self.card_map={};self.suggest_selection={};self.slug=None;self.seq=0;self.edhrec_grids={};self.edhrec_modes={};self.edhrec_meta={};self.detail_window=None
-        self.title("EDHREC e statistiche · "+deck["name"]);self.geometry("1150x800");self.minsize(800,620);self.transient(app)
+        app.secondary_navigation(self);self.title("EDHREC e statistiche · "+deck["name"]);self.geometry("1150x800");self.minsize(800,620);self.transient(app)
         outer=app.frame(self,padding=14);outer.pack(fill="both",expand=True)
         header=app.frame(outer);header.pack(fill="x")
         ttk.Label(header,text=deck["name"]+" · "+deck["format"],style="Hero.TLabel").pack(side="left")
@@ -331,7 +331,7 @@ class DeckStatsWindow(tk.Toplevel):
         self.app.hover.hide()
         if self.detail_window and self.detail_window.winfo_exists():self.detail_window.destroy()
         win=self.detail_window=tk.Toplevel(self);win.title(card["name"]);win.geometry("730x480");win.transient(self)
-        panel=PreviewPanel(win,self.app.preview_service,self.app.icons,large=True);panel.pack(fill="both",expand=True);panel.show(card)
+        panel=PreviewPanel(win,self.app.preview_service,self.app.icons,large=True);panel.pack(fill="both",expand=True);panel.show(card,sequence=[tree._card_rows[k] for k in tree.get_children() if k in tree._card_rows])
     def change_result_view(self,mode):
         save_edhrec_view(self.app.db,mode,self.edhrec_modes[mode].get())
         self.apply_result_view(mode)

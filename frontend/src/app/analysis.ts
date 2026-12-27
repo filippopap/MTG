@@ -27,7 +27,7 @@ import {CardArt,OracleText} from './cards';
  <div class="toolbar rule0-toolbar"><div><h3>Etichetta Rule 0</h3><p class="text-secondary mb-0">Caratteristiche del mazzo per la conversazione prepartita.</p></div><a class="btn btn-primary ms-auto" [href]="rule0Url(true)" download>Scarica PNG</a></div>
  <div class="rule0-preview"><img [src]="rule0Url(false)" alt="Anteprima etichetta Rule 0 del mazzo" (error)="rule0Error=true">@if(rule0Error){<p class="text-warning">Anteprima non disponibile. Riapri la schermata.</p>}</div>
  }@else{
- <div class="toolbar"><button class="btn btn-primary" [disabled]="busy" (click)="analyze()">{{busy?'Analisi in corso…':'Cerca combo online'}}</button><span class="small text-secondary">Invia solo nomi e quantità a Commander Spellbook.</span></div>
+ <div class="toolbar"><button class="btn btn-primary" [disabled]="busy" (click)="analyze()">{{busy?'Analisi in corso…':'Cerca combo online'}}</button><button class="btn btn-secondary" (click)="ui.refreshCards(ui.deck()?.entries||[])">Aggiorna dati carte</button><span class="small text-secondary">Invia solo nomi e quantità a Commander Spellbook.</span></div>
  @if(a.error){<p class="text-warning">{{a.error}}</p>}@if(a.bracket_note){<p class="text-warning">{{a.bracket_note}}</p>}
  @if(a.combo_status==='ok'){@if(!a.combos.length){<p>Nessuna combo completa riconosciuta da Commander Spellbook.</p>}@else{
  <div class="toolbar"><input class="form-control grow" placeholder="Filtra combo per carta o risultato" [(ngModel)]="query" (ngModelChange)="limit=20"><span class="text-secondary">{{filtered(a.combos).length}} combo</span></div>
@@ -54,7 +54,7 @@ export class DeckAnalysis implements OnInit{
  analyze(){this.ui.run(async()=>{if(await this.call('analysis',{}))this.revision++})}
  calculate(key:string){const p=this.providers.find(x=>x.key===key);if(!p||!confirm('Inviare la lista attuale a '+p.name+'?'+(key==='scrycheck'?' ScryCheck può pubblicare l’analisi.':'')))return;this.active=key;this.ui.run(async()=>{try{if(await this.call('power',{provider:key,action:'analyze',consent:true,fingerprint:this.ui.deck().analysis.scores.fingerprint})){this.revision++;this.ui.toast('Punteggio calcolato')}}finally{this.active=''}})}
  entry(u:any){return this.ui.deck()?.entries.find(e=>e.card.id===u.card_id)}
- show(u:any){const e=this.entry(u);if(e)this.ui.detail(e)}
+ show(u:any){const e=this.entry(u);if(e)this.ui.detail(e,this.ui.deck()?.entries||[])}
  comboName(c:any){return c.uses.map(u=>(u.quantity>1?u.quantity+'× ':'')+u.name).join(' + ')}
  hasStates(c:any){return c.uses.some(u=>u.states?.length)}
  filtered(combos:any[]){const q=this.query.toLowerCase().trim();return q?combos.filter(c=>(this.comboName(c)+' '+c.results.join(' ')+' '+c.templates.join(' ')).toLowerCase().includes(q)):combos}

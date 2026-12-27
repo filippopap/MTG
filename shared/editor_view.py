@@ -24,7 +24,7 @@ class CardGrid(ttk.Frame):
         self.photos={};self.futures={};self.failed=set();self.image_items={};self.boxes={};self.timer=None;self.resize_timer=None;self.last_width=0
         toolbar=ttk.Frame(self);self.toolbar=toolbar;toolbar.pack(fill="x",pady=(0,4))
         self.loading=ttk.Label(toolbar,text="Scorri per caricare le immagini",style="Muted.TLabel");self.loading.pack(side="left")
-        app.button(toolbar,"Ricarica immagini",self.retry).pack(side="right")
+        app.button(toolbar,"Ricarica immagini",self.retry).pack(side="right");app.button(toolbar,"Aggiorna dati",self.refresh_data).pack(side="right",padx=3)
         self.canvas=GridCanvas(self,bg="#15202d",highlightthickness=0);self.canvas.grid_owner=self
         bar=ttk.Scrollbar(self,orient="vertical",command=self.canvas.yview);self.canvas.configure(yscrollcommand=bar.set)
         bar.pack(side="right",fill="y");self.canvas.pack(side="left",fill="both",expand=True)
@@ -55,7 +55,7 @@ class CardGrid(ttk.Frame):
         self.futures={k:v for k,v in self.futures.items() if k in keep}
         self.redraw(reset)
         if self.timer is None:self.timer=self.after(100,self.poll)
-    def image_key(self,card):return card.get("printing_id") or card.get("id") or card.get("name")
+    def image_key(self,card):return str(card.get("printing_id") or card.get("id") or card.get("name"))+":"+str(card.get("catalog_revision",0))
     def resize(self,event):
         if event.width==self.last_width:return
         self.last_width=event.width
@@ -126,20 +126,20 @@ class CardGrid(ttk.Frame):
                         cv.create_text(right-9,mid,text="⋯",fill="#9aa9bd",font=("Segoe UI",12,"bold"),tags=(tag,));self.menu_boxes[key]=(right-20,right+5);right-=24
                     if "Cardmarket €" in self.visible:
                         price=price_text(card.get("price_eur"))
-                        cv.create_text(right,mid,text=price,anchor="e",font=font,fill="#c9ded9",tags=(tag,));right-=font.measure("€ 9999,99")+7
+                        cv.create_text(right,mid,text=price,anchor="e",font=font,fill="#c9ded9",tags=(tag,));right-=font.measure("€ 9999,99")+3
                     # Reserve fixed slots for ownership and recommendations, before mana.
                     if "Possedute" in self.visible:
                         owned=str(self.counts.get(card.get("id"),0))
-                        cv.create_text(right,mid,text=owned,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("9999")+7
+                        cv.create_text(right,mid,text=owned,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("9999")+3
                     if "Inclusione %" in self.visible or "Affinità" in self.visible:
                         pct=card.get("_edhrec",{}).get("pct") if "Inclusione %" in self.visible else card.get("_compact_score")
-                        cv.create_text(right,mid,text=f"{pct:g}%" if pct is not None else "—",anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("100.0%")+6
+                        cv.create_text(right,mid,text=f"{pct:g}%" if pct is not None else "—",anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("100.0%")+3
                     if "#0" in self.visible:
                         icon=self.app.icons.strip(self.icon_cost(card))
                         if icon and icon.width()<cw*.43:
-                            cv.create_image(right,mid,anchor="e",image=icon,tags=(tag,));right-=icon.width()+5
+                            cv.create_image(right,mid,anchor="e",image=icon,tags=(tag,));right-=icon.width()+2
                     flags=("↻" if " // " in card.get("name","") else "")+("⚡" if card.get("game_changer") is True else "")
-                    cv.create_text(right,mid,text=flags,anchor="e",fill="#eac66d",tags=(tag,));right-=25
+                    cv.create_text(right,mid,text=flags,anchor="e",fill="#eac66d",tags=(tag,));right-=19
                     left=x+6
                     if "Q.tà" in self.visible:
                         cv.create_text(left,mid,text=str(qty),anchor="w",font=font,fill="#9aa9bd",tags=(tag,));left+=22
@@ -166,6 +166,10 @@ class CardGrid(ttk.Frame):
         if self.selected in self.boxes:self.canvas.itemconfigure(self.boxes[self.selected][0],outline="#344359")
         self.selected=key if key in self.cards else None
         if self.selected in self.boxes:self.canvas.itemconfigure(self.boxes[self.selected][0],outline="#6edbc0")
+    def refresh_data(self):
+        def done():
+            if self.winfo_exists():self.photos.clear();self.futures.clear();self.failed.clear();self.redraw()
+        self.app.refresh_online(list(self.cards.values()),done)
     def retry(self):
         for card in self.cards.values():
             if self.image_key(card) in self.failed:self.app.preview_service.art_jobs.pop(card.get("id"),None)

@@ -145,3 +145,18 @@ studio-art{position:relative}
 @media(max-width:575px){.research-detail .details-layout{grid-template-columns:1fr}}
 .research-results{max-height:min(42vh,420px);overflow:auto;overscroll-behavior:contain}
 .partner-mini{display:grid;grid-template-columns:1fr 1fr;gap:3px;aspect-ratio:.716;align-content:center;background:#182633;border-radius:6px}
+
+.brand-link{background:none;border:0;color:var(--accent);font:inherit;font-weight:700;cursor:pointer;padding:0;text-align:left}
+.compact-card-row{gap:3px}.compact-card-row .compact-price{flex-basis:70px}.compact-card-row .compact-meta{flex-basis:28px}.compact-card-row .compact-qty{flex-basis:18px}.compact-flags{flex-basis:18px;gap:1px}.compact-card-row .mana{gap:0}
+.folder-head{margin-top:10px}.folder-head>span{margin-left:auto}.folder-head>button{margin-left:8px}.folder-groups{margin-bottom:20px}
+.deck-grid.deck-list-mode{display:flex;flex-direction:column;gap:5px}.deck-list-mode .deck-item{display:flex;align-items:center;gap:12px;padding:8px}.deck-list-mode .deck-item-head{flex:1;min-width:0}.deck-list-mode .deck-art{width:50px;height:65px}.deck-list-mode .deck-meta{min-width:100px}.deck-list-mode .deck-actions{display:flex;flex-wrap:wrap}
+@media(max-width:700px){.deck-list-mode .deck-item{flex-wrap:wrap}.deck-list-mode .deck-actions{width:100%}.compact-card-row .compact-price{flex-basis:61px}.compact-card-row .compact-meta{flex-basis:25px}}
+
+.deck-list-mode .deck-item-head{min-height:64px;background:#1a2936;padding-left:52px;align-items:center}.deck-list-mode .deck-item-head:after{display:none}.deck-list-mode .deck-art{inset:0 auto 0 0;opacity:1}.deck-list-mode .deck-info{padding:6px 9px}.deck-list-mode .deck-info h2{font-size:16px}.deck-list-mode .deck-actions{border-top:0;padding:4px}.deck-list-mode .deck-meta{padding:4px}
+.studio-nav{position:sticky;top:0;z-index:200}
+
+.list-value-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;margin:10px 0;padding:9px 13px}.list-value-bar>div{display:flex;flex-direction:column;gap:2px}.list-value-bar strong{font-size:20px;color:var(--accent);font-variant-numeric:tabular-nums}.list-value-bar small{font-size:12px;color:var(--muted);font-weight:400}.list-value-bar strong small{font-size:12px}
+
+.detail-navigation{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.details-layout{touch-action:pan-y}
+#research-card-detail{scroll-margin-top:76px}

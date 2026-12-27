@@ -38,6 +38,9 @@ def market_total(entries):
         total+=q;n=price_decimal(c.get("price_eur"))
         if n is not None:value+=n*q;known+=q
     return value,known,total
+def market_value_label(entries):
+    value,known,total=market_total(entries)
+    return (price_text(value) if known else "—")+(" (parziale)" if known<total else "")+f" · {known:,}/{total:,} copie quotate".replace(",",".")
 def sortable(value):
     try:return (0,float(str(value).replace("€","").replace("×","").replace(",",".").strip()))
     except ValueError:return (1,str(value).casefold())
@@ -61,16 +64,22 @@ def enrich_cards(db,api,cards,progress=lambda msg:None,force=False):
             old=db.find(c["name"]) or by_id.get(c["id"])
             if old and old.get("printing_id") and old.get("printing_id")!=c.get("printing_id"):
                 # Never attach another printing's price to an existing one.
+                if force:error="Alcune stampe non sono state aggiornate; dati precedenti conservati."
                 copy=dict(old)
                 if c.get("game_changer") is not None:copy["game_changer"]=c["game_changer"]
             elif old:
-                copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","card_colors","oracle","type","keywords","loyalty","produced_mana") if k in c})
+                copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","card_colors","oracle","type","keywords","loyalty","produced_mana","mana","cmc","rarity","edhrec_rank","layout","face_types","pt","token_parts","artist","released_at","flavor_text") if k in c})
+                if force:
+                    # Refresh real image/ruling references for the SAME printing.
+                    copy.update({k:c[k] for k in ("images","art_crop","rulings_uri","face_names","url","printing_id","set","collector","set_name","lang") if c.get(k)})
+                    copy["catalog_revision"]=time.time_ns()
                 # Fill metadata missing from older databases, keeping existing art.
                 for k,v in c.items():
                     if k not in copy or copy[k] in (None,""):copy[k]=v
             else:copy=c
             updated[copy["id"]]=copy;merged.append(copy)
         if merged:db.upsert(merged)
+    if force and len(updated)<len(by_id) and not error:error=f"{len(by_id)-len(updated)} carte non aggiornate."
     return updated,error
 
 def load_columns(db,key,columns,defaults):

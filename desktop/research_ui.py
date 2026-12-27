@@ -17,6 +17,7 @@ class ResearchPanel(ttk.Frame):
         bar=app.frame(self);bar.pack(fill="x",pady=6);self.q=tk.StringVar()
         entry=ttk.Entry(bar,textvariable=self.q);entry.pack(side="left",fill="x",expand=True);entry.bind("<Return>",lambda e:self.search())
         self.order=tk.StringVar(value="Popolarità EDHREC");ttk.Combobox(bar,textvariable=self.order,values=("Popolarità EDHREC","Nome"),state="readonly",width=19).pack(side="left",padx=4)
+        app.button(bar,"Aggiorna dati carte",self.refresh_data).pack(side="right",padx=3)
         app.button(bar,"Cerca",self.search,True).pack(side="left");self.more=app.button(bar,"Altri risultati",lambda:self.search(True));self.more.pack(side="left",padx=4);self.more.state(["disabled"])
         self.view=tk.StringVar(value="Elenco dettagliato")
         pref=app.db.rows("SELECT value FROM meta WHERE key=?",("card_research:view",))
@@ -41,6 +42,11 @@ class ResearchPanel(ttk.Frame):
         self.info=ttk.Label(right,text="",style="Muted.TLabel",wraplength=455);self.info.pack(fill="x",pady=5)
         self.preview=PreviewPanel(right,app.preview_service,app.icons,large=True);self.preview.pack(fill="both",expand=True)
         self.render()
+    def navigate_preview(self,c):
+        self.explore(c,sequence=list(self.preview.sequence))
+    def refresh_data(self):
+        cards=[c for rows in self.rows.values() for r in rows for c in (r.get("partners") or [r.get("card")]) if c]
+        self.app.refresh_online(cards,self.render)
     def hover_card(self,key,i):
         row=self.maps.get(key,{}).get(i,{});c=row.get("card")
         return c if c and not c.get("unresolved") and not row.get("partners") else None
@@ -57,7 +63,7 @@ class ResearchPanel(ttk.Frame):
             if seq!=self.search_seq:return
             cards,self.next=res;self.rows["results"]=(self.rows["results"] if more else [])+[{"card":c} for c in cards]
             self.status["text"]=f'{len(self.rows["results"])} risultati · Scryfall';self.more.state(["!disabled"] if self.next else ["disabled"]);self.render();self.tabs.select(0)
-            if not more and len(cards)==1:self.explore(cards[0])
+            if not more and len(cards)==1:self.explore(cards[0],sequence=cards)
         self.app.run_job("Ricerca carte Scryfall",work,done,lambda e:self.status.configure(text=str(e)))
     def render(self):
         from shared.card_display import price_text
@@ -73,7 +79,11 @@ class ResearchPanel(ttk.Frame):
                 grid.set_data([("Carte",items)] if items else [],{},{"#0","Tipo","Cardmarket €","Game Changer"},detailed=self.view.get()=="Griglia dettagliata",compact=self.view.get()=="Elenco compatto")
     def context(self,event,key,i):
         if i not in self.maps.get(key,{}):return
-        menu=tk.Menu(self,tearoff=False);menu.add_command(label="Esplora carta",command=lambda:self.pick(key,i));menu.add_command(label="Dettagli e ruling",command=lambda:self.pick(key,i));menu.tk_popup(event.x_root,event.y_root)
+        menu=tk.Menu(self,tearoff=False);menu.add_command(label="Esplora carta",command=lambda:self.pick(key,i));menu.add_command(label="Dettagli e ruling",command=lambda:self.pick(key,i));row=self.maps[key][i];c=row.get("card")
+        from core.collection_data import eligible_commander
+        cmd=row.get("partners") or [c]
+        if all(x and eligible_commander(x) for x in cmd):menu.add_command(label="Mazzo tipico",command=lambda:self.app.jump_typical(cmd))
+        menu.tk_popup(event.x_root,event.y_root)
     def pick(self,key,i):
         row=self.maps.get(key,{}).get(i,{})
         c=row.get("card")
@@ -83,10 +93,13 @@ class ResearchPanel(ttk.Frame):
             for p in row["partners"]:menu.add_command(label="Esplora "+p["name"],command=lambda p=p:self.explore(p))
             menu.tk_popup(self.winfo_pointerx(),self.winfo_pointery());return
         if c.get("unresolved"):self.q.set(c["name"]);self.search();return
-        self.explore(c)
-    def explore(self,c,force=False):
-        if not c or (not force and self.selected and c["id"]==self.selected["id"]):return
-        self.selected=c;self.seq+=1;seq=self.seq;self.title["text"]=c["name"];self.preview.show(c)
+        self.explore(c,sequence=[card for i in self.trees[key].get_children() for r in [self.maps[key][i]] for card in (r.get("partners") or [r.get("card")])])
+    def explore(self,c,force=False,sequence=None):
+        if not c:return
+        if not force and self.selected and c["id"]==self.selected["id"]:
+            if sequence is not None:self.preview.show(c,sequence=sequence,on_navigate=self.navigate_preview)
+            return
+        self.selected=c;self.seq+=1;seq=self.seq;self.title["text"]=c["name"];self.preview.show(c,sequence=sequence if sequence is not None else (self.preview.sequence if force else [c]),on_navigate=self.navigate_preview)
         self.info["text"]="Caricamento EDHREC e nomi multilingue…";self.url="";self.rows["commanders"]=[];self.rows["similar"]=[];self.languages.delete(*self.languages.get_children());self.render()
         def done(res):
             if seq!=self.seq:return

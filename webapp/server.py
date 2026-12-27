@@ -8,6 +8,8 @@ from pathlib import Path
 from flask import Flask, Request, request, g, jsonify, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
 from webapp.accounts import Preferences,AccountCollection,username
+from core.deck_folders import DeckFolders
+from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -55,6 +57,9 @@ class PracticeDisplay(BaseModel):
     zoom:int=Field(0,ge=0,le=220)
     expanded:bool=False
 class TypicalPractice(BaseModel):commanders:list[str]=Field(min_length=1,max_length=2)
+class FolderForm(BaseModel):name:str=Field(min_length=1,max_length=100)
+class FolderMove(BaseModel):folder_id:int|None=None
+class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander"
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
 class MoveForm(BaseModel):card_id:str;source:str;target:str
@@ -93,7 +98,7 @@ class GameAction(BaseModel):
     options:dict=Field(default_factory=dict)
 
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
-    api=api or Scryfall();legacy_store=CollectionStore(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
+    api=api or Scryfall();legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api)
     spellbook=Spellbook(db.path.parent/"spellbook_cache")
     power_scores=PowerScores(db)
@@ -213,14 +218,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {**d,"community":owner=="common","editable":editable}
     @register(app,"GET","/api/preferences")
     def get_pref(section:str):
-        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker","card_research"):raise ValueError("Sezione non valida.")
+        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker","card_research","dashboard"):raise ValueError("Sezione non valida.")
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_view:"+section,))
-        return {"view":normalize_view(rows[0]["value"]) if rows else None}
+        return {"view":(rows[0]["value"] if section=="dashboard" else normalize_view(rows[0]["value"])) if rows else None}
     @register(app,"PUT","/api/preferences")
     def set_pref(data:ViewForm):
         get_pref(data.section)
-        view=normalize_view(data.view)
-        if view not in CHOICES["view"]:raise ValueError("Vista non valida.")
+        view=data.view if data.section=="dashboard" else normalize_view(data.view)
+        if view not in (("Griglia","Elenco") if data.section=="dashboard" else CHOICES["view"]):raise ValueError("Vista non valida.")
         prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,view))
         return {"view":view}
     @register(app,"GET","/api/practice/display")
@@ -301,7 +306,20 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             cmd=next((c for c,z,q in e if z=="Comandante"),None)
             art=(cmd.get("images") or [None])[0] if cmd else None
             rows.append({**dict(d),"commander_art":art,"cards":sum(q for _,_,q in chosen),"commanders":[c["name"] for c,z,q in e if z=="Comandante"],"value":priced(chosen)})
-        return {"decks":rows,"catalog":db.catalog_count() if g.account else None}
+        mapping=folders.mapping();visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
+        for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None}
+    @register(app,"POST","/api/folders",status=201)
+    def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
+    @register(app,"PUT","/api/folders/{fid}")
+    def rename_folder(fid:int,data:FolderForm):
+        folders.rename(fid,data.name,scope(),g.session_key);return {"ok":True}
+    @register(app,"DELETE","/api/folders/{fid}")
+    def delete_folder(fid:int):
+        folders.delete(fid,scope(),g.session_key);return {"ok":True}
+    @register(app,"PUT","/api/decks/{did}/folder")
+    def move_folder(did:int,data:FolderMove):
+        deck(did,True);folders.move(did,data.folder_id,scope(),g.session_key);return {"ok":True}
     @register(app,"POST","/api/decks",status=201)
     def create_deck(data:DeckForm):
         check_fmt(data.format)
@@ -413,6 +431,18 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
             next_page=page+1 if nxt is not None else None
         return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in items],"next":next_page}
+    refresh_lock=threading.Lock()
+    def refresh_catalog_cards(cards):
+        if not refresh_lock.acquire(blocking=False):raise ValueError("Aggiornamento dati già in corso. Riprova tra poco.")
+        try:
+            fresh,error=enrich_cards(db,api,cards,force=True)
+            for old in cards:
+                if old["id"] in fresh:preview.invalidate(old);preview.invalidate(fresh[old["id"]])
+            return {"cards":list(fresh.values()),"error":error}
+        finally:refresh_lock.release()
+    @register(app,"POST","/api/cards/refresh")
+    def refresh_card_data(data:RefreshCardsForm):
+        cards=[card(cid) for cid in dict.fromkeys(data.ids)];return refresh_catalog_cards(cards)
     @register(app,"GET","/api/cards/{cid}/details")
     def details(cid:str):
         c=card(cid)
@@ -459,6 +489,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             else:raise RuntimeError("Risposta Scryfall incompleta: riprova.")
             public_commanders_cache.update(at=time.monotonic(),cards=list(result.values()))
             return public_commanders_cache["cards"]
+    @register(app,"GET","/api/collection/export")
+    def collection_export():
+        require_account();response=send_file(BytesIO(export_manabox(db,scope()).encode("utf-8-sig")),mimetype="text/csv",as_attachment=True,download_name="collezione_manabox.csv");response.headers["Cache-Control"]="private, no-store";return response
     @register(app,"POST","/api/collection")
     def add_collection(data:CollectionForm):
         require_account();c=card(data.card_id);store().add([(c,printing_metadata(c,data.quantity))]);return {"ok":True}
@@ -570,8 +603,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return persist_layout(data,"editor")
     @register(app,"POST","/api/decks/{did}/prices")
     def prices(did:int):
-        deck(did);_,error=enrich_cards(db,api,[c for c,z,q in db.deck_entries(did)],force=True)
-        return {"deck":entries_payload(did),"error":error}
+        deck(did);result=refresh_catalog_cards(list({c["id"]:c for c,z,q in db.deck_entries(did)}.values()))
+        return {"deck":entries_payload(did),**result}
     @register(app,"POST","/api/decks/{did}/practice")
     def practice(did:int,request:Request):
         d=deck(did);return start_game(d,db.deck_entries(did))

@@ -33,7 +33,9 @@ class AccountCollection:
         with self.db.connect() as c:
             if replace:c.execute("DELETE FROM web_collection WHERE owner=?",(self.scope,))
             for card,m in rows:
-                ident=hashlib.sha256(json.dumps([card["id"]]+[str(m.get(k,"")).casefold() for k in ("printing_id","set","collector","foil","language","condition","binder","purchase_price","currency")],ensure_ascii=False).encode()).hexdigest()
+                identity=[card["id"]]+[str(m.get(k,"")).casefold() for k in ("printing_id","set","collector","foil","language","condition","binder","purchase_price","currency")]
+                identity.extend(f"{k}:{str(m[k]).casefold()}" for k in ("misprint","altered") if str(m.get(k,"")).casefold() in ("true","yes","1"))
+                ident=hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
                 c.execute("INSERT INTO web_collection VALUES(?,?,?,?,?) ON CONFLICT(owner,lot_id) DO UPDATE SET qty=qty+excluded.qty",(self.scope,ident,card["id"],m["quantity"],json.dumps({k:v for k,v in m.items() if k not in ("quantity","line")})))
     def change_lot(self,lid,qty):
         if qty:self.db.write("UPDATE web_collection SET qty=? WHERE owner=? AND lot_id=?",(qty,self.scope,lid))

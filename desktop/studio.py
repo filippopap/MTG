@@ -35,14 +35,22 @@ from shared.card_display import market_metadata, EXTRA_COLUMNS, EXTRA_WIDTHS, ex
 from shared.card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
+from core.deck_folders import DeckFolders
+from core.collection_data import eligible_commander
 from core.catalog import DB, Scryfall, ROOT, APP, API, ZONES, ZONE_LABELS, FORMATS, norm, compact, parse_list, make_import
 BG, PANEL, FIELD, TEXT, MUTED, ACCENT, LINE = "#10151e", "#192230", "#222f40", "#edf3fb", "#9aa9bd", "#6edbc0", "#344359"
 class Studio(tk.Tk):
     def __init__(self,db,api):
         super().__init__()
-        self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set()
+        self.db=db;self.api=api;self.folders=DeckFolders(db);self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set()
         self.title(APP+" · v"+VERSION);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
         self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
+    def secondary_navigation(self,parent):
+        bar=self.frame(parent,padding=(4,2));bar.pack(fill="x",side="top")
+        for label,target in (("MTG Deck Studio",self.dashboard),("Editor mazzo",self.editor),("Collezione",self.collection_tab),("Ricerca carte",self.research_tab),("Mazzi tipici",self.typical_tab)):
+            self.button(bar,label,lambda tab=target:self.show_section(tab)).pack(side="left",padx=2)
+    def show_section(self,tab):
+        self.nav.select(tab);self.deiconify();self.lift();self.focus_set()
     def version_window(self,event):
         w=event.widget
         if isinstance(w,tk.Toplevel):
@@ -75,14 +83,14 @@ class Studio(tk.Tk):
         v.pack(side="right",fill="y");h=ttk.Scrollbar(frame,orient="horizontal",command=t.xview);t.configure(xscrollcommand=h.set);h.pack(side="bottom",fill="x");t.pack(fill="both",expand=True)
         for col,w in zip(cols,widths):t.heading(col,text=col,command=lambda c=col:self.sort_tree(t,c));t.column(col,width=w,minwidth=38,stretch=col in ("Nome","Tipo","Mazzo"))
         return t
-    def card_tree(self,parent,cols,widths,key,has_mana=False,auto=lambda:True):
+    def card_tree(self,parent,cols,widths,key,has_mana=False,auto=lambda:True,show_refresh=True):
         tools=self.frame(parent);tools.pack(fill="x",pady=(2,4))
         tree=self.tree(parent,tuple(cols)+EXTRA_COLUMNS,tuple(widths)+EXTRA_WIDTHS)
         if has_mana:self.icons.tree_column(tree,"Mana",112)
         configure_card_list(self,tree,key,has_mana);tree._market_auto=auto
         self.card_lists=[t for t in self.card_lists if t.winfo_exists()];self.card_lists.append(tree)
         self.button(tools,"Opzioni visualizzazione",lambda:column_dialog(self,tree)).pack(side="right")
-        self.button(tools,"Aggiorna prezzi / dati",lambda:self.refresh_market(tree,True)).pack(side="right",padx=5)
+        if show_refresh:self.button(tools,"Aggiorna prezzi / dati",lambda:self.refresh_market(tree,True)).pack(side="right",padx=5)
         return tree
     def card_insert(self,tree,card,values,iid=None,image=None):
         opts={"values":tuple(values)+extra_values(card)}
@@ -93,6 +101,28 @@ class Studio(tk.Tk):
         if card and card.get("id") and needs_refresh(card) and tree._market_auto() and not tree._refresh_timer:
             tree._refresh_timer=self.after(240,lambda:self.refresh_market(tree))
         return row
+    def refresh_online(self,cards,callback=lambda:None):
+        candidates={c["id"]:c for c in cards if c and c.get("id") and not c.get("unresolved") and not c.get("is_token") and not c.get("_partner_pair")}
+        if not candidates:return
+        def work():
+            fresh,error=enrich_cards(self.db,self.api,list(candidates.values()),self.report_progress,True)
+            for k,c in fresh.items():
+                self.preview_service.invalidate(candidates[k]);self.preview_service.invalidate(c)
+            return fresh,error
+        def done(result):
+            fresh,error=result
+            for c in cards:
+                new=fresh.get(c.get("id")) if c else None
+                if new and (not c.get("printing_id") or c.get("printing_id")==new.get("printing_id")):c.update(new)
+            callback()
+            if error:messagebox.showinfo("Aggiornamento dati",error,parent=self)
+        self.run_job("Aggiornamento dati carte e immagini…",work,done)
+    def jump_research(self,card):
+        self.nav.select(self.research_tab);self.research_tab.q.set(card["name"]);self.research_tab.explore(card,True);self.lift()
+    def jump_typical(self,cards):
+        if not cards or not all(eligible_commander(c) for c in cards):return
+        t=self.typical_tab;self.nav.select(t);t.commanders=list(cards);t.load_seq+=1;t.data=None;t.similar_seq+=1;t.similar_ref=None;t.similar_data=None;t.similar_selected=None;t.render_similar();t.render()
+        t.compare.state(["disabled"]);t.link.state(["disabled"]);t.save_button.state(["disabled"]);t.chosen["text"]=" / ".join(c["name"] for c in cards);t.info["text"]="Carica il mazzo tipico della nuova selezione.";self.lift();t.maybe_auto_load()
     def refresh_market(self,tree,force=False):
         if not tree.winfo_exists():return
         tree._refresh_timer=None
@@ -104,7 +134,11 @@ class Studio(tk.Tk):
             if k and k not in self.market_pending and (force or (k not in self.market_attempted and needs_refresh(c))):candidates[k]=c
         if not candidates:return
         self.market_pending.update(candidates);self.market_attempted.update(candidates)
-        def work():return enrich_cards(self.db,self.api,list(candidates.values()),self.report_progress,force)
+        def work():
+            fresh,error=enrich_cards(self.db,self.api,list(candidates.values()),self.report_progress,force)
+            if force:
+                for k,c in fresh.items():self.preview_service.invalidate(candidates[k]);self.preview_service.invalidate(c)
+            return fresh,error
         def done(result):
             self.market_pending.difference_update(candidates);fresh,error=result
             for other in self.card_lists:
@@ -156,7 +190,7 @@ class Studio(tk.Tk):
         t.sort_col=col;t.sort_reverse=reverse
     def build(self):
         header=self.frame(self,padding=(18,13));header.pack(fill="x",padx=12,pady=(12,7))
-        ttk.Label(header,text=APP,style="Hero.TLabel").pack(side="left")
+        brand=ttk.Label(header,text=APP,style="Hero.TLabel",cursor="hand2");brand.pack(side="left");brand.bind("<Button-1>",lambda e:self.nav.select(self.dashboard))
         ttk.Label(header,text="  •  Gestione mazzi",style="Muted.TLabel").pack(side="left")
         ttk.Label(header,text="v"+VERSION,style="Muted.TLabel").pack(side="right",padx=8)
         self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
@@ -169,7 +203,10 @@ class Studio(tk.Tk):
         self.research_tab=ResearchPanel(self.nav,self);self.nav.add(self.research_tab,text="Ricerca carte")
         self.typical_tab=TypicalPanel(self.nav,self);self.nav.add(self.typical_tab,text="Mazzi tipici")
         self.build_dashboard()
+        self.nav_history=[];self.nav_future=[];self.nav_page=None;self.nav_skip=False
         self.nav.bind("<<NotebookTabChanged>>",self.tab_changed)
+        self.bind_all("<Alt-Left>",lambda e:self.nav_step(False),add="+");self.bind_all("<Alt-Right>",lambda e:self.nav_step(True),add="+")
+        self.button(header,"‹",lambda:self.nav_step(False)).pack(side="left",padx=(8,2));self.button(header,"›",lambda:self.nav_step(True)).pack(side="left")
         self.editor_loading=LoadingBanner(self.editor,"Editor pronto");self.editor_loading.pack(fill="x",padx=4,pady=(3,0))
         head=self.frame(self.editor,padding=(14,9));head.pack(fill="x")
         title_row=self.frame(head);title_row.pack(fill="x")
@@ -278,8 +315,14 @@ class Studio(tk.Tk):
         for zone,page in self.zone_pages.items():
             if str(page)==selected:
                 self.select_zone(zone);break
+    def nav_step(self,forward):
+        source,target=(self.nav_future,self.nav_history) if forward else (self.nav_history,self.nav_future)
+        if source:
+            target.append(self.nav.select());self.nav_skip=True;self.nav.select(source.pop());self.lift()
     def tab_changed(self,event=None):
         page=self.nav.select()
+        if self.nav_page and page!=self.nav_page and not self.nav_skip:self.nav_history.append(self.nav_page);self.nav_future.clear()
+        self.nav_page=page;self.nav_skip=False
         if page!=str(self.editor) and hasattr(self,"catalog_window"):self.close_catalog()
         if page==str(self.dashboard):self.refresh_dashboard()
         elif page==str(self.collection_tab):self.collection_tab.refresh_inventory()
@@ -300,21 +343,83 @@ class Studio(tk.Tk):
         ttk.Label(filters,text="Cerca mazzo o comandante").pack(side="left",padx=(0,7))
         self.dash_query=tk.StringVar();ttk.Entry(filters,textvariable=self.dash_query).pack(side="left",fill="x",expand=True)
         self.dash_query.trace_add("write",lambda *_:self.refresh_dashboard())
+        folderbar=self.frame(self.dashboard);folderbar.pack(fill="x",pady=(0,8))
+        self.dash_folder=tk.StringVar(value="Tutte");self.dash_folder_choices={}
+        self.dash_folder_cb=ttk.Combobox(folderbar,textvariable=self.dash_folder,state="readonly",width=28);self.dash_folder_cb.pack(side="left");self.dash_folder_cb.bind("<<ComboboxSelected>>",lambda e:self.refresh_dashboard())
+        for label,action in (("+ Cartella",self.folder_create),("Rinomina",self.folder_rename),("Elimina cartella",self.folder_delete),("Sposta mazzo",self.folder_move)):
+            self.button(folderbar,label,action).pack(side="left",padx=3)
+        saved=self.db.rows("SELECT value FROM meta WHERE key='dashboard:view'")
+        self.dash_view=tk.StringVar(value=saved[0]["value"] if saved else "Griglia")
+        cb=ttk.Combobox(folderbar,textvariable=self.dash_view,values=("Griglia","Elenco"),state="readonly",width=12);cb.pack(side="right");cb.bind("<<ComboboxSelected>>",lambda e:self.dashboard_view())
         self.dash_loading=LoadingBanner(self.dashboard,"Dashboard pronta");self.dash_loading.pack(fill="x",pady=(0,4))
-        self.dash_tree=self.tree(self.dashboard,("Mazzo","Formato","Comandante","Carte","Terre","Sideboard","Cardmarket €"),(260,120,350,85,80,95,145))
+        self.dash_tree=self.tree(self.dashboard,("Mazzo","Formato","Comandante","Carte","Terre","Sideboard","Cardmarket €","Cartella"),(260,120,350,85,80,95,145,140))
         self.dash_tree.column("Comandante",stretch=True)
         self.dash_tree.bind("<Double-1>",lambda e:self.dashboard_open())
         self.dash_tree.bind("<<TreeviewSelect>>",lambda e:self.dashboard_selection())
-        bottom=self.frame(self.dashboard);bottom.pack(fill="x",pady=(12,0))
+        self.dash_grid=self.frame(self.dashboard);self.dash_canvas=tk.Canvas(self.dash_grid,bg=PANEL,highlightthickness=0);scroll=ttk.Scrollbar(self.dash_grid,orient="vertical",command=self.dash_canvas.yview);self.dash_canvas.configure(yscrollcommand=scroll.set);scroll.pack(side="right",fill="y");self.dash_canvas.pack(fill="both",expand=True)
+        self.dash_tiles=self.frame(self.dash_canvas);self.dash_window=self.dash_canvas.create_window(0,0,anchor="nw",window=self.dash_tiles)
+        self.dash_tiles.bind("<Configure>",lambda e:self.dash_canvas.configure(scrollregion=self.dash_canvas.bbox("all")));self.dash_canvas.bind("<Configure>",lambda e:self.dash_canvas.itemconfigure(self.dash_window,width=e.width))
+        bottom=self.frame(self.dashboard);self.dash_bottom=bottom;bottom.pack(fill="x",pady=(12,0))
         self.dash_selected=ttk.Label(bottom,text="Seleziona un mazzo",style="Muted.TLabel");self.dash_selected.pack(side="left")
         self.dash_open_btn=self.button(bottom,"Apri editor",self.dashboard_open);self.dash_open_btn.pack(side="right",padx=(6,0))
         self.dash_compare_btn=self.button(bottom,"Compare",lambda:self.open_compare(int(self.dash_tree.selection()[0])));self.dash_compare_btn.pack(side="right",padx=6)
         self.dash_test_btn=self.button(bottom,"Test mazzo",self.dashboard_test,True);self.dash_test_btn.pack(side="right",padx=6)
         self.dashboard_selection()
+    def folder_options(self):
+        self.dash_folder_choices={f'{f["name"]} · #{f["id"]}':f["id"] for f in self.folders.list("owner") if not f["community"]}
+        opts=["Tutte","Senza cartella",*self.dash_folder_choices];self.dash_folder_cb["values"]=opts
+        if self.dash_folder.get() not in opts:self.dash_folder.set("Tutte")
+    def folder_create(self):
+        name=simpledialog.askstring("Nuova cartella","Nome cartella:",parent=self)
+        if name:
+            try:self.folders.create(name,"owner");self.refresh_dashboard()
+            except ValueError as e:messagebox.showerror("Cartella",str(e),parent=self)
+    def folder_rename(self):
+        fid=self.dash_folder_choices.get(self.dash_folder.get())
+        if fid is None:return
+        name=simpledialog.askstring("Rinomina cartella","Nuovo nome:",parent=self)
+        if name:
+            try:self.folders.rename(fid,name,"owner");self.refresh_dashboard()
+            except ValueError as e:messagebox.showerror("Cartella",str(e),parent=self)
+    def folder_delete(self):
+        fid=self.dash_folder_choices.get(self.dash_folder.get())
+        if fid is not None and messagebox.askyesno("Elimina cartella","Eliminare solo la cartella? I mazzi resteranno disponibili.",parent=self):
+            self.folders.delete(fid,"owner");self.refresh_dashboard()
+    def folder_move(self):
+        sel=self.dash_tree.selection()
+        if not sel:return
+        did=int(sel[0]);w=tk.Toplevel(self);w.title("Sposta mazzo");w.geometry("420x170");w.transient(self)
+        choice=tk.StringVar(value="Senza cartella");ttk.Combobox(w,textvariable=choice,values=["Senza cartella",*self.dash_folder_choices],state="readonly").pack(fill="x",padx=16,pady=14)
+        def save():
+            self.folders.move(did,self.dash_folder_choices.get(choice.get()),"owner");w.destroy();self.refresh_dashboard()
+        self.button(w,"Sposta",save,True).pack(pady=5)
+    def dashboard_view(self):
+        self.db.write("INSERT OR REPLACE INTO meta(key,value) VALUES('dashboard:view',?)",(self.dash_view.get(),))
+        if self.dash_view.get()=="Griglia":
+            self.dash_tree.master.pack_forget();self.dash_grid.pack(fill="both",expand=True,before=self.dash_bottom)
+        else:
+            self.dash_grid.pack_forget();self.dash_tree.master.pack(fill="both",expand=True,before=self.dash_bottom)
+    def dashboard_tiles(self):
+        for ch in self.dash_tiles.winfo_children():ch.destroy()
+        groups={}
+        for iid in self.dash_tree.get_children():
+            v=self.dash_tree.item(iid,"values");groups.setdefault(v[-1],[]).append((iid,v))
+        row=0
+        for folder,items in groups.items():
+            ttk.Label(self.dash_tiles,text=folder,style="Head.TLabel").grid(row=row,column=0,columnspan=3,sticky="w",padx=6,pady=5);row+=1
+            for i,(iid,v) in enumerate(items):
+                box=self.frame(self.dash_tiles,padding=10,relief="ridge");box.grid(row=row+i//3,column=i%3,sticky="nsew",padx=5,pady=5)
+                ttk.Label(box,text=v[0],style="Head.TLabel",wraplength=280).pack(anchor="w");ttk.Label(box,text=f"{v[1]} · {v[3]} carte",style="Muted.TLabel").pack(anchor="w")
+                ttk.Label(box,text=v[2],wraplength=280).pack(anchor="w");ttk.Label(box,text=v[6],style="Metric.TLabel").pack(anchor="w")
+                def select(iid=iid):self.dash_tree.selection_set(iid);self.dashboard_selection()
+                self.button(box,"Seleziona",select).pack(side="left");self.button(box,"Apri",lambda f=select:(f(),self.dashboard_open()),True).pack(side="left",padx=4)
+                self.button(box,"Test",lambda f=select:(f(),self.dashboard_test())).pack(side="left")
+            row+=(len(items)+2)//3
+        for i in range(3):self.dash_tiles.columnconfigure(i,weight=1,uniform="deck")
     def refresh_dashboard(self):
         if not hasattr(self,"dash_tree"):return
         self.dash_seq+=1;seq=self.dash_seq
-        f=self.dash_format.get();query=norm(self.dash_query.get())
+        self.folder_options();folder=self.dash_folder.get();mapping=self.folders.mapping();folder_names={v:k.rsplit(" · #",1)[0] for k,v in self.dash_folder_choices.items()};f=self.dash_format.get();query=norm(self.dash_query.get())
         # Keep the existing results while the database is being read.
         def work():
             rows=self.db.rows("""SELECT d.id,d.name,d.format,COALESCE(SUM(CASE WHEN e.zone IN ('Mazzo','Comandante') THEN e.qty ELSE 0 END),0) AS total,
@@ -329,13 +434,15 @@ class Studio(tk.Tk):
             if seq!=self.dash_seq:return
             selected=self.dash_tree.selection();self.dash_tree.delete(*self.dash_tree.get_children());shown=0
             for row in rows:
+                fid=mapping.get(row["id"])
+                if folder!="Tutte" and fid!=self.dash_folder_choices.get(folder):continue
                 if f!="Tutti" and row["format"]!=f:continue
                 if query not in norm(row["name"]+" "+(row["commanders"] or "")):continue
                 total=str(row["total"])+("/100" if row["format"]=="Commander" else "")
-                self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"],(price_text(row["value"]) if row["priced"] else "—")+f" ({row['priced']}/{row['total']})"));shown+=1
+                self.dash_tree.insert("","end",iid=str(row["id"]),values=(row["name"],row["format"],row["commanders"] or "—",total,row["lands"],row["side"],(price_text(row["value"]) if row["priced"] else "—")+f" ({row['priced']}/{row['total']})",folder_names.get(fid,"Senza cartella")));shown+=1
             for label,n in zip(self.dashboard_metrics,(len(rows),shown,sum(r["total"] for r in rows),len({r["format"] for r in rows}))):label["text"]=str(n)
             if selected and self.dash_tree.exists(selected[0]):self.dash_tree.selection_set(selected[0])
-            self.dashboard_selection()
+            self.dashboard_selection();self.dashboard_tiles();self.dashboard_view()
         self.run_job("Caricamento dei mazzi salvati…",work,done,scope=self.dash_loading)
     def dashboard_selection(self):
         selected=self.dash_tree.selection()
@@ -676,7 +783,7 @@ class Studio(tk.Tk):
             if self.catalog.exists(card["id"]):self.catalog.delete(card["id"])
     def detail_from_catalog(self):
         card=self.catalog_card()
-        if card:self.catalog_preview.show(card)
+        if card:self.catalog_preview.show(card,sequence=[self.results[k] for k in self.catalog.get_children() if k in self.results])
     def detail_from_deck(self):
         entry=self.selected_entry()
         if entry:
@@ -684,7 +791,12 @@ class Studio(tk.Tk):
         else:
             self.zone_grids[self.active_zone].select(None);self.preview.clear()
     def show_card(self,c):
-        self.preview.show(c)
+        self.preview.show(c,sequence=[self.entries[k][0] for k in self.deck_cards.get_children() if k in self.entries],on_navigate=self.navigate_preview)
+    def navigate_preview(self,c):
+        key=c["id"]
+        if self.deck_cards.exists(key):
+            self.deck_cards.selection_set(key);self.deck_cards.see(key);self.zone_grids[self.active_zone].select(key)
+        self.show_card(c)
     def list_text(self):
         d=self.get_deck()
         if not d:return None

@@ -2,8 +2,10 @@
 from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog,simpledialog
-from shared.card_display import MARKET_KEYS,price_text,game_changer_text,configure_card_list,column_dialog
+from shared.card_display import MARKET_KEYS,price_text,game_changer_text,configure_card_list,column_dialog,market_value_label
 import json
+from pathlib import Path
+from core.collection_data import export_manabox
 from core.collection_data import load_csv,resolve_import,printing_metadata,eligible_commander,commander_alone,compatible_pair,norm
 from services.commander_data import EDHREC,rankings_sort,inferred_tags
 from shared.card_preview import PreviewPanel
@@ -12,13 +14,14 @@ from desktop.loading_ui import LoadingBanner
 class CollectionPanel(ttk.Frame):
     def __init__(self,parent,app):
         super().__init__(parent,padding=10)
-        self.app=app;self.store=app.collection;self.inventory={};self.results={};self.inv_next=None;self.cat_next=None;self.inv_seq=0;self.cat_seq=0
+        self.app=app;self.store=app.collection;self.inventory={};self.results={};self.inv_next=None;self.cat_next=None;self.inv_seq=0;self.cat_seq=0;self.inv_bulk=False;self.cat_bulk=False;self.inv_pending=False;self.cat_pending=False;self.inv_counts={}
         self.edhrec=EDHREC(app.db.path.parent/"edhrec_cache")
         header=self.app.frame(self);header.pack(fill="x",pady=(0,8))
         ttk.Label(header,text="Collezione",style="Hero.TLabel").pack(side="left")
         self.metrics=ttk.Label(header,text="",style="Metric.TLabel");self.metrics.pack(side="left",padx=20)
         self.app.button(header,"Esplora comandanti",self.commanders,True).pack(side="right",padx=5)
-        self.app.button(header,"Importa CSV ManaBox",self.import_csv,True).pack(side="right")
+        import_export=ttk.Menubutton(header,text="Importa/esporta ▾");import_export.pack(side="right",padx=4)
+        menu=tk.Menu(import_export,tearoff=False);menu.add_command(label="Importa CSV ManaBox",command=self.import_csv);menu.add_command(label="Esporta CSV ManaBox",command=self.export_csv);import_export.configure(menu=menu)
         self.loading=LoadingBanner(self,"Collezione pronta");self.loading.pack(fill="x",pady=(0,5))
         body=ttk.Panedwindow(self,orient="horizontal");body.pack(fill="both",expand=True)
         left=app.frame(body,padding=10);right=app.frame(body,padding=10);body.add(left,weight=1);body.add(right,weight=1)
@@ -29,71 +32,107 @@ class CollectionPanel(ttk.Frame):
         app.button(row,"Cerca",self.refresh_inventory).pack(side="left",padx=5)
         app.button(row,"Tutte",self.clear_inventory_filter).pack(side="left")
         self.inv_status=ttk.Label(left,text="",style="Muted.TLabel");self.inv_status.pack(anchor="w",pady=4)
-        self.inv_tree=app.card_tree(left,("Nome","Mana","Tipo","Copie"),(210,90,160,65),"inventory",True,auto=lambda:self.online.get())
+        self.inv_value=ttk.Label(left,text="Valore lista caricata · —",style="Metric.TLabel",wraplength=550);self.inv_value.pack(anchor="w",fill="x",pady=(0,4))
+        ttk.Label(left,text="Stima: prezzo di catalogo × copie possedute",style="Muted.TLabel").pack(anchor="w")
+        self.inv_tree=app.card_tree(left,("Nome","Mana","Tipo","Copie"),(210,90,160,65),"inventory",True,auto=lambda:self.online.get() and not self.inv_bulk,show_refresh=False)
+        self.inv_tree._on_market_changed=self.update_inventory_value
         self.inv_tree.bind("<<TreeviewSelect>>",lambda e:self.show_inventory())
         self.inv_tree.bind("<Double-1>",lambda e:self.lot_dialog())
         app.hover.bind(self.inv_tree,lambda row:self.inventory.get(row))
         actions=app.frame(left);actions.pack(fill="x",pady=(6,0))
         app.button(actions,"Dettagli stampe / quantità",self.lot_dialog).pack(side="left")
-        self.inv_more=app.button(actions,"Altri risultati",self.more_inventory);self.inv_more.pack(side="right")
+        self.inv_all=app.button(actions,"Carica tutto",self.all_inventory,True);self.inv_all.pack(side="right",padx=4);self.inv_all.state(["disabled"])
+        self.inv_more=app.button(actions,"Altri risultati",self.more_inventory);self.inv_more.pack(side="right");self.inv_more.state(["disabled"])
         ttk.Label(right,text="Aggiungi dal catalogo",style="Head.TLabel").pack(anchor="w")
         self.cat_query=tk.StringVar();row=app.frame(right);row.pack(fill="x",pady=(8,5))
         inp=ttk.Entry(row,textvariable=self.cat_query);inp.pack(side="left",fill="x",expand=True);inp.bind("<Return>",lambda e:self.search_catalog())
         app.button(row,"Cerca",self.search_catalog,True).pack(side="left",padx=5)
         options=app.frame(right);options.pack(fill="x")
         self.online=tk.BooleanVar(value=True);ttk.Checkbutton(options,text="Ricerca online Scryfall",variable=self.online).pack(side="left")
+        self.cat_all=app.button(options,"Carica tutto",self.all_catalog,True);self.cat_all.pack(side="right",padx=4);self.cat_all.state(["disabled"])
         self.cat_more=app.button(options,"Altri risultati",self.more_catalog);self.cat_more.pack(side="right");self.cat_more.state(["disabled"])
         self.cat_status=ttk.Label(right,text="Es. Sol Ring, t:artifact id:c",style="Muted.TLabel");self.cat_status.pack(anchor="w",pady=4)
-        self.cat_tree=app.card_tree(right,("Nome","Mana","Tipo","Possedute"),(210,90,160,80),"collection_catalog",True,auto=lambda:self.online.get())
+        self.cat_value=ttk.Label(right,text="Valore risultati · —",style="Metric.TLabel",wraplength=550);self.cat_value.pack(anchor="w",fill="x",pady=(0,4))
+        self.cat_tree=app.card_tree(right,("Nome","Mana","Tipo","Possedute"),(210,90,160,80),"collection_catalog",True,auto=lambda:self.online.get() and not self.cat_bulk,show_refresh=False)
+        self.cat_tree._on_market_changed=self.update_catalog_value
         self.cat_tree.bind("<<TreeviewSelect>>",lambda e:self.show_catalog())
         app.hover.bind(self.cat_tree,lambda row:self.results.get(row))
         self.cat_tree.bind("<Double-1>",lambda e:self.add_dialog())
         row=app.frame(right);row.pack(fill="x",pady=(7,0))
-        app.button(row,"+ Aggiungi alla collezione",self.add_dialog,True).pack(side="left")
+        app.button(row,"+ Aggiungi alla collezione",self.add_dialog,True).pack(side="left");self.refresh_btn=app.button(row,"Aggiorna dati carte",self.refresh_cards);self.refresh_btn.pack(side="left",padx=5)
         self.preview=PreviewPanel(self,app.preview_service,app.icons);self.preview.pack(fill="x",pady=(8,0))
         self.refresh_metrics()
     def refresh_metrics(self):
         names,total,lots=self.store.stats();self.metrics["text"]=f"{names:,} carte diverse · {total:,} copie · {lots:,} lotti".replace(",",".")
     def clear_inventory_filter(self):self.inv_query.set("");self.refresh_inventory()
+    def update_inventory_value(self):
+        self.inv_value["text"]="Valore lista caricata · Cardmarket: "+market_value_label((c,"Collezione",self.inv_counts.get(i,0)) for i,c in self.inventory.items())
+    def update_catalog_value(self):
+        self.cat_value["text"]="Valore risultati (una copia) · "+market_value_label((c,"Catalogo",1) for c in self.results.values())
+    def page_buttons(self,which):
+        bulk=getattr(self,which+"_bulk");pending=getattr(self,which+"_pending");nxt=getattr(self,which+"_next")
+        more=getattr(self,which+"_more");allbtn=getattr(self,which+"_all")
+        more.state(["!disabled"] if nxt is not None and not pending and not bulk else ["disabled"])
+        allbtn["text"]="Interrompi" if bulk else "Carica tutto"
+        allbtn.state(["!disabled"] if bulk or (nxt is not None and not pending) else ["disabled"])
     def refresh_inventory(self):
-        self.refresh_metrics();self.inventory={};self.inv_tree.delete(*self.inv_tree.get_children());self.inv_seq+=1
-        self.inv_current=self.inv_query.get().strip();self.inv_next=None;self.inv_more.state(["disabled"])
+        self.refresh_metrics();self.inventory={};self.inv_counts={};self.inv_tree.delete(*self.inv_tree.get_children());self.inv_seq+=1
+        self.inv_current=self.inv_query.get().strip();self.inv_next=None;self.inv_bulk=False;self.inv_pending=False;self.update_inventory_value()
         self.inventory_page(0,self.inv_seq)
     def inventory_page(self,offset,seq):
-        query=self.inv_current;self.inv_more.state(["disabled"]);self.inv_status["text"]="Caricamento delle carte possedute…"
+        if seq!=self.inv_seq:return
+        query=self.inv_current;self.inv_pending=True;self.page_buttons("inv");self.inv_status["text"]="Caricamento delle carte possedute…"
         def work():
             items,nextpage=self.app.db.offline(query,offset,collection_only=True)
             return items,nextpage,self.store.counts()
         def done(result):
             if seq!=self.inv_seq:return
-            items,self.inv_next,counts=result
+            items,self.inv_next,counts=result;self.inv_counts=counts
             for card in items:
                 i=card["id"];self.inventory[i]=card
                 if not self.inv_tree.exists(i):self.app.card_insert(self.inv_tree,card,iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
-            self.inv_status["text"]=f"{len(self.inventory)} risultati · ricerca locale"
-            self.inv_more.state(["!disabled"] if self.inv_next is not None else ["disabled"])
+            self.inv_pending=False
+            if self.inv_next==offset:self.inv_bulk=False;self.inv_status["text"]="Paginazione non valida · riprova";self.page_buttons("inv");return
+            self.update_inventory_value()
+            self.inv_status["text"]=f"{len(self.inventory)} risultati caricati · ricerca locale"+(" · lista completa" if self.inv_next is None else "")
+            if self.inv_bulk and self.inv_next is not None:self.inventory_page(self.inv_next,seq)
+            else:self.inv_bulk=False;self.page_buttons("inv")
         def fail(e):
-            if seq==self.inv_seq:self.inv_status["text"]=str(e)
+            if seq==self.inv_seq:self.inv_pending=False;self.inv_bulk=False;self.inv_status["text"]=str(e);self.page_buttons("inv")
         self.app.run_job("Caricamento inventario personale…",work,done,fail,scope=self.loading)
     def more_inventory(self):
-        if self.inv_next is not None:self.inventory_page(self.inv_next,self.inv_seq)
+        if not self.inv_pending and self.inv_next is not None:self.inventory_page(self.inv_next,self.inv_seq)
+    def all_inventory(self):
+        if self.inv_bulk:self.inv_bulk=False;self.page_buttons("inv");return
+        if not self.inv_pending and self.inv_next is not None:self.inv_bulk=True;self.inventory_page(self.inv_next,self.inv_seq)
+    def refresh_cards(self):
+        if self.inv_pending or self.cat_pending:return
+        cards=[*self.inventory.values(),*self.results.values()]
+        if not cards:return
+        # The shared refresh updates both lists without reloading or resetting pagination.
+        self.app.refresh_market(self.inv_tree,True)
+        self.app.refresh_market(self.cat_tree,True)
     def selected(self,tree,items):
         sel=tree.selection();return items.get(sel[0]) if sel else None
     def show_inventory(self):
         card=self.selected(self.inv_tree,self.inventory)
-        if card:self.preview.show(card,f"Copie possedute: {self.store.counts().get(card['id'],0)}")
+        if card:self.preview.show(card,f"Copie possedute: {self.store.counts().get(card['id'],0)}",sequence=[self.inventory[k] for k in self.inv_tree.get_children() if k in self.inventory])
     def show_catalog(self):
         card=self.selected(self.cat_tree,self.results)
-        if card:self.preview.show(card,f"Copie possedute: {self.store.counts().get(card['id'],0)}")
+        if card:self.preview.show(card,f"Copie possedute: {self.store.counts().get(card['id'],0)}",sequence=[self.results[k] for k in self.cat_tree.get_children() if k in self.results])
     def search_catalog(self):
         q=self.cat_query.get().strip();online=self.online.get()
         if online and not q:messagebox.showinfo("Collezione","Inserisci una query per la ricerca online.",parent=self);return
-        self.cat_seq+=1;self.results={};self.cat_tree.delete(*self.cat_tree.get_children());self.cat_next=None;self.cat_current=q;self.cat_online=online
+        self.cat_seq+=1;self.results={};self.cat_tree.delete(*self.cat_tree.get_children());self.cat_next=None;self.cat_current=q;self.cat_online=online;self.cat_pending=False;self.cat_bulk=False;self.update_catalog_value()
         self.catalog_page(None,self.cat_seq)
     def more_catalog(self):
-        if self.cat_next is not None:self.catalog_page(self.cat_next,self.cat_seq)
+        if not self.cat_pending and self.cat_next is not None:self.catalog_page(self.cat_next,self.cat_seq)
+    def all_catalog(self):
+        if self.cat_bulk:self.cat_bulk=False;self.page_buttons("cat");return
+        if not self.cat_pending and self.cat_next is not None:self.cat_bulk=True;self.catalog_page(self.cat_next,self.cat_seq)
     def catalog_page(self,page,seq):
-        q=self.cat_current;online=self.cat_online;self.cat_more.state(["disabled"])
+        if seq!=self.cat_seq:return
+        q=self.cat_current;online=self.cat_online;self.cat_pending=True;self.page_buttons("cat")
         self.cat_status["text"]="Ricerca in corso…"
         def work():
             if online:
@@ -105,13 +144,16 @@ class CollectionPanel(ttk.Frame):
             for card in items:
                 i=card["id"]
                 if i not in self.results:self.results[i]=card;self.app.card_insert(self.cat_tree,card,iid=i,image=self.app.icons.strip(card.get("mana","")),values=(card["name"],card.get("mana",""),card.get("type",""),counts.get(i,0)))
-            self.cat_status["text"]=f"{len(self.results)} risultati"
-            self.cat_more.state(["!disabled"] if self.cat_next is not None else ["disabled"])
+            self.cat_pending=False;self.update_catalog_value()
+            self.cat_status["text"]=f"{len(self.results)} risultati caricati"+(" · lista completa" if self.cat_next is None else "")
             self.app.update_count()
+            if self.cat_next is not None and self.cat_next==page:self.cat_status["text"]="Paginazione non valida · riprova";self.cat_bulk=False;self.page_buttons("cat");return
+            if self.cat_bulk and self.cat_next is not None:self.catalog_page(self.cat_next,seq)
+            else:self.cat_bulk=False;self.page_buttons("cat")
         def fail(e):
             if seq!=self.cat_seq:return
             self.cat_status["text"]="Ricerca non riuscita · riprova"
-            self.cat_more.state(["!disabled"] if self.cat_next is not None else ["disabled"])
+            self.cat_pending=False;self.cat_bulk=False;self.page_buttons("cat")
             messagebox.showerror("Collezione",str(e),parent=self)
         self.app.run_job("Ricerca Scryfall per la collezione…" if online else "Ricerca catalogo locale…",work,done,fail,scope=self.loading)
     def add_dialog(self):
@@ -174,6 +216,9 @@ class CollectionPanel(ttk.Frame):
         row=self.app.frame(f);row.pack(fill="x",pady=8)
         self.app.button(row,"Opzioni visualizzazione",lambda:column_dialog(self.app,t)).pack(side="right");self.app.button(row,"Aggiorna prezzi stampe",refresh_prices).pack(side="right");self.app.button(row,"Modifica quantità",edit).pack(side="left");self.app.button(row,"Rimuovi lotto",lambda:edit(True)).pack(side="left",padx=5)
         reload()
+    def export_csv(self):
+        path=filedialog.asksaveasfilename(parent=self,defaultextension=".csv",initialfile="ManaBox.csv",filetypes=[("CSV","*.csv")])
+        if path:self.app.run_job("Esportazione ManaBox…",lambda:Path(path).write_text(export_manabox(self.app.db),encoding="utf-8-sig"),lambda _:messagebox.showinfo("ManaBox","Collezione esportata.",parent=self))
     def import_csv(self):
         path=filedialog.askopenfilename(parent=self.app,filetypes=[("ManaBox / CSV","*.csv"),("Tutti","*.*")])
         if not path:return
@@ -215,7 +260,7 @@ class CommanderExplorer(tk.Toplevel):
     PAGE=12
     def __init__(self,app,store,edhrec):
         super().__init__(app)
-        self.app=app;self.store=store;self.edhrec=edhrec;self.title("Esplora comandanti");self.geometry("1320x820");self.minsize(910,600)
+        self.app=app;self.store=store;self.edhrec=edhrec;app.secondary_navigation(self);self.title("Esplora comandanti");self.geometry("1320x820");self.minsize(910,600)
         self.configure(bg="#10151e");self.candidates=[];self.cards={};self.ranks={};self.tag_data={};self.filtered=[];self.page=0;self.seq=0;self.rank_status="Classifica in attesa";self.all_loaded=False
         f=app.frame(self,padding=14);f.pack(fill="both",expand=True)
         top=app.frame(f);top.pack(fill="x")
@@ -333,7 +378,7 @@ class CommanderExplorer(tk.Toplevel):
     def detail(self):
         card=self.selected()
         if card:
-            tag,source=self.tags_text(card);self.preview.show(card,f"Tag: {tag} · {source}")
+            tag,source=self.tags_text(card);self.preview.show(card,f"Tag: {tag} · {source}",sequence=[self.cards[k] for k in self.tree.get_children() if k in self.cards])
     def open_edhrec(self):
         card=self.selected()
         if card:

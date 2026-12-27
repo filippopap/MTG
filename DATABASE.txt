@@ -229,3 +229,10 @@ PUNTEGGI ESTERNI (4.4)
 - meta.key = deck_power:<deck_id>; value JSON con fingerprint e results.
 - I risultati sono separati per provider, associati alla lista Main/Commander.
 - La chiave ScryCheck vive esclusivamente nella variabile d’ambiente SCRYCHECK_API_KEY.
+
+VERSIONE 4.8 — CARTELLE DASHBOARD
+Le tabelle additive vengono create automaticamente all'avvio desktop/web.
+deck_folders(id, name, scope, editor_key): scope owner / user:<username> / common; editor_key limita le modifiche ospite.
+deck_folder_map(deck_id, folder_id): una cartella per mazzo, associazione opzionale; eliminando una cartella si rimuove solo la mappa, non il mazzo.
+Non modificare manualmente scope/editor_key di cartelle o mappe senza controllare web_deck_owner.
+Preferenze: meta dashboard:view (desktop), web_view:dashboard (web con prefisso account, ove applicabile).

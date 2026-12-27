@@ -400,3 +400,9 @@ Per eseguire i test Python: installa requirements.txt e
 requirements-web.txt, poi python -m unittest discover -q.
 Test UI facoltativo: installa Playwright, Chromium e lancia
 python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
+
+4.8: Dashboard, cartelle e collegamenti. Le cartelle comuni sono modificabili dalla sessione ospite che le crea. Account autenticati esportano la propria collezione con Esporta ManaBox; gli ospiti non dispongono di una collezione privata. Il titolo MTG Deck Studio torna alla dashboard.
+
+4.9: Collezione — Carica tutto carica tutte le pagine del filtro corrente (interrompibile), Importa/esporta raccoglie le azioni ManaBox, valore lista caricata calcolato per copie e copertura dei prezzi. In Mazzi tipici il valore completo e quello filtrato sono distinti.
+
+4.10: Dettagli e ruling con frecce e swipe; Ricerca carte scorre alla scheda scelta; Mazzi tipici si caricano automaticamente per comandante singolo senza opzioni di coppia o dopo scelta della coppia.
