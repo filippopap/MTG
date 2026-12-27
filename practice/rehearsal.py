@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import random
 from practice.metadata import printed_loyalty
+from practice.grid import valid_cell,free_cell,identity,position
 
 LIBRARY, HAND, FIELD, GRAVE, EXILE, COMMAND = "Biblioteca","Mano","Campo","Cimitero","Esilio","Comando"
 ZONES=(LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND)
@@ -27,6 +28,9 @@ class Piece:
     attack:bool=False
     damage:int=0
     field_lane:str|None=None
+    grid_x:int|None=None
+    grid_y:int|None=None
+    grid_group:int|None=None
     @property
     def name(self):return self.card["name"]
 
@@ -91,15 +95,25 @@ class Rehearsal:
         elif self.phase==PHASES[-1]:raise ValueError("Usa Prossimo turno per iniziare il turno successivo.")
         else:self.phase=PHASES[PHASES.index(self.phase)+1]
         self.mana={c:0 for c in "WUBRGC"};self.note(self.phase)
-    def move(self,uid,target,bottom=False,cast=False,field_lane=None):
+    def move(self,uid,target,bottom=False,cast=False,field_lane=None,grid=None,auto_stack=False):
         self.require_started();z,p=self.locate(uid)
         if target not in ZONES:raise ValueError("Zona non valida.")
         if target==COMMAND and not p.commander:raise ValueError("Solo un comandante può tornare in zona di comando.")
         if field_lane is not None and (target!=FIELD or field_lane not in FIELD_LANES):raise ValueError("Corsia non valida.")
+        if grid is not None:
+            if target!=FIELD:raise ValueError("Posizione valida solo sul campo.")
+            valid_cell(*grid)
         if z==target:
-            if target==FIELD and field_lane is not None:self.place_field([uid],field_lane)
+            if target==FIELD and grid is not None:self.place_grid(uid,*grid)
+            elif target==FIELD and field_lane is not None:self.place_field([uid],field_lane)
             return
+        cell=None
+        if target==FIELD:
+            matches=[q for q in self.zones[FIELD] if identity(q)==identity(p) and q.grid_x is not None] if auto_stack and grid is None else []
+            same=next((q for q in matches if q.grid_group is None),matches[0] if matches else None)
+            cell=position(same) if same else free_cell(self.zones[FIELD],grid)
         self.zones[z].remove(p)
+        if z==FIELD:self.clear_grid(p)
         if p.token and target!=FIELD:
             self.note(f"{p.name}: pedina rimossa dal campo");return
         if z==FIELD:
@@ -107,23 +121,61 @@ class Rehearsal:
         if cast and z==COMMAND:p.casts+=1
         if target==FIELD:
             p.field_lane=field_lane or default_field_lane(p.card)
+            p.grid_x,p.grid_y=cell
             loyalty=printed_loyalty(p.card)
             if loyalty is not None:p.counters["Loyalty"]=loyalty
         if target==LIBRARY and not bottom:self.zones[target].insert(0,p)
         else:self.zones[target].append(p)
         self.note(f"{p.name}: {z} → {target}"+(" (fondo)" if target==LIBRARY and bottom else ""))
-    def play(self,uid,field_lane=None):
+    def play(self,uid,field_lane=None,grid=None,auto_stack=False):
         self.require_started();z,p=self.locate(uid)
         if z not in (HAND,COMMAND):raise ValueError("Seleziona una carta in mano o in zona di comando.")
         kind=p.card.get("type","").split(" // ")[0]
         if "Land" in kind:
             if z!=HAND:raise ValueError("Sposta manualmente la carta se non è in mano.")
-            self.move(uid,FIELD,field_lane=field_lane);self.land_plays+=1;self.note(f"Terre giocate in questo turno: {self.land_plays}")
+            self.move(uid,FIELD,field_lane=field_lane,grid=grid,auto_stack=auto_stack);self.land_plays+=1;self.note(f"Terre giocate in questo turno: {self.land_plays}")
         else:
             # Explicit drops in a chosen lane are manual tabletop placement.
             # Ordinary double-click still resolves instants/sorceries to graveyard.
-            target=FIELD if field_lane or not ("Instant" in kind or "Sorcery" in kind) else GRAVE
-            self.move(uid,target,cast=True,field_lane=field_lane)
+            target=FIELD if field_lane or grid is not None or not ("Instant" in kind or "Sorcery" in kind) else GRAVE
+            self.move(uid,target,cast=True,field_lane=field_lane,grid=grid,auto_stack=auto_stack)
+    def clear_grid(self,p):
+        old=p.grid_group;p.grid_group=None;p.grid_x=p.grid_y=None
+        if old is not None:self.normalize_group(old)
+    def normalize_group(self,key):
+        members=[p for p in self.zones[FIELD] if p.grid_group==key]
+        if len(members)<2:
+            for p in members:p.grid_group=None
+        elif not any(p.uid==key for p in members):
+            for p in members:p.grid_group=members[0].uid
+    def grid_members(self,p):
+        return [q for q in self.zones[FIELD] if q.grid_group==p.grid_group] if p.grid_group is not None else [p]
+    def place_grid(self,uid,x,y):
+        self.require_started();valid_cell(x,y);z,p=self.locate(uid)
+        if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
+        members=self.grid_members(p);ids=[q.uid for q in members]
+        if position(p)==(x,y):return
+        cell=free_cell(self.zones[FIELD],(x,y),ids)
+        for q in members:q.grid_x,q.grid_y=cell
+        self.note(f"Disposizione: {p.name} → {cell[0]+1}, {cell[1]+1}")
+    def group_cards(self,uid,target_uid):
+        self.require_started()
+        z,p=self.locate(uid);tz,t=self.locate(target_uid)
+        if z!=FIELD or tz!=FIELD or uid==target_uid:raise ValueError("Seleziona due permanenti distinti sullo stesso campo.")
+        a=self.grid_members(p);b=self.grid_members(t)
+        if any(q.uid==t.uid for q in a):return
+        cell=position(t);valid_cell(*cell)
+        key=t.grid_group if t.grid_group is not None else t.uid
+        for q in [*a,*b]:q.grid_group=key;q.grid_x,q.grid_y=cell
+        self.note(f"Raggruppa {p.name} con {t.name}")
+    def ungroup_card(self,uid):
+        self.require_started();z,p=self.locate(uid)
+        if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
+        if p.grid_group is None and sum(position(q)==position(p) for q in self.zones[FIELD])<2:return
+        cell=free_cell(self.zones[FIELD],position(p),(p.uid,))
+        key=p.grid_group;p.grid_group=None;p.grid_x,p.grid_y=cell
+        if key is not None:self.normalize_group(key)
+        self.note(f"Separa {p.name}")
     def field_cards(self,lane):
         if lane not in FIELD_LANES:raise ValueError("Corsia non valida.")
         return [p for p in self.zones[FIELD] if (p.field_lane or default_field_lane(p.card))==lane]
@@ -190,7 +242,7 @@ class Rehearsal:
             p=Piece(self.uid,dict(data),token=True,tapped=tapped,field_lane=default_field_lane(data))
             loyalty=printed_loyalty(p.card)
             if loyalty is not None:p.counters["Loyalty"]=loyalty
-            self.zones[FIELD].append(p);created.append(p)
+            p.grid_x,p.grid_y=free_cell(self.zones[FIELD]);self.zones[FIELD].append(p);created.append(p)
         self.note(f"Create {qty} pedine {name}"+(f" ({pt})" if pt else ""));return created
     def counter(self,uid,label,delta):
         self.require_started();z,p=self.locate(uid)

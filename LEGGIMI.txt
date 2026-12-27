@@ -1,5 +1,17 @@
-MTG DECK STUDIO — versione 4.15
+MTG DECK STUDIO — versione 4.16
 ============================
+
+NOVITÀ 4.16
+- Unico campo di battaglia per ogni giocatore: griglia libera a 8 colonne, espandibile.
+- Doppio click per giocare una carta: copie identiche impilate in automatico.
+  Trascinamento: posizione scelta, o cella libera più vicina se occupata.
+- Menu carta: Raggruppa con… (es. Aura/equipaggiamento e permanente),
+  Separa dal gruppo / pila. Trascinando un gruppo esplicito, si sposta tutto il gruppo.
+- Azioni sulle carte pubbliche degli avversari senza cambiare giocatore:
+  TAP/STAP, segnalini, cimitero, esilio, mano, grimorio, comando e campo.
+- Gruppi grafici sullo stesso campo; nessuna automatizzazione delle regole o
+  degli effetti delle carte. Le zone private degli avversari rimangono nascoste.
+- Desktop e web; nessuna modifica all'hosting.
 
 NOVITÀ 4.15
 - Tavolo di prova a turni: configura 0-3 Ghost prima della mano iniziale,

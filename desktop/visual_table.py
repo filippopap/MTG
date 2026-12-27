@@ -9,6 +9,7 @@ from practice.metadata import resolve_token_art,apply_token_art,hydrate_loyalty,
 from desktop.loading_ui import LoadingBanner
 from practice.options import load_display, save_options, DEFAULT_AUTOMATION, DEFAULT_DISPLAY
 from practice.rehearsal import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
+from practice.grid import GRID_COLS, GRID_ROWS, position
 from practice.match import PracticeMatch, MAX_GHOSTS, PUBLIC_ZONES
 from desktop.practice_window import TestWindow as TextTestWindow
 
@@ -206,6 +207,66 @@ class CardLane(ttk.Frame):
             if uid not in self.board.selected_ids:self.board.select_uid(uid,force=True)
             self.board.card_menu(uid,e.x_root,e.y_root)
 
+class BattlefieldGrid(CardLane):
+    """Free-position snapped grid, with selectable headers for stacked cards."""
+    is_grid=True
+    def set(self,items,height=None):
+        self.items=list(items)
+        if height is not None:self.height=height
+        self.count["text"]=str(len(items));self.draw()
+    def layout(self):
+        self.cell_width=max(146,self.height+12);cells={}
+        for p in self.items:cells.setdefault(position(p),[]).append(p)
+        n=max(2,max((y+2 for x,y in cells),default=2));n=min(n,GRID_ROWS)
+        self.row_bounds=[];top=0
+        for y in range(n):
+            depth=max((len(cells.get((x,y),[])) for x in range(GRID_COLS)),default=1)
+            counters=max((len(p.counters) for x in range(GRID_COLS) for p in cells.get((x,y),[])),default=0)
+            h=self.height+38+max(0,depth-1)*25+counters*COUNTER_ROW
+            self.row_bounds.append((top,top+h));top+=h
+        return cells,top
+    def cell_at(self,x,y):
+        col=max(0,min(GRID_COLS-1,int(x//self.cell_width)))
+        row=next((i for i,(a,b) in enumerate(self.row_bounds) if a<=y<b),len(self.row_bounds)-1)
+        return col,max(0,row)
+    def draw(self):
+        c=self.canvas
+        if not c.winfo_exists():return
+        cells,total=self.layout();c.delete("all");self.counter_buttons={}
+        if int(c.cget("height"))!=total:c.configure(height=total)
+        c.configure(scrollregion=(0,0,GRID_COLS*self.cell_width,total))
+        for gy,(top,bottom) in enumerate(self.row_bounds):
+            for gx in range(GRID_COLS):
+                left=gx*self.cell_width
+                c.create_rectangle(left+2,top+2,left+self.cell_width-2,bottom-2,outline=EDGE,dash=(3,4))
+                items=cells.get((gx,gy),[])
+                for index,p in enumerate(items):
+                    uid=p.uid;tag=f"p{uid}";w,h=card_bounds(self.height,p.tapped)
+                    x=left+(self.cell_width-w)//2;y=top+27+index*25
+                    selected=uid in self.board.selected_ids
+                    c.create_rectangle(x-2,y-2,x+w+2,y+h+2,fill="#0b1821",outline=TEAL if selected else EDGE,width=2 if selected else 1,tags=(tag,))
+                    art=self.board.art.get(p,self.height,self.board.faces.get(uid,0))
+                    if art:c.create_image(x+w//2,y+h//2,image=art,tags=(tag,))
+                    else:
+                        c.create_rectangle(x+2,y+2,x+w-2,y+h-2,fill="#283b50",outline=EDGE,tags=(tag,))
+                        c.create_text(x+w//2,y+h//2,text=p.name,width=w-8,fill=WHITE,tags=(tag,))
+                    label=("↳ " if p.grid_group is not None else "")+p.name+(" · TAP" if p.tapped else "")
+                    if p.counters:label+=" · "+", ".join(f"{k} {v}" for k,v in p.counters.items())
+                    c.create_rectangle(left+4,y-23,left+self.cell_width-4,y,fill="#30545a" if selected else "#203b43",outline=TEAL if selected else EDGE,tags=(tag,))
+                    max_chars=max(10,(self.cell_width-14)//7)
+                    c.create_text(left+9,y-11,anchor="w",text=label[:max_chars]+"…" if len(label)>max_chars else label,fill=WHITE,font=("Segoe UI",8,"bold"),tags=(tag,))
+                    if index==len(items)-1:
+                        for k,(label,value) in enumerate(p.counters.items()):
+                            t=y+h+4+k*COUNTER_ROW;b=t+20;rw=self.cell_width-12;lx=left+6
+                            c.create_rectangle(lx,t,lx+rw,b,fill="#102425",outline=EDGE,tags=(tag,))
+                            c.create_text(lx+rw//2,(t+b)//2,text=f"{label} {value}",width=rw-48,fill=WHITE,font=("Segoe UI",8),tags=(tag,))
+                            for dx,sign,delta in ((0,"−",-1),(rw-21,"+",1)):
+                                ctl=f"counter:{uid}:{k}:{delta}";self.counter_buttons[ctl]=(uid,label,delta)
+                                c.create_rectangle(lx+dx,t,lx+dx+21,b,fill="#30545a",outline=TEAL,tags=(tag,ctl))
+                                c.create_text(lx+dx+10,(t+b)//2,text=sign,fill=WHITE,tags=(tag,ctl))
+        pending=sum(1 for p in self.items if p.card.get("id") in self.board.art.waiting)
+        self.load_label["text"]=f"Immagini in caricamento: {pending}" if pending else ""
+
 class Pile(tk.Canvas):
     """Zone stack at the same card size as the rest of the table."""
     def __init__(self,parent,board,zone,height=DEFAULT_CARD):
@@ -329,21 +390,17 @@ class VisualTestWindow(TextTestWindow):
         self.mat_view.bind("<MouseWheel>",lambda e:self.mat_view.yview_scroll(-1 if e.delta>0 else 1,"units"))
         board.columnconfigure(0,weight=1);board.columnconfigure(1,weight=0)
         height=self.card_size.get()
-        self.permanents=CardLane(board,self,"Creature",FIELD,MAT,height,CREATURE_LANE);self.permanents.grid(row=0,column=0,sticky="nsew",padx=(0,6),pady=(0,5))
+        self.permanents=BattlefieldGrid(board,self,"Campo di battaglia",FIELD,MAT,height);self.permanents.grid(row=0,column=0,rowspan=2,sticky="nsew",padx=(0,6),pady=(0,5))
         self.command_lane=CardLane(board,self,"Zona di comando",COMMAND,"#243644",height);self.command_lane.grid(row=0,column=1,sticky="nsew",pady=(0,5))
-        lower=self.frame(board);lower.grid(row=1,column=0,sticky="nsew",padx=(0,6),pady=(0,5))
-        lower.columnconfigure(0,weight=1,uniform="field");lower.columnconfigure(1,weight=1,uniform="field")
-        self.support=CardLane(lower,self,"Permanenti non creatura",FIELD,SUPPORTMAT,height,SUPPORT_LANE);self.support.grid(row=0,column=0,sticky="nsew",padx=(0,3))
-        self.lands=CardLane(lower,self,"Terre",FIELD,LANDMAT,height,LAND_LANE);self.lands.grid(row=0,column=1,sticky="nsew",padx=(3,0))
         sides=self.frame(board);sides.grid(row=1,column=1,sticky="nsew",pady=(0,5))
         for i,z in enumerate((LIBRARY,GRAVE,EXILE)):
             p=Pile(sides,self,z,height);p.grid(row=0,column=i,sticky="nsew",padx=2);sides.columnconfigure(i,weight=1);self.piles.append(p)
         self.hand_lane=CardLane(board,self,"Mano",HAND,HANDMAT,height);self.hand_lane.grid(row=2,column=0,columnspan=2,sticky="nsew")
-        self.field_lanes=(self.permanents,self.support,self.lands)
+        self.field_lanes=(self.permanents,)
         self.lanes=[*self.field_lanes,self.command_lane,self.hand_lane]
         action=self.action_bar=self.frame(self,6)
         self.add_buttons(action,[("Gioca",self.play),("TAP / STAP · T",self.tap),("Segnalini",self.counter),("Attacca",self.attack)])
-        ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,*FIELD_DESTS,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=21).pack(side="left",padx=4)
+        ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=21).pack(side="left",padx=4)
         self.btn(action,"Sposta",self.move).pack(side="left")
         self.btn(action,"Altra faccia",self.flip_selected).pack(side="left",padx=4)
         mana=self.mana_bar=self.frame(self,5)
@@ -470,7 +527,7 @@ class VisualTestWindow(TextTestWindow):
         self.hide_hover()
         try:z,p=self.game.locate(uid)
         except ValueError:return
-        info=z+(f" · {p.field_lane or default_field_lane(p.card)}" if z==FIELD else "")+(" · TAP" if p.tapped else "")
+        info=z+(f" · Cella {p.grid_x+1}, {p.grid_y+1}" if z==FIELD else "")+(" · TAP" if p.tapped else "")
         if p.commander:info+=f" · tassa +{2*p.casts} · danni comandante {self.game.commander_damage.get(p.uid,0)}"
         if self.ruling_window and self.ruling_window.winfo_exists():self.ruling_window.destroy()
         win=tk.Toplevel(self);self.ruling_window=win;win.title(p.name+" · Carta e ruling");win.geometry("850x530");win.minsize(630,400);win.transient(self)
@@ -505,7 +562,7 @@ class VisualTestWindow(TextTestWindow):
         self.life_label["text"]=f"{getattr(g,'deck_name','Tu')}  {g.player_life} PV";self.ghost_label["text"]=""
         self.info_label["text"]=f"Grimorio {len(g.zones[LIBRARY])} · Terre giocate {g.land_plays} · Mano {len(g.zones[HAND])}"
         h=self.current_size();self.zoom_label["text"]=f"Carte {h} px"+(" · Auto" if self.auto_fit.get() else "")
-        for lane,items in [(lane,g.field_cards(lane.field_lane)) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND] if getattr(g,"configured",True) else []),(self.command_lane,g.zones[COMMAND])]:
+        for lane,items in [(lane,g.zones[FIELD] if getattr(lane,"is_grid",False) is True else g.field_cards(lane.field_lane)) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND] if getattr(g,"configured",True) else []),(self.command_lane,g.zones[COMMAND])]:
             lane.set(items,h)
         for pile in self.piles:pile.set_height(h)
         for c,label in self.mana_labels.items():label["text"]=str(g.mana[c])
@@ -578,7 +635,9 @@ class VisualTestWindow(TextTestWindow):
                     tree.heading(key,text=label);tree.column(key,width=width,minwidth=38)
                 tree.pack(fill="both",expand=True)
                 tree.bind("<Double-1>",lambda e,t=tree:self.public_ruling(int(t.selection()[0])) if t.selection() else None)
+                tree.bind("<Button-3>",lambda e,t=tree:self.tree_public_menu(e,t))
                 row=self.frame(box);row.pack(fill="x")
+                self.btn(row,"Azioni",lambda t=tree:self.public_menu(int(t.selection()[0]),t.winfo_rootx(),t.winfo_rooty()+20) if t.selection() else None).pack(side="left",padx=2)
                 self.btn(row,"Cimitero",lambda j=i:self.public_zone(j,GRAVE)).pack(side="left",padx=2)
                 self.btn(row,"Esilio",lambda j=i:self.public_zone(j,EXILE)).pack(side="left",padx=2)
                 self.ghost_widgets[i]=(box,stats,tree)
@@ -590,7 +649,7 @@ class VisualTestWindow(TextTestWindow):
             for z in (FIELD,COMMAND):
                 for piece in p.zones[z]:
                     state=("TAP " if piece.tapped else "")+", ".join(f"{n} {q}" for n,q in piece.counters.items())
-                    tree.insert("","end",iid=str(piece.uid),values=(piece.name,piece.field_lane or z,state))
+                    tree.insert("","end",iid=str(piece.uid),values=(piece.name,(f"{piece.grid_x+1}, {piece.grid_y+1}" if z==FIELD else z),("↳ " if piece.grid_group is not None else "")+state))
     def public_zone(self,index,zone):
         p=self.game.players[index]
         win=tk.Toplevel(self);self.public_window=win;win.title(f"{self.game.label(index)} · {zone}");win.transient(self)
@@ -599,6 +658,51 @@ class VisualTestWindow(TextTestWindow):
         tree.pack(fill="both",expand=True)
         for piece in p.zones[zone]:tree.insert("","end",iid=str(piece.uid),values=(piece.name,))
         tree.bind("<Double-1>",lambda e:self.public_ruling(int(tree.selection()[0])) if tree.selection() else None)
+        tree.bind("<Button-3>",lambda e:self.tree_public_menu(e,tree))
+        self.btn(f,"Azioni",lambda:self.public_menu(int(tree.selection()[0]),tree.winfo_rootx(),tree.winfo_rooty()+20) if tree.selection() else None).pack(anchor="e")
+    def tree_public_menu(self,e,tree):
+        uid=tree.identify_row(e.y)
+        if uid:tree.selection_set(uid);self.public_menu(int(uid),e.x_root,e.y_root)
+    def group_dialog(self,uid):
+        try:_,seat,z,p=self.game.public_location(uid)
+        except ValueError:return
+        choices={f"{i+1}. {q.name} · ({q.grid_x+1}, {q.grid_y+1})":q.uid for i,q in enumerate(seat.zones[FIELD]) if q.uid!=uid}
+        if not choices:return messagebox.showinfo("Gruppo","Non ci sono altri permanenti.",parent=self)
+        win=tk.Toplevel(self);win.title("Raggruppa con");win.transient(self);win.grab_set()
+        f=self.frame(win,12);f.pack(fill="both",expand=True)
+        ttk.Label(f,text=p.name).pack(anchor="w");v=tk.StringVar(value=next(iter(choices)))
+        ttk.Combobox(f,textvariable=v,values=list(choices),state="readonly",width=48).pack(fill="x",pady=8)
+        def apply():
+            target=choices[v.get()];win.destroy();self.do(self.game.group_public,uid,target)
+        self.btn(f,"Raggruppa",apply).pack(anchor="e")
+    def grid_dialog(self,uid):
+        x=simpledialog.askinteger("Griglia","Colonna (1–8)",minvalue=1,maxvalue=GRID_COLS,parent=self)
+        if x is None:return
+        y=simpledialog.askinteger("Griglia","Riga (1–256)",minvalue=1,maxvalue=GRID_ROWS,parent=self)
+        if y is not None:self.do(self.game.place_grid,uid,x-1,y-1)
+    def public_menu(self,uid,x,y):
+        try:_,seat,z,p=self.game.public_location(uid)
+        except ValueError:return
+        menu=tk.Menu(self,tearoff=False);menu.add_command(label=p.name,state="disabled")
+        menu.add_command(label="Visualizza carta e ruling",command=lambda:self.public_ruling(uid))
+        def effect(action,target=None,bottom=False):
+            self.do(self.game.public_effect,uid,action,target,0,"",bottom)
+            win=getattr(self,"public_window",None)
+            if action=="move" and win and win.winfo_exists():win.destroy()
+        if z==FIELD:
+            menu.add_command(label="STAP" if p.tapped else "TAP",command=lambda:effect("tap"))
+            def counter():
+                label=simpledialog.askstring("Segnalini","Tipo di segnalino",initialvalue=next(iter(p.counters),"+1/+1"),parent=self)
+                if not label:return
+                n=simpledialog.askinteger("Segnalini","Quantità da aggiungere (negativa per rimuovere)",minvalue=-999,maxvalue=999,parent=self)
+                if n is not None:self.do(self.game.public_effect,uid,"counter",None,n,label)
+            menu.add_command(label="Segnalini…",command=counter)
+            menu.add_command(label="Raggruppa con…",command=lambda:self.group_dialog(uid))
+            menu.add_command(label="Separa dal gruppo / pila",command=lambda:self.do(self.game.ungroup_public,uid))
+        for label,target,bottom in (("Distruggi / cimitero",GRAVE,False),("Esilia",EXILE,False),("Torna in mano",HAND,False),("Cima grimorio",LIBRARY,False),("Fondo grimorio",LIBRARY,True),("Zona di comando",COMMAND,False),("Sul campo",FIELD,False)):
+            if target!=z and (target!=COMMAND or p.commander):menu.add_command(label=label,command=lambda t=target,b=bottom:effect("move",t,b))
+        try:menu.tk_popup(x,y)
+        finally:menu.grab_release()
     def public_ruling(self,uid):
         try:p=self.game.public_piece(uid)
         except ValueError:return
@@ -647,7 +751,7 @@ class VisualTestWindow(TextTestWindow):
         self.selected_ids=[];self.close_ruling();super().mulligan()
     def quick_action(self,uid):
         z,p=self.game.locate(uid)
-        if z in (HAND,COMMAND):self.do(self.game.play,uid)
+        if z in (HAND,COMMAND):self.do(self.game.play,uid,None,None,True)
         elif z==FIELD:self.do(self.game.toggle_tap,uid)
     def flip_selected(self):
         try:ids=self.selected()
@@ -656,15 +760,20 @@ class VisualTestWindow(TextTestWindow):
             _,p=self.game.locate(i);paths=self.art.paths.get(p.card.get("id"),[])
             if len(paths)>1:self.faces[i]=(self.faces.get(i,0)+1)%len(paths)
         self.draw_lanes()
-    def move_selected(self,target,bottom=False,play=False,field_lane=None,before_uid=None):
+    def move_selected(self,target,bottom=False,play=False,field_lane=None,before_uid=None,grid=None):
         def run():
             ids=self.selected()
             if target==COMMAND and any(not self.game.locate(i)[1].commander for i in ids):raise ValueError("Solo i comandanti possono tornare nella zona di comando.")
+            moved_groups=set()
             for i in ids:
                 z,p=self.game.locate(i)
-                if z==FIELD and target==FIELD:continue
-                if play and target==FIELD and z in (HAND,COMMAND):self.game.play(i,field_lane)
-                else:self.game.move(i,target,bottom,field_lane=field_lane)
+                if z==FIELD and target==FIELD:
+                    if grid is not None and (p.grid_group is None or p.grid_group not in moved_groups):
+                        self.game.place_grid(i,*grid)
+                        if p.grid_group is not None:moved_groups.add(p.grid_group)
+                    continue
+                if play and target==FIELD and z in (HAND,COMMAND):self.game.play(i,field_lane,grid,False)
+                else:self.game.move(i,target,bottom,field_lane=field_lane,grid=grid)
             if target==FIELD and field_lane:self.game.place_field(ids,field_lane,before_uid)
         self.do(run)
     def move(self):
@@ -697,6 +806,11 @@ class VisualTestWindow(TextTestWindow):
                 for lane in self.field_lanes:
                     c=lane.canvas
                     if c.winfo_rootx()<=x<c.winfo_rootx()+c.winfo_width() and c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height():
+                        if getattr(lane,"is_grid",False):
+                            gx,gy=lane.cell_at(c.canvasx(x-c.winfo_rootx()),c.canvasy(y-c.winfo_rooty()))
+                            a,b=lane.row_bounds[gy];lx=gx*lane.cell_width
+                            c.create_rectangle(lx+3,a+3,lx+lane.cell_width-3,b-3,outline=TEAL,width=3,tags=("drop_preview",))
+                            break
                         before=lane.insertion_before(c.canvasx(x-c.winfo_rootx()),self.drag_ids)
                         positions,_=lane_layout(lane.items,lane.height)
                         mark=next((px-6 for uid,px,w,h in positions if uid==before),None)
@@ -722,6 +836,11 @@ class VisualTestWindow(TextTestWindow):
                 if p.winfo_rootx()<=x<p.winfo_rootx()+p.winfo_width() and p.winfo_rooty()<=y<p.winfo_rooty()+p.winfo_height():target=p.zone;break
         if target:
             try:
+                if target_lane and getattr(target_lane,"is_grid",False):
+                    c=target_lane.canvas
+                    grid=target_lane.cell_at(c.canvasx(x-c.winfo_rootx()),c.canvasy(y-c.winfo_rooty()))
+                    self.selected_ids=list(self.drag_ids);self.move_selected(FIELD,play=True,grid=grid)
+                    self.drag_ids=[];return
                 if target_lane and target_lane.field_lane:
                     c=target_lane.canvas
                     before=target_lane.insertion_before(c.canvasx(x-c.winfo_rootx()),self.drag_ids) if c.winfo_rooty()<=y<c.winfo_rooty()+c.winfo_height() else None
@@ -847,12 +966,12 @@ class VisualTestWindow(TextTestWindow):
         if z in (HAND,COMMAND):menu.add_command(label="Gioca / risolvi",command=self.play)
         if z==HAND:menu.add_command(label="Scarta carta random dalla mano",command=lambda:self.do(self.game.discard_random))
         if z==FIELD:
+            menu.add_command(label="Raggruppa con…",command=lambda:self.group_dialog(uid));menu.add_command(label="Separa dal gruppo / pila",command=lambda:self.do(self.game.ungroup_public,uid));menu.add_command(label="Sposta nella griglia…",command=lambda:self.grid_dialog(uid))
             menu.add_command(label="TAP / STAP",command=self.tap);menu.add_command(label="Segnalini",command=self.counter);menu.add_command(label="Attacca avversario",command=self.attack,state="normal" if self.game.public_players() else "disabled")
         menu.add_command(label="Altra faccia",command=self.flip_selected)
         sub=tk.Menu(menu,tearoff=False)
         for label,target,bottom in ((HAND,HAND,False),(FIELD,FIELD,False),(GRAVE,GRAVE,False),(EXILE,EXILE,False),(COMMAND,COMMAND,False),("Cima grimorio",LIBRARY,False),("Fondo grimorio",LIBRARY,True)):
             sub.add_command(label=label,command=lambda t=target,b=bottom:self.move_selected(t,b))
-        for label,name in FIELD_DESTS.items():sub.add_command(label=label,command=lambda lane=name:self.move_selected(FIELD,field_lane=lane))
         menu.add_cascade(label="Sposta in…",menu=sub)
         try:menu.tk_popup(x,y)
         finally:menu.grab_release()
@@ -874,7 +993,7 @@ class VisualTestWindow(TextTestWindow):
         self.browser_loading=LoadingBanner(f,"Zona pronta");self.browser_loading.pack(fill="x")
         self.browser_lane=CardLane(f,self,zone,zone,HANDMAT,self.current_size());self.browser_lane.pack(fill="both",expand=True,pady=8)
         buttons=self.frame(f);buttons.pack(fill="x")
-        self.add_buttons(buttons,[("In mano",lambda:self.move_selected(HAND)),("Sul campo",lambda:self.move_selected(FIELD)),("Non creatura",lambda:self.move_selected(FIELD,field_lane=SUPPORT_LANE)),("Cimitero",lambda:self.move_selected(GRAVE)),("Esilio",lambda:self.move_selected(EXILE)),("In cima",lambda:self.move_selected(LIBRARY)),("In fondo",lambda:self.move_selected(LIBRARY,True)),("Mescola",lambda:self.do(self.game.shuffle))])
+        self.add_buttons(buttons,[("In mano",lambda:self.move_selected(HAND)),("Sul campo",lambda:self.move_selected(FIELD)),("Cimitero",lambda:self.move_selected(GRAVE)),("Esilio",lambda:self.move_selected(EXILE)),("In cima",lambda:self.move_selected(LIBRARY)),("In fondo",lambda:self.move_selected(LIBRARY,True)),("Mescola",lambda:self.do(self.game.shuffle))])
         self.refresh_browser()
     def search_browser(self):self.browser_page=0;self.refresh_browser()
     def page_browser(self,delta):self.browser_page+=delta;self.refresh_browser()

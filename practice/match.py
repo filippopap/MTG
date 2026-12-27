@@ -80,6 +80,43 @@ class PracticeMatch:
                 for piece in p.zones[z]:
                     if piece.uid==uid:return piece
         raise ValueError("Carta non disponibile.")
+    def public_location(self,uid):
+        """Locate only cards the active player can already see."""
+        try:
+            z,p=self.active.locate(uid)
+            return self.active_index,self.active,z,p
+        except ValueError:pass
+        for i,seat in self.public_players():
+            for z in PUBLIC_ZONES:
+                for p in seat.zones[z]:
+                    if p.uid==uid:return i,seat,z,p
+        raise ValueError("Carta non disponibile.")
+    def public_effect(self,uid,action,target=None,number=0,name="",bottom=False):
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        i,seat,z,p=self.public_location(uid)
+        if i==self.active_index:raise ValueError("Usa le azioni del tuo campo.")
+        if action=="tap":
+            if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
+            seat.toggle_tap(uid)
+        elif action=="counter":
+            if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
+            seat.counter(uid,name,number)
+        elif action=="move":
+            if target not in (FIELD,GRAVE,EXILE,HAND,LIBRARY,COMMAND):raise ValueError("Zona non valida.")
+            seat.move(uid,target,bottom=bottom)
+        else:raise ValueError("Effetto non valido.")
+        self.active.note(f"{self.label(i)} · {p.name}: {action}"+(f" → {target}" if target else ""))
+    def group_public(self,uid,target_uid):
+        self.require_started()
+        i,seat,z,p=self.public_location(uid);j,other,tz,t=self.public_location(target_uid)
+        if i!=j or z!=FIELD or tz!=FIELD:raise ValueError("Raggruppa carte sullo stesso campo.")
+        seat.group_cards(uid,target_uid)
+    def ungroup_public(self,uid):
+        self.require_started()
+        _,seat,z,p=self.public_location(uid)
+        if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
+        seat.ungroup_card(uid)
     def target_index(self,target):
         if target=="Tu":return self.active_index
         if target.startswith("p") and target[1:].isdigit():
