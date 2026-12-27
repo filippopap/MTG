@@ -1,5 +1,18 @@
-MTG DECK STUDIO — versione 4.14
+MTG DECK STUDIO — versione 4.15
 ============================
+
+NOVITÀ 4.15
+- Tavolo di prova a turni: configura 0-3 Ghost prima della mano iniziale,
+  scegli un mazzo salvato per ciascuno (anche lo stesso mazzo più volte).
+- Ogni giocatore ha mano, grimorio, campo, comando, punti vita, mana, segnalini
+  e registro indipendenti. Mulligan iniziale per ciascuno; poi turno a rotazione.
+- Gli altri giocatori mostrano solo campo, comando e zone pubbliche, quantità
+  carte in mano/grimorio, PV e danni comandante. Mani e grimori altrui nascosti.
+- Ghost controllati manualmente (nessuna IA); attacco con bersaglio, effetti
+  e regole manuali, non un motore automatico. Configurazione azzerata a Ricomincia.
+- Default 0: prova solitaria. Tutte le vecchie azioni del tavolo rimangono.
+- Hotfix backup SQLite Windows incluso (chiusura esplicita connessioni).
+- Nessun ulteriore intervento su hosting/installazione in questa versione.
 
 NOVITÀ 4.14
 - Quattro profili: Desktop, Web Standard, Server Lite e Server Performance.

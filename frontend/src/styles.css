@@ -164,3 +164,13 @@ studio-art{position:relative}
 .mana-divider{font-weight:700;color:var(--ink);font-size:13px;line-height:1;padding:0 1px}
 
 .compact-card-row .mana{max-width:48%;justify-content:flex-end;flex-shrink:0}
+
+/* Compact public opponent boards keep the active player's existing board central. */
+.ghost-setup{max-width:680px;margin:12px auto;display:grid;gap:12px}.ghost-setup .form-label{margin:0}.ghost-setup .btn{justify-self:start}
+.ghost-boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:7px;margin:8px 0;max-height:34vh;overflow:auto;scrollbar-width:thin}
+.ghost-board{min-width:0;background:#1a2934;border:1px solid #415667;border-radius:6px;padding:7px}
+.ghost-header{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.ghost-header strong{flex:1;font-size:13px;overflow-wrap:anywhere;min-width:105px}.ghost-header .btn{padding:2px 6px;min-height:26px;font-size:11px}
+.ghost-counts{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:4px 0}
+.ghost-field{display:flex;gap:5px;overflow-x:auto;min-width:0;scrollbar-width:thin}.ghost-lane{flex:1 0 70px;min-width:0;background:#142b31;border-radius:4px;padding:4px}.ghost-lane small{display:block;color:var(--muted);white-space:nowrap;font-size:10px}.ghost-cards{display:flex;gap:4px;overflow-x:auto;min-height:26px;align-items:flex-start;scrollbar-width:thin}.ghost-card{position:relative;flex:0 0 56px;width:56px;font-size:10px;min-width:0}.ghost-card.ghost-tapped studio-art{transform:rotate(90deg) scale(.72)}.ghost-counter{display:block;background:#254b4d;color:#eef5fc;padding:1px;font-size:9px;white-space:normal}.ghost-card .tap-badge{font-size:8px;top:1px;left:1px;padding:1px 2px}
+.expanded .ghost-boards{flex:none;max-height:23vh;margin:4px 0}.expanded .ghost-card{width:39px;flex-basis:39px}.expanded .ghost-header strong{font-size:11px}.expanded .ghost-board{padding:4px}
+@media(max-width:899px){.ghost-boards{grid-template-columns:1fr;max-height:30vh}.ghost-field{min-width:0}.ghost-card{width:48px;flex-basis:48px}.expanded .ghost-boards{max-height:20vh}}

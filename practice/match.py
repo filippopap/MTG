@@ -1,0 +1,118 @@
+"""Hot-seat tabletop match: independent decks, private hands, round-robin turns."""
+from __future__ import annotations
+from practice.rehearsal import Rehearsal, FIELD, HAND, LIBRARY, COMMAND, GRAVE, EXILE
+
+MAX_GHOSTS=3
+UID_STRIDE=1_000_000_000
+PUBLIC_ZONES=(FIELD,COMMAND,GRAVE,EXILE)
+
+class PracticeMatch:
+    def __init__(self,name,fmt,entries):
+        self.specs=[(name,fmt,list(entries))]
+        self.generation=0
+        self.reset()
+    def _seat(self,index,spec):
+        name,fmt,entries=spec
+        if not any(z=="Mazzo" and q>0 for _,z,q in entries):
+            raise ValueError(f"{name}: il mazzo principale è vuoto.")
+        if sum(q for _,z,q in entries if z in ("Mazzo","Comandante"))>1000:
+            raise ValueError(f"{name}: troppe carte per la prova.")
+        game=Rehearsal(entries,fmt,uid_base=(self.generation*4+index)*UID_STRIDE)
+        game.deck_name=name;game.deck_format=fmt
+        game.token_requests={};game.token_choices={};game.loyalty_missing=[]
+        return game
+    def reset(self):
+        self.generation+=1
+        self.players=[self._seat(i,spec) for i,spec in enumerate(self.specs[:1])]
+        self.specs=self.specs[:1]
+        self.active_index=0;self.configured=False;self.opening=True
+        self.first_turns=set();self.damage={};self.first_draw={}
+    @property
+    def active(self):return self.players[self.active_index]
+    @property
+    def active_label(self):return self.label(self.active_index)
+    @property
+    def round(self):return self.active.turn
+    def label(self,i):return "Tu" if i==0 else f"Ghost {i}"
+    def __getattr__(self,name):
+        if name.startswith("__"):raise AttributeError(name)
+        return getattr(self.active,name)
+    def configure(self,ghost_specs):
+        if not self.opening or self.active_index!=0 or self.active.turn:
+            raise ValueError("Configura gli avversari prima di tenere la mano iniziale.")
+        if self.configured:raise ValueError("Avversari già configurati. Ricomincia per modificarli.")
+        if len(ghost_specs)>MAX_GHOSTS:raise ValueError("Massimo 3 Ghost.")
+        specs=[self.specs[0]]+[(n,f,list(e)) for n,f,e in ghost_specs]
+        # Preserve the already drawn opening hand of the main player. Validate
+        # and construct opponents before changing any match state.
+        opponents=[self._seat(i,s) for i,s in enumerate(specs[1:],1)]
+        self.players=[self.players[0],*opponents];self.specs=specs;self.configured=True
+    def keep(self,selected=(),draw_first=True):
+        if not self.opening:raise ValueError("La partita è già iniziata.")
+        if not self.configured:self.configure([])
+        i=self.active_index
+        self.active.keep(selected,draw_first=False if len(self.players)>1 else draw_first,defer_draw=len(self.players)>1 and draw_first)
+        self.first_draw[i]=draw_first
+        if i+1<len(self.players):
+            self.active_index+=1
+            return
+        self.opening=False;self.active_index=0
+        self.first_turns.add(0)
+        if len(self.players)>1 and self.first_draw[0]:self.active.draw()
+    def next_turn(self,auto_draw=True):
+        self.require_started()
+        if self.opening:raise ValueError("Prima completa le mani iniziali di tutti i giocatori.")
+        self.active.mana={c:0 for c in "WUBRGC"}
+        self.active_index=(self.active_index+1)%len(self.players)
+        i=self.active_index
+        if i not in self.first_turns:
+            self.first_turns.add(i)
+            self.active.note("Inizia il primo turno.")
+            if self.first_draw.get(i,True):self.active.draw()
+        else:self.active.next_turn(auto_draw)
+    def public_players(self):
+        return [(i,p) for i,p in enumerate(self.players) if i!=self.active_index]
+    def public_piece(self,uid):
+        try:return self.active.locate(uid)[1]
+        except ValueError:pass
+        for i,p in self.public_players():
+            for z in PUBLIC_ZONES:
+                for piece in p.zones[z]:
+                    if piece.uid==uid:return piece
+        raise ValueError("Carta non disponibile.")
+    def target_index(self,target):
+        if target=="Tu":return self.active_index
+        if target.startswith("p") and target[1:].isdigit():
+            i=int(target[1:])
+            if 0<=i<len(self.players):return i
+        raise ValueError("Giocatore non valido.")
+    def life(self,who,delta):
+        self.require_started()
+        # Support the old test API's passive target in solo mode only.
+        if len(self.players)==1 and who=="Ghost":return self.active.life(who,delta)
+        i=self.target_index(who)
+        self.players[i].player_life+=delta
+        self.active.note(f"{self.label(i)}: {delta:+} punti vita.")
+    def attack(self,uid,damage,vigilance=False,target=None):
+        self.require_started()
+        if len(self.players)==1:
+            if target not in (None,"","Ghost"):raise ValueError("Nessun avversario.")
+            return self.active.attack(uid,damage,vigilance)
+        i=self.target_index(target or "")
+        if i==self.active_index:raise ValueError("Scegli un avversario.")
+        # Retain the single-player engine's attack/tap validation; account for
+        # multiplayer damage separately rather than updating the passive Ghost.
+        old_life=self.active.ghost_life;old_damage=self.active.ghost_damage
+        old_cd=dict(self.active.commander_damage);old_log=len(self.active.log)
+        self.active.attack(uid,damage,vigilance)
+        self.active.ghost_life=old_life;self.active.ghost_damage=old_damage
+        self.active.commander_damage=old_cd;del self.active.log[old_log:]
+        self.players[i].player_life-=damage
+        _,p=self.active.locate(uid)
+        if p.commander:
+            key=(self.active_index,i,uid)
+            self.damage[key]=self.damage.get(key,0)+damage
+        self.active.note(f"{p.name} attacca {self.label(i)}: {damage} danni")
+    def received_commander_damage(self,index):
+        return [{"from":self.label(src),"commander":self.players[src].locate(uid)[1].name,"damage":value}
+                for (src,dst,uid),value in self.damage.items() if dst==index]

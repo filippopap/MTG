@@ -23,6 +23,7 @@ from services.card_research import research,cardtrader_link,search_cards
 from shared.card_display import marketplace_links
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
+from practice.match import PracticeMatch, MAX_GHOSTS, PUBLIC_ZONES
 from practice.options import load_automation, load_options, save_options
 from practice.tokens import token_specs, fetch_related, may_have_related
 from practice.metadata import hydrate_loyalty,resolve_token_art,apply_token_art
@@ -97,6 +98,9 @@ class GameAction(BaseModel):
     bottom:bool=False
     spec:int=0
     options:dict=Field(default_factory=dict)
+
+class GhostSetup(BaseModel):
+    decks:list[int]=Field(default_factory=list,max_length=MAX_GHOSTS)
 
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True):
     api=api or Scryfall(interval=profile.request_interval,cache_limit=profile.price_cache_limit)
@@ -647,10 +651,26 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if sum(q for _,z,q in e if z in ("Mazzo","Comandante"))>1000:raise ValueError("Troppe carte per la prova.")
         e,missing=hydrate_loyalty(db,api,e)
         with lock:
-            game=Rehearsal(e,d.get("format","Commander"));game.loyalty_missing=missing;game.token_requests={};game.token_choices={};games[session_key(request)]=(d.get("id"),game);game.deck_name=d["name"];game.deck_format=d.get("format","Commander")
+            game=PracticeMatch(d["name"],d.get("format","Commander"),e);game.active.loyalty_missing=missing;games[session_key(request)]=(d.get("id"),game)
+            return game_state(game)
+    @register(app,"POST","/api/practice/ghosts")
+    def configure_ghosts(data:GhostSetup,request:Request):
+        with lock:
+            current=games.get(session_key(request))
+            if not current:raise HTTPException(404,"Avvia un test mazzo.")
+            game=current[1]
+            specs=[]
+            for did in data.decks:
+                d=deck(did)
+                e=db.deck_entries(did)
+                e,_=hydrate_loyalty(db,api,e)
+                specs.append((d["name"],d["format"],e))
+            game.configure(specs)
             return game_state(game)
     def game_state(g):
-        return {"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
+        def public(i,p):
+            return {"id":f"p{i}","label":g.label(i),"deck_name":p.deck_name,"life":p.player_life,"hand":len(p.zones[HAND]),"library":len(p.zones[LIBRARY]),"grave":len(p.zones["Cimitero"]),"exile":len(p.zones["Esilio"]),"commander_damage":g.received_commander_damage(i),"zones":{z:[dataclasses.asdict(x) for x in p.zones[z]] for z in PUBLIC_ZONES}}
+        return {"configured":g.configured,"opening":g.opening,"active_label":g.active_label,"active_index":g.active_index,"players":len(g.players),"opponents":[public(i,p) for i,p in g.public_players()],"next_label":g.label((g.active_index+1)%len(g.players)),"active_commander_damage":g.received_commander_damage(g.active_index),"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
     @register(app,"GET","/api/practice/zone")
     def practice_zone(request:Request,zone:str=Query(...,max_length=30)):
         with lock:
@@ -665,7 +685,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             current=games.get(session_key(request))
             if not current:raise HTTPException(404,"Avvia un test mazzo.")
             _,piece=current[1].locate(uid)
-            g=current[1];source=dict(piece.card)
+            g=current[1];seat=g.active;source=dict(piece.card)
         parsed=token_specs(source)
         linked=[]
         if may_have_related(source):
@@ -673,14 +693,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             except Exception:pass
         specs=linked+[s for s in parsed if not any(x["name"].casefold()==s["name"].casefold() and x["pt"]==s["pt"] and x["colors"]==s["colors"] for x in linked)]
         with lock:
-            if games.get(session_key(request), (None,None))[1] is g:g.token_choices[uid]=specs
+            if games.get(session_key(request), (None,None))[1] is g:seat.token_choices[uid]=specs
         return specs
     @register(app,"GET","/api/practice/piece/{uid}/image")
     def piece_image(uid:int,request:Request,face:int=Query(0,ge=0,le=9)):
         with lock:
             current=games.get(session_key(request))
             if not current:raise HTTPException(404,"Avvia un test mazzo.")
-            _,piece=current[1].locate(uid);data=dict(piece.card)
+            piece=current[1].public_piece(uid);data=dict(piece.card)
         paths=preview.load_art(data)
         if face>=len(paths) or not paths[face]:raise HTTPException(404,"Immagine non disponibile.")
         response=send_file(paths[face],mimetype="image/png");response.headers["Cache-Control"]="no-store";return response
@@ -701,7 +721,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             elif a=="move":g.move(data.uid,data.target,bottom=data.bottom,field_lane=data.lane)
             elif a=="counter":g.counter(data.uid,data.name,n)
             elif a=="life":g.life(data.target,n)
-            elif a=="attack":g.attack(data.uid,max(0,n))
+            elif a=="attack":g.attack(data.uid,max(0,n),target=data.target)
             elif a=="shuffle":g.shuffle()
             elif a=="mill":g.mill(max(1,n))
             elif a=="discard_random":g.discard_random()

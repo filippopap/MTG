@@ -5,10 +5,11 @@ from tkinter import ttk, messagebox, simpledialog
 from shared.image_render import render_photo, rotate_clockwise, HD_AVAILABLE
 from shared.card_preview import PreviewPanel
 from practice.tokens import token_specs, token_label, fetch_related, may_have_related
-from practice.metadata import resolve_token_art,apply_token_art
+from practice.metadata import resolve_token_art,apply_token_art,hydrate_loyalty,loyalty_missing
 from desktop.loading_ui import LoadingBanner
 from practice.options import load_display, save_options, DEFAULT_AUTOMATION, DEFAULT_DISPLAY
 from practice.rehearsal import LIBRARY,HAND,FIELD,GRAVE,EXILE,COMMAND, FIELD_LANES, CREATURE_LANE, SUPPORT_LANE, LAND_LANE, default_field_lane
+from practice.match import PracticeMatch, MAX_GHOSTS, PUBLIC_ZONES
 from desktop.practice_window import TestWindow as TextTestWindow
 
 DEFAULT_CARD=205; DEFAULT_FIELD=DEFAULT_HAND=DEFAULT_CARD; MIN_ZOOM=100; MAX_ZOOM=340
@@ -258,6 +259,8 @@ class VisualTestWindow(TextTestWindow):
         self.bind("<KeyPress>",self.key)
         try:self.state("zoomed")
         except tk.TclError:pass
+        self.after_idle(self.setup_ghosts)
+    def make_game(self,name,fmt,entries):return PracticeMatch(name,fmt,entries)
     def build(self,name,fmt):
         self.art=ArtCache(self,self.app.preview_service,self.art_updated,self.art_progress)
         self.card_size=tk.IntVar(value=DEFAULT_CARD);self.auto_fit=tk.BooleanVar(value=True);self.fit_job=None;self.ruling_window=None
@@ -267,15 +270,16 @@ class VisualTestWindow(TextTestWindow):
         ttk.Label(top,text="Tavolo di prova",style="Hero.TLabel").pack(side="left")
         ttk.Label(top,text="  "+name+" · "+fmt,style="Head.TLabel").pack(side="left",padx=10)
         self.btn(top,"Ricomincia",self.restart).pack(side="right")
-        self.btn(top,"Compare",lambda:self.app.open_compare(source={"name":name,"format":fmt,"id":getattr(self,"deck_id",None),"entries":self.game.entries})).pack(side="right",padx=5)
+        self.setup_btn=self.btn(top,"Configura Ghost",self.setup_ghosts);self.setup_btn.pack(side="right",padx=4)
+        self.btn(top,"Compare",lambda:self.app.open_compare(source={"name":self.game.deck_name,"format":self.game.deck_format,"id":getattr(self,"deck_id",None) if self.game.active_index==0 else None,"entries":self.game.entries})).pack(side="right",padx=5)
         self.btn(top,"Registro",self.show_log).pack(side="right",padx=5)
         self.btn(top,"Dashboard",lambda:(self.app.nav.select(self.app.dashboard),self.app.lift())).pack(side="right",padx=3);self.btn(top,"Ricarica immagini",self.retry_images).pack(side="right");self.btn(top,"Aggiorna dati",self.refresh_catalog).pack(side="right",padx=3)
         metrics=self.frame(header);metrics.pack(fill="x",pady=(7,0))
         self.turn_label=ttk.Label(metrics,text="",style="Metric.TLabel");self.turn_label.pack(side="left",padx=(0,18))
         self.life_label=ttk.Label(metrics,text="",style="Head.TLabel");self.life_label.pack(side="left")
         self.life_buttons(metrics,"Tu")
-        self.ghost_label=ttk.Label(metrics,text="",style="Head.TLabel");self.ghost_label.pack(side="left")
-        self.life_buttons(metrics,"Ghost")
+        self.ghost_label=ttk.Label(metrics,text="",style="Head.TLabel")
+        self.ghost_panel=self.frame(header);self.ghost_panel.pack(fill="x",pady=(4,0));self.ghost_widgets={}
         self.info_label=ttk.Label(metrics,text="",style="Muted.TLabel");self.info_label.pack(side="right")
         self.opening=ttk.Label(metrics,text="",style="Muted.TLabel");self.opening.pack(side="right",padx=8)
         self.loading=LoadingBanner(self,"Tavolo pronto");self.loading.pack(fill="x",padx=8,pady=(0,2))
@@ -338,7 +342,7 @@ class VisualTestWindow(TextTestWindow):
         self.field_lanes=(self.permanents,self.support,self.lands)
         self.lanes=[*self.field_lanes,self.command_lane,self.hand_lane]
         action=self.action_bar=self.frame(self,6)
-        self.add_buttons(action,[("Gioca",self.play),("TAP / STAP · T",self.tap),("Segnalini",self.counter),("Attacca Ghost",self.attack)])
+        self.add_buttons(action,[("Gioca",self.play),("TAP / STAP · T",self.tap),("Segnalini",self.counter),("Attacca",self.attack)])
         ttk.Combobox(action,textvariable=self.dest,values=(HAND,FIELD,*FIELD_DESTS,GRAVE,EXILE,COMMAND,"Cima biblioteca","Fondo biblioteca"),state="readonly",width=21).pack(side="left",padx=4)
         self.btn(action,"Sposta",self.move).pack(side="left")
         self.btn(action,"Altra faccia",self.flip_selected).pack(side="left",padx=4)
@@ -497,19 +501,136 @@ class VisualTestWindow(TextTestWindow):
     def render(self):
         g=self.game
         available={p.uid for items in g.zones.values() for p in items};self.selected_ids=[i for i in self.selected_ids if i in available]
-        self.turn_label["text"]=f"TURNO {g.turn} · {g.phase}" if g.turn else "MANO INIZIALE"
-        self.life_label["text"]=f"Tu  {g.player_life} PV";self.ghost_label["text"]=f"Ghost  {g.ghost_life} PV"+(" · sconfitto" if g.ghost_life<=0 or (g.fmt=="Commander" and any(n>=21 for n in g.commander_damage.values())) else "")
+        self.turn_label["text"]=(f"{getattr(g,'active_label','Tu')} · TURNO {g.turn} · {g.phase}" if g.turn else f"{getattr(g,'active_label','Tu')} · MANO INIZIALE")
+        self.life_label["text"]=f"{getattr(g,'deck_name','Tu')}  {g.player_life} PV";self.ghost_label["text"]=""
         self.info_label["text"]=f"Grimorio {len(g.zones[LIBRARY])} · Terre giocate {g.land_plays} · Mano {len(g.zones[HAND])}"
         h=self.current_size();self.zoom_label["text"]=f"Carte {h} px"+(" · Auto" if self.auto_fit.get() else "")
-        for lane,items in [(lane,g.field_cards(lane.field_lane)) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND]),(self.command_lane,g.zones[COMMAND])]:
+        for lane,items in [(lane,g.field_cards(lane.field_lane)) for lane in self.field_lanes]+[(self.hand_lane,g.zones[HAND] if getattr(g,"configured",True) else []),(self.command_lane,g.zones[COMMAND])]:
             lane.set(items,h)
         for pile in self.piles:pile.set_height(h)
         for c,label in self.mana_labels.items():label["text"]=str(g.mana[c])
-        self.mull_btn.state(["disabled"] if g.turn else ["!disabled"]);self.keep_btn.state(["disabled"] if g.turn else ["!disabled"])
+        configured=getattr(g,"configured",True)
+        self.mull_btn.state(["disabled"] if g.turn or not configured else ["!disabled"]);self.keep_btn.state(["disabled"] if g.turn or not configured else ["!disabled"])
+        if hasattr(self,"ghost_panel"):
+            self.setup_btn.state(["disabled"] if configured else ["!disabled"]);self.render_ghosts()
+            self.turn_btn.configure(text="Prossimo turno ▶"+(" · "+g.label((g.active_index+1)%len(g.players)) if len(g.players)>1 else ""))
         self.turn_btn.state(["!disabled"] if g.turn else ["disabled"])
         self.update_opening()
         if self.browser and self.browser.winfo_exists():self.refresh_browser()
 
+    def setup_ghosts(self):
+        if self.game.configured or not self.winfo_exists():return
+        existing=getattr(self,"setup_window",None)
+        if existing and existing.winfo_exists():existing.lift();return
+        win=tk.Toplevel(self);self.setup_window=win;win.title("Configura tavolo di prova");win.transient(self);win.grab_set()
+        f=self.frame(win,16);f.pack(fill="both",expand=True)
+        ttk.Label(f,text="Avversari Ghost",style="Head.TLabel").pack(anchor="w")
+        ttk.Label(f,text="Controllo manuale a turno. Ogni giocatore ha il proprio mazzo.").pack(anchor="w",pady=4)
+        number=tk.StringVar(value="0")
+        ttk.Combobox(f,textvariable=number,values=tuple(map(str,range(MAX_GHOSTS+1))),state="readonly",width=5).pack(anchor="w",pady=4)
+        choices={f"{d['name']} · {d['format']} (#{d['id']})":d for d in self.app.deck_map.values()}
+        slots=self.frame(f);slots.pack(fill="x",pady=5);variables=[]
+        confirm=self.btn(f,"Prepara mani iniziali",lambda:apply(),True);confirm.pack(fill="x",pady=6)
+        def rebuild(*_):
+            prior=[v.get() for v in variables]
+            for w in slots.winfo_children():w.destroy()
+            variables.clear()
+            for i in range(int(number.get())):
+                ttk.Label(slots,text=f"Ghost {i+1} · mazzo").pack(anchor="w")
+                v=tk.StringVar(value=prior[i] if i<len(prior) else "");variables.append(v)
+                ttk.Combobox(slots,textvariable=v,values=list(choices),state="readonly",width=52).pack(fill="x",pady=3)
+        def apply():
+            try:
+                if any(v.get() not in choices for v in variables):raise ValueError("Seleziona un mazzo per ogni Ghost.")
+                specs=[(choices[v.get()]["name"],choices[v.get()]["format"],self.app.db.deck_entries(choices[v.get()]["id"])) for v in variables]
+            except ValueError as e:messagebox.showinfo("Ghost",str(e),parent=win);return
+            def finish(result):
+                if not win.winfo_exists():return
+                try:self.game.configure(result)
+                except ValueError as e:
+                    confirm.state(["!disabled"]);messagebox.showinfo("Ghost",str(e),parent=win);return
+                win.destroy();self.render()
+            if any(loyalty_missing(c) for _,_,entries in specs for c,z,q in entries):
+                confirm.state(["disabled"])
+                def work():
+                    return [(n,fmt,hydrate_loyalty(self.app.db,self.app.api,entries,self.app.report_progress)[0]) for n,fmt,entries in specs]
+                def fail(e):
+                    if win.winfo_exists():
+                        confirm.state(["!disabled"]);messagebox.showinfo("Ghost",str(e),parent=win)
+                self.app.run_job("Preparazione planeswalker Ghost…",work,finish,fail)
+            else:finish(specs)
+        number.trace_add("write",rebuild);rebuild()
+    def render_ghosts(self):
+        g=self.game
+        opponents=g.public_players()
+        ids=tuple(i for i,_ in opponents)
+        if ids!=tuple(self.ghost_widgets):
+            for w in self.ghost_panel.winfo_children():w.destroy()
+            self.ghost_widgets={}
+            for i,p in opponents:
+                box=ttk.LabelFrame(self.ghost_panel,text=g.label(i),padding=3);box.pack(side="left",expand=True,fill="both",padx=3)
+                top=self.frame(box);top.pack(fill="x")
+                stats=ttk.Label(top,text="",style="Muted.TLabel",wraplength=230);stats.pack(side="left",fill="x",expand=True)
+                self.btn(top,"−",lambda j=i:self.do(g.life,f"p{j}",-1)).pack(side="right")
+                self.btn(top,"+",lambda j=i:self.do(g.life,f"p{j}",1)).pack(side="right")
+                tree=ttk.Treeview(box,columns=("name","zone","state"),show="headings",height=3,selectmode="browse")
+                for key,label,width in (("name","Carta",120),("zone","Zona",70),("state","Stato",65)):
+                    tree.heading(key,text=label);tree.column(key,width=width,minwidth=38)
+                tree.pack(fill="both",expand=True)
+                tree.bind("<Double-1>",lambda e,t=tree:self.public_ruling(int(t.selection()[0])) if t.selection() else None)
+                row=self.frame(box);row.pack(fill="x")
+                self.btn(row,"Cimitero",lambda j=i:self.public_zone(j,GRAVE)).pack(side="left",padx=2)
+                self.btn(row,"Esilio",lambda j=i:self.public_zone(j,EXILE)).pack(side="left",padx=2)
+                self.ghost_widgets[i]=(box,stats,tree)
+        for i,p in opponents:
+            box,stats,tree=self.ghost_widgets[i]
+            box.configure(text=f"{g.label(i)} · {p.deck_name}")
+            stats.configure(text=f"{p.player_life} PV · Mano {len(p.zones[HAND])} · Grimorio {len(p.zones[LIBRARY])} · Cim. {len(p.zones[GRAVE])} · Es. {len(p.zones[EXILE])}"+(" · Danni cmd "+str(max(d["damage"] for d in g.received_commander_damage(i))) if g.received_commander_damage(i) else ""))
+            tree.delete(*tree.get_children())
+            for z in (FIELD,COMMAND):
+                for piece in p.zones[z]:
+                    state=("TAP " if piece.tapped else "")+", ".join(f"{n} {q}" for n,q in piece.counters.items())
+                    tree.insert("","end",iid=str(piece.uid),values=(piece.name,piece.field_lane or z,state))
+    def public_zone(self,index,zone):
+        p=self.game.players[index]
+        win=tk.Toplevel(self);self.public_window=win;win.title(f"{self.game.label(index)} · {zone}");win.transient(self)
+        f=self.frame(win,10);f.pack(fill="both",expand=True)
+        tree=ttk.Treeview(f,columns=("name",),show="headings",height=10);tree.heading("name",text=zone);tree.column("name",width=320)
+        tree.pack(fill="both",expand=True)
+        for piece in p.zones[zone]:tree.insert("","end",iid=str(piece.uid),values=(piece.name,))
+        tree.bind("<Double-1>",lambda e:self.public_ruling(int(tree.selection()[0])) if tree.selection() else None)
+    def public_ruling(self,uid):
+        try:p=self.game.public_piece(uid)
+        except ValueError:return
+        self.close_ruling();win=tk.Toplevel(self);self.ruling_window=win;win.title(p.name);win.transient(self);win.geometry("850x530")
+        panel=PreviewPanel(win,self.app.preview_service,self.icons,large=True);panel.pack(fill="both",expand=True,padx=10,pady=10);panel.show(self.piece_card(p),"Carta pubblica")
+    def do(self,fn,*args):
+        old=self.game.active_index
+        try:fn(*args)
+        except ValueError as e:messagebox.showinfo("Test mazzo",str(e),parent=self)
+        if old!=self.game.active_index:
+            self.selected_ids=[];self.faces={};self.reveal=False;self.close_ruling();self.hide_hover()
+            for w in self.winfo_children():
+                if isinstance(w,tk.Toplevel) and w.winfo_exists():w.destroy()
+            self.browser=None;self.browser_lane=None
+            self.mat_view.yview_moveto(0)
+        self.render()
+    def attack(self):
+        opponents=self.game.public_players()
+        if not opponents:return messagebox.showinfo("Attacco","Nessun avversario configurato.",parent=self)
+        try:ids=self.selected(FIELD)
+        except ValueError as e:return messagebox.showinfo("Attacco",str(e),parent=self)
+        if len(opponents)==1:target=opponents[0][0]
+        else:
+            labels="\n".join(f"{i}: {self.game.label(i)} · {p.deck_name}" for i,p in opponents)
+            target=simpledialog.askinteger("Bersaglio",f"Scegli il numero dell'avversario:\n{labels}",minvalue=0,maxvalue=len(self.game.players)-1,parent=self)
+            if target not in [i for i,_ in opponents]:return
+        for uid in ids:
+            p=self.game.locate(uid)[1]
+            damage=simpledialog.askinteger("Danni",f"Danni inflitti da {p.name}:",minvalue=0,maxvalue=1000,parent=self)
+            if damage is None:break
+            vigil=messagebox.askyesno("Attacco","Attacca senza TAPpare (cautela)?",parent=self)
+            self.do(self.game.attack,uid,damage,vigil,f"p{target}")
     def update_opening(self):
         g=self.game
         if not g.turn:
@@ -517,10 +638,12 @@ class VisualTestWindow(TextTestWindow):
             self.opening["text"]=hint+(" · Prima pescata automatica: Sì" if self.draw_first.get() else " · Prima pescata automatica: No")
         else:self.opening["text"]=f"Selezionate: {len(self.selected_ids)}"
     def keep(self):
+        if not self.game.configured:return self.setup_ghosts()
         ids=[i for i in self.selected_ids if self.game.locate(i)[0]==HAND] if self.game.bottom_due else []
         self.do(self.game.keep,ids,self.draw_first.get())
         if self.game.turn:self.selected_ids=[];self.render()
     def mulligan(self):
+        if not self.game.configured:return self.setup_ghosts()
         self.selected_ids=[];self.close_ruling();super().mulligan()
     def quick_action(self,uid):
         z,p=self.game.locate(uid)
@@ -674,7 +797,7 @@ class VisualTestWindow(TextTestWindow):
         self.app.refresh_online(cards,done)
     def retry_images(self):
         self.art.retry()
-        active={p.uid for p in self.game.zones[FIELD]}
+        active={p.uid for seat in self.game.players for p in seat.zones[FIELD]}
         for key,(pieces,spec,source) in list(self.token_requests.items()):
             if not any(p.uid in active for p in pieces):self.token_requests.pop(key,None);continue
             self.load_token_images(key)
@@ -724,7 +847,7 @@ class VisualTestWindow(TextTestWindow):
         if z in (HAND,COMMAND):menu.add_command(label="Gioca / risolvi",command=self.play)
         if z==HAND:menu.add_command(label="Scarta carta random dalla mano",command=lambda:self.do(self.game.discard_random))
         if z==FIELD:
-            menu.add_command(label="TAP / STAP",command=self.tap);menu.add_command(label="Segnalini",command=self.counter);menu.add_command(label="Attacca Ghost",command=self.attack)
+            menu.add_command(label="TAP / STAP",command=self.tap);menu.add_command(label="Segnalini",command=self.counter);menu.add_command(label="Attacca avversario",command=self.attack,state="normal" if self.game.public_players() else "disabled")
         menu.add_command(label="Altra faccia",command=self.flip_selected)
         sub=tk.Menu(menu,tearoff=False)
         for label,target,bottom in ((HAND,HAND,False),(FIELD,FIELD,False),(GRAVE,GRAVE,False),(EXILE,EXILE,False),(COMMAND,COMMAND,False),("Cima grimorio",LIBRARY,False),("Fondo grimorio",LIBRARY,True)):
@@ -763,7 +886,7 @@ class VisualTestWindow(TextTestWindow):
         h=self.current_size();self.browser.minsize(720,h+155)
         self.browser_lane.set(items[self.browser_page*12:(self.browser_page+1)*12],h);self.art_progress()
     def show_log(self):
-        win=tk.Toplevel(self);win.title("Registro del test");win.geometry("650x450");f=self.frame(win,10);f.pack(fill="both",expand=True)
+        win=tk.Toplevel(self);self.private_log=win;win.title("Registro del test");win.geometry("650x450");f=self.frame(win,10);f.pack(fill="both",expand=True)
         t=self.text(f,20);self.set_text(t,"\n".join(self.game.log),True)
         self.btn(f,"Aggiorna",lambda:self.set_text(t,"\n".join(self.game.log),True)).pack(fill="x",pady=5)
     def key(self,e):
@@ -774,8 +897,10 @@ class VisualTestWindow(TextTestWindow):
     def restart(self):
         if messagebox.askyesno("Test mazzo","Ricominciare da una nuova mano iniziale?",parent=self):
             self.game.reset();self.token_requests.clear();self.token_pending.clear();self.selected_ids=[];self.faces={};self.close_ruling();self.hide_hover()
-            if self.browser and self.browser.winfo_exists():self.browser.destroy()
-            self.render()
+            for w in self.winfo_children():
+                if isinstance(w,tk.Toplevel) and w.winfo_exists():w.destroy()
+            self.browser=None;self.browser_lane=None
+            self.render();self.after_idle(self.setup_ghosts)
     def close_visual(self):
         self.hide_hover();self.close_ruling();self.art.close()
         if self.fit_job:self.after_cancel(self.fit_job);self.fit_job=None

@@ -31,11 +31,11 @@ class Piece:
     def name(self):return self.card["name"]
 
 class Rehearsal:
-    def __init__(self,entries,fmt="Commander",rng=None):
-        self.entries=list(entries);self.fmt=fmt;self.rng=rng or random.Random();self.reset()
+    def __init__(self,entries,fmt="Commander",rng=None,uid_base=0):
+        self.entries=list(entries);self.fmt=fmt;self.rng=rng or random.Random();self.uid_base=uid_base;self.reset()
     def reset(self):
         self.zones={z:[] for z in ZONES}
-        self.uid=0;self.turn=0;self.phase="Mano iniziale";self.mulligans=0;self.bottom_due=0
+        self.uid=self.uid_base;self.turn=0;self.phase="Mano iniziale";self.mulligans=0;self.bottom_due=0
         self.player_life=self.ghost_life=40 if self.fmt=="Commander" else 25 if self.fmt=="Brawl" else 20
         self.ghost_damage=0;self.commander_damage={};self.log=[];self.land_plays=0;self.last_roll=""
         self.mana={c:0 for c in "WUBRGC"}
@@ -66,7 +66,7 @@ class Rehearsal:
         self._draw(7);self.mulligans+=1
         self.bottom_due=min(len(self.zones[HAND]),max(0,self.mulligans-int(free_first)))
         self.note(f"Mulligan {self.mulligans}: scegli {self.bottom_due} carte da mettere in fondo quando tieni la mano.")
-    def keep(self,selected=(),draw_first=True):
+    def keep(self,selected=(),draw_first=True,defer_draw=False):
         if self.turn:raise ValueError("La partita è già iniziata.")
         if len(set(selected))!=self.bottom_due:raise ValueError(f"Seleziona esattamente {self.bottom_due} carte della mano da mettere in fondo.")
         for uid in selected:
@@ -75,6 +75,7 @@ class Rehearsal:
             p=self.locate(uid)[1];self.zones[HAND].remove(p);self.zones[LIBRARY].append(p)
         self.bottom_due=0;self.turn=1;self.phase="Principale 1";self.note("Mano tenuta. Turno 1 — STAP e mantenimento.")
         if draw_first:self.draw()
+        elif defer_draw:self.note("Prima pescata rinviata al primo turno effettivo.")
         else:self.note("Prima pescata saltata (automazione disattivata).")
     def next_turn(self,auto_draw=True):
         self.require_started()

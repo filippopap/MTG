@@ -8,13 +8,14 @@ from practice.rehearsal import Rehearsal, LIBRARY, HAND, FIELD, GRAVE, EXILE, CO
 class TestWindow(tk.Toplevel):
     def __init__(self,app,name,fmt,entries):
         super().__init__(app)
-        self.app=app;self.icons=app.icons;self.hover=HoverPreview(self,app.preview_service,self.icons);self.game=Rehearsal(entries,fmt);self.title("Test mazzo · "+name);self.geometry("1340x860");self.minsize(1000,690)
+        self.app=app;self.icons=app.icons;self.hover=HoverPreview(self,app.preview_service,self.icons);self.game=self.make_game(name,fmt,entries);self.title("Test mazzo · "+name);self.geometry("1340x860");self.minsize(1000,690)
         self.configure(bg="#10151e");self.selected_tree=None;self.reveal=False
         self.protocol("WM_DELETE_WINDOW",self.destroy)
         prefs=load_automation(app.db)
         self.draw_first=tk.BooleanVar(value=prefs["draw_first"]);self.auto_draw=tk.BooleanVar(value=prefs["auto_draw"]);self.free_mulligan=tk.BooleanVar(value=prefs["free_mulligan"])
         self.zone=tk.StringVar(value=COMMAND);self.dest=tk.StringVar(value=GRAVE)
         self.build(name,fmt);self.render()
+    def make_game(self,name,fmt,entries):return Rehearsal(entries,fmt)
     def frame(self,p,padding=0):return ttk.Frame(p,padding=padding)
     def btn(self,p,text,fn,accent=False):
         return ttk.Button(p,text=text,command=fn,style="Accent.TButton" if accent else "TButton")
