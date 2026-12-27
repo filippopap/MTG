@@ -2,11 +2,14 @@
 from __future__ import annotations
 import argparse, datetime, json, os, shutil, sqlite3, tempfile, time, zipfile
 from pathlib import Path
+from contextlib import closing
 from core.runtime import data_dir
 
 def snapshot_db(source:Path,destination:Path):
     if not source.is_file():raise FileNotFoundError(source)
-    with sqlite3.connect(source.resolve().as_uri()+"?mode=ro",uri=True,timeout=60) as src, sqlite3.connect(destination) as dst:
+    # sqlite3.Connection's context manager commits/rolls back but does not close.
+    # Windows refuses to delete or replace files with open SQLite handles.
+    with closing(sqlite3.connect(source.resolve().as_uri()+"?mode=ro",uri=True,timeout=60)) as src, closing(sqlite3.connect(destination)) as dst:
         src.backup(dst,pages=128,sleep=.1)
         if dst.execute("PRAGMA quick_check").fetchone()[0]!="ok":raise ValueError("Database non integro.")
         tables={r[0] for r in dst.execute("SELECT name FROM sqlite_master WHERE type='table'")}
