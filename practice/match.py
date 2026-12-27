@@ -1,5 +1,6 @@
 """Hot-seat tabletop match: independent decks, private hands, round-robin turns."""
 from __future__ import annotations
+from practice.grid import attachment_kind, position
 from practice.rehearsal import Rehearsal, FIELD, HAND, LIBRARY, COMMAND, GRAVE, EXILE
 
 MAX_GHOSTS=3
@@ -91,6 +92,59 @@ class PracticeMatch:
                 for p in seat.zones[z]:
                     if p.uid==uid:return i,seat,z,p
         raise ValueError("Carta non disponibile.")
+    def all_field(self):
+        return [(i,p) for i,seat in enumerate(self.players) for p in seat.zones[FIELD]]
+    def reconcile_attachments(self):
+        """Keep ownership unchanged; broken links return to the owner's field."""
+        field=dict((p.uid,p) for _,p in self.all_field())
+        for p in field.values():
+            if p.attached_to is not None and p.attached_to not in field:p.attached_to=None
+    def battlefield_view(self,index):
+        """Return visual positions, including cross-field attachments, no hidden cards."""
+        self.reconcile_attachments()
+        records={p.uid:(i,p) for i,p in self.all_field()}
+        result=[];depth={}
+        stack_groups={p.grid_stack:p.grid_group for _,p in records.values() if p.grid_stack is not None and p.grid_group is not None}
+        def stack_key(p):return p.grid_group or stack_groups.get(p.grid_stack) or p.grid_stack or p.uid
+        # Roots first; attachments rendered after roots and their stack headers.
+        roots=[(i,p) for i,p in records.values() if p.attached_to is None]
+        for i,p in roots:
+            if i!=index:continue
+            key=stack_key(p)
+            offset=depth.get(key,0);depth[key]=offset+1
+            result.append((i,p,p.grid_x,p.grid_y,offset))
+        for i,p in records.values():
+            if p.attached_to is None:continue
+            root=p;seen=set()
+            while root.attached_to in records and root.uid not in seen:
+                seen.add(root.uid);root=records[root.attached_to][1]
+            owner=records[root.uid][0]
+            if owner!=index:continue
+            key=stack_key(root)
+            offset=depth.get(key,0);depth[key]=offset+1
+            result.append((i,p,root.grid_x,root.grid_y,offset))
+        return result
+    def attach_public(self,uid,target_uid):
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        i,seat,z,p=self.public_location(uid);j,other,tz,t=self.public_location(target_uid)
+        if z!=FIELD or tz!=FIELD or not attachment_kind(p) or uid==target_uid:
+            raise ValueError("Seleziona un'Aura o Equipaggiamento e un altro permanente sul campo.")
+        field={q.uid:q for _,q in self.all_field()};root=t;seen={uid}
+        while True:
+            if root.uid in seen:raise ValueError("Un collegamento circolare non è valido.")
+            seen.add(root.uid)
+            if root.attached_to not in field:break
+            root=field[root.attached_to]
+        seat.ungroup_card(uid);p.attached_to=target_uid
+        self.active.note(f"{p.name} ({self.label(i)}) assegnato a {t.name} ({self.label(j)})")
+    def detach_public(self,uid):
+        self.require_started()
+        _,seat,z,p=self.public_location(uid)
+        if z!=FIELD or p.attached_to is None:raise ValueError("Carta non assegnata.")
+        p.attached_to=None;self.active.note(f"{p.name}: assegnazione rimossa")
+    def move(self,uid,target,*args,**kwargs):
+        self.active.move(uid,target,*args,**kwargs);self.reconcile_attachments()
     def public_effect(self,uid,action,target=None,number=0,name="",bottom=False):
         self.require_started()
         if self.opening:raise ValueError("Completa prima le mani iniziali.")
@@ -104,19 +158,21 @@ class PracticeMatch:
             seat.counter(uid,name,number)
         elif action=="move":
             if target not in (FIELD,GRAVE,EXILE,HAND,LIBRARY,COMMAND):raise ValueError("Zona non valida.")
-            seat.move(uid,target,bottom=bottom)
+            seat.move(uid,target,bottom=bottom);self.reconcile_attachments()
         else:raise ValueError("Effetto non valido.")
         self.active.note(f"{self.label(i)} · {p.name}: {action}"+(f" → {target}" if target else ""))
     def group_public(self,uid,target_uid):
         self.require_started()
         i,seat,z,p=self.public_location(uid);j,other,tz,t=self.public_location(target_uid)
         if i!=j or z!=FIELD or tz!=FIELD:raise ValueError("Raggruppa carte sullo stesso campo.")
+        if p.attached_to or t.attached_to:raise ValueError("Scollega prima le carte assegnate.")
         seat.group_cards(uid,target_uid)
     def ungroup_public(self,uid):
         self.require_started()
         _,seat,z,p=self.public_location(uid)
         if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
-        seat.ungroup_card(uid)
+        if p.attached_to:self.detach_public(uid)
+        else:seat.ungroup_card(uid)
     def target_index(self,target):
         if target=="Tu":return self.active_index
         if target.startswith("p") and target[1:].isdigit():

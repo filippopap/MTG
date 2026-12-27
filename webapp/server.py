@@ -92,8 +92,8 @@ class GameAction(BaseModel):
     sides:int=Field(6,ge=2,le=1000000)
     target:str=""
     lane:str|None=None
-    grid_x:int|None=Field(None,ge=0,le=7)
-    grid_y:int|None=Field(None,ge=0,le=255)
+    grid_x:int|None=Field(None,ge=0,le=8190)
+    grid_y:int|None=Field(None,ge=0,le=8190)
     auto_stack:bool=False
     target_uid:int=0
     name:str=Field("",max_length=150)
@@ -674,7 +674,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def game_state(g):
         def public(i,p):
             return {"id":f"p{i}","label":g.label(i),"deck_name":p.deck_name,"life":p.player_life,"hand":len(p.zones[HAND]),"library":len(p.zones[LIBRARY]),"grave":len(p.zones["Cimitero"]),"exile":len(p.zones["Esilio"]),"commander_damage":g.received_commander_damage(i),"zones":{z:[dataclasses.asdict(x) for x in p.zones[z]] for z in PUBLIC_ZONES}}
-        return {"configured":g.configured,"opening":g.opening,"active_label":g.active_label,"active_index":g.active_index,"players":len(g.players),"opponents":[public(i,p) for i,p in g.public_players()],"next_label":g.label((g.active_index+1)%len(g.players)),"active_commander_damage":g.received_commander_damage(g.active_index),"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
+        return {"battlefields":{str(i):[{"uid":p.uid,"owner":o,"x":x,"y":y,"offset":n} for o,p,x,y,n in g.battlefield_view(i)] for i in range(len(g.players))},"configured":g.configured,"opening":g.opening,"active_label":g.active_label,"active_index":g.active_index,"players":len(g.players),"opponents":[public(i,p) for i,p in g.public_players()],"next_label":g.label((g.active_index+1)%len(g.players)),"active_commander_damage":g.received_commander_damage(g.active_index),"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
     @register(app,"GET","/api/practice/zone")
     def practice_zone(request:Request,zone:str=Query(...,max_length=30)):
         with lock:
@@ -725,6 +725,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             elif a=="play":g.play(data.uid,data.lane,grid=grid,auto_stack=data.auto_stack)
             elif a=="tap":g.toggle_tap(data.uid)
             elif a=="move":g.move(data.uid,data.target,bottom=data.bottom,field_lane=data.lane,grid=grid)
+            elif a=="attach":g.attach_public(data.uid,data.target_uid)
+            elif a=="detach":g.detach_public(data.uid)
             elif a=="group":g.group_public(data.uid,data.target_uid)
             elif a=="ungroup":g.ungroup_public(data.uid)
             elif a=="opponent_tap":g.public_effect(data.uid,"tap")

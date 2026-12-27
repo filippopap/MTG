@@ -31,6 +31,8 @@ class Piece:
     grid_x:int|None=None
     grid_y:int|None=None
     grid_group:int|None=None
+    grid_stack:int|None=None
+    attached_to:int|None=None
     @property
     def name(self):return self.card["name"]
 
@@ -109,9 +111,12 @@ class Rehearsal:
             return
         cell=None
         if target==FIELD:
-            matches=[q for q in self.zones[FIELD] if identity(q)==identity(p) and q.grid_x is not None] if auto_stack and grid is None else []
+            matches=[q for q in self.zones[FIELD] if identity(q)==identity(p) and q.grid_x is not None and q.attached_to is None] if auto_stack and grid is None else []
             same=next((q for q in matches if q.grid_group is None),matches[0] if matches else None)
             cell=position(same) if same else free_cell(self.zones[FIELD],grid)
+            if same:
+                same.grid_stack=same.grid_stack or same.uid
+                p.grid_stack=same.grid_stack
         self.zones[z].remove(p)
         if z==FIELD:self.clear_grid(p)
         if p.token and target!=FIELD:
@@ -140,8 +145,14 @@ class Rehearsal:
             target=FIELD if field_lane or grid is not None or not ("Instant" in kind or "Sorcery" in kind) else GRAVE
             self.move(uid,target,cast=True,field_lane=field_lane,grid=grid,auto_stack=auto_stack)
     def clear_grid(self,p):
-        old=p.grid_group;p.grid_group=None;p.grid_x=p.grid_y=None
+        old=p.grid_group;stack=p.grid_stack;p.grid_group=None;p.grid_stack=None;p.attached_to=None;p.grid_x=p.grid_y=None
+        self.normalize_stack(stack)
         if old is not None:self.normalize_group(old)
+    def normalize_stack(self,key):
+        if key is None:return
+        members=[q for q in self.zones[FIELD] if q.grid_stack==key]
+        if len(members)<2:
+            for q in members:q.grid_stack=None
     def normalize_group(self,key):
         members=[p for p in self.zones[FIELD] if p.grid_group==key]
         if len(members)<2:
@@ -151,13 +162,15 @@ class Rehearsal:
     def grid_members(self,p):
         return [q for q in self.zones[FIELD] if q.grid_group==p.grid_group] if p.grid_group is not None else [p]
     def place_grid(self,uid,x,y):
-        self.require_started();valid_cell(x,y);z,p=self.locate(uid)
+        self.require_started();x,y=valid_cell(x,y);z,p=self.locate(uid)
         if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
+        if p.attached_to is not None:raise ValueError("Rimuovi prima l’assegnazione al permanente.")
         members=self.grid_members(p);ids=[q.uid for q in members]
         if position(p)==(x,y):return
         cell=free_cell(self.zones[FIELD],(x,y),ids)
-        for q in members:q.grid_x,q.grid_y=cell
-        self.note(f"Disposizione: {p.name} → {cell[0]+1}, {cell[1]+1}")
+        for q in members:
+            old=q.grid_stack;q.grid_stack=None;q.grid_x,q.grid_y=cell;self.normalize_stack(old)
+        self.note(f"Disposizione: {p.name} → {cell[0]}, {cell[1]} px")
     def group_cards(self,uid,target_uid):
         self.require_started()
         z,p=self.locate(uid);tz,t=self.locate(target_uid)
@@ -166,14 +179,15 @@ class Rehearsal:
         if any(q.uid==t.uid for q in a):return
         cell=position(t);valid_cell(*cell)
         key=t.grid_group if t.grid_group is not None else t.uid
-        for q in [*a,*b]:q.grid_group=key;q.grid_x,q.grid_y=cell
+        for q in [*a,*b]:
+            old=q.grid_stack;q.grid_stack=None;q.grid_group=key;q.grid_x,q.grid_y=cell;self.normalize_stack(old)
         self.note(f"Raggruppa {p.name} con {t.name}")
     def ungroup_card(self,uid):
         self.require_started();z,p=self.locate(uid)
         if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
-        if p.grid_group is None and sum(position(q)==position(p) for q in self.zones[FIELD])<2:return
+        if p.grid_group is None and p.grid_stack is None:return
         cell=free_cell(self.zones[FIELD],position(p),(p.uid,))
-        key=p.grid_group;p.grid_group=None;p.grid_x,p.grid_y=cell
+        key=p.grid_group;stack=p.grid_stack;p.grid_group=None;p.grid_stack=None;p.grid_x,p.grid_y=cell;self.normalize_stack(stack)
         if key is not None:self.normalize_group(key)
         self.note(f"Separa {p.name}")
     def field_cards(self,lane):

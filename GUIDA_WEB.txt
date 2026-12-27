@@ -418,3 +418,5 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.15: tavolo di prova hot-seat con 0-3 Ghost, mazzo per ciascuno, mulligan e turni indipendenti, campo pubblico in sola lettura e conteggio mano/grimorio. Ghost manuali, non IA.
 
 4.16: campo unico a griglia, doppio click con pile automatiche delle copie, drag & drop senza impilamento, gruppi manuali e menu azioni sulle carte pubbliche avversarie.
+
+4.17: superficie libera con snap 5 px, colori per giocatore attivo, assegnazioni di Aure/Equipaggiamenti tra giocatori tramite menu carta.

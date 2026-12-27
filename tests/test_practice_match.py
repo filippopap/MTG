@@ -86,7 +86,7 @@ class MatchTests(unittest.TestCase):
                     d=post("/api/practice/action",{"action":"turn"})
                     self.assertEqual(d["opponents"][0]["zones"]["Campo"][0]["uid"],uid)
                     self.assertEqual(d["opponents"][0]["hand"],7)
-                    self.assertEqual(d["opponents"][0]["zones"]["Campo"][0]["grid_x"],0)
+                    self.assertEqual(d["opponents"][0]["zones"]["Campo"][0]["grid_x"],10)
                     d=post("/api/practice/action",{"action":"opponent_tap","uid":uid})
                     self.assertTrue(d["opponents"][0]["zones"]["Campo"][0]["tapped"])
                     d=post("/api/practice/action",{"action":"opponent_counter","uid":uid,"name":"+1/+1","number":2})
@@ -96,4 +96,37 @@ class MatchTests(unittest.TestCase):
                     self.assertEqual(d["active_label"],"Ghost 1")
                     d=post("/api/practice/action",{"action":"opponent_move","uid":uid,"target":"Mano"})
                     post("/api/practice/action",{"action":"opponent_tap","uid":uid},400)
+            finally:app.extensions["studio_preview"].shutdown()
+
+    def test_web_cross_player_attachment_and_pixel_positions(self):
+        aura=legal("aura","Test Aura","Enchantment — Aura","G")
+        with tempfile.TemporaryDirectory() as t:
+            db=DB(Path(t)/"test.sqlite3");db.upsert([aura,B,C])
+            a=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"))
+            b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
+            db.add_many(a,[("aura","Mazzo",30),("c","Comandante",1)])
+            db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
+            app=create_app(db,credential("correct horse battery"),api=Mock())
+            try:
+                with app.test_client() as c:
+                    def post(path,data,code=200):
+                        r=c.post(path,json=data,headers={"X-MTG-Request":"1"});self.assertEqual(r.status_code,code,r.get_data(as_text=True));return r.json
+                    post("/api/login",{"password":"correct horse battery"})
+                    post(f"/api/decks/{a}/practice",{})
+                    post("/api/practice/ghosts",{"decks":[b]})
+                    def act(action,**extra):return post("/api/practice/action",{"action":action,**extra})
+                    act("keep");d=act("keep")
+                    uid=d["zones"]["Mano"][0]["uid"]
+                    d=act("play",uid=uid,grid_x=137,grid_y=284)
+                    self.assertEqual((d["battlefields"]["0"][0]["x"],d["battlefields"]["0"][0]["y"]),(135,285))
+                    d=act("turn");target=d["zones"]["Mano"][0]["uid"]
+                    d=act("play",uid=target,grid_x=405,grid_y=205)
+                    d=act("turn");d=act("attach",uid=uid,target_uid=target)
+                    self.assertEqual(d["active_index"],0)
+                    self.assertEqual(d["zones"]["Campo"][0]["attached_to"],target)
+                    self.assertEqual(d["battlefields"]["0"],[])
+                    self.assertEqual(d["battlefields"]["1"][1],{"uid":uid,"owner":0,"x":405,"y":205,"offset":1})
+                    d=act("opponent_move",uid=target,target="Cimitero")
+                    self.assertIsNone(d["zones"]["Campo"][0]["attached_to"])
+                    self.assertEqual(d["battlefields"]["0"][0]["uid"],uid)
             finally:app.extensions["studio_preview"].shutdown()

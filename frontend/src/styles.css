@@ -187,3 +187,16 @@ studio-art{position:relative}
 .expanded .board{grid-template-rows:minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr)}.expanded .battle-grid-scroll{max-height:none;min-height:0}.expanded .battlefield{min-height:0}
 @media(max-width:899px){.board{grid-template-areas:"battlefield battlefield battlefield battlefield command command" "battlefield battlefield battlefield battlefield piles piles" "hand hand hand hand hand hand"}.expanded .board{grid-template-rows:minmax(0,1fr) minmax(0,1fr) minmax(0,.75fr)}.battle-grid-scroll{max-height:45vh}}
 @media(max-width:575px){.board{grid-template-areas:"battlefield battlefield" "command piles" "hand hand"}.battle-grid-scroll{max-height:43vh}.expanded .board{grid-template-rows:minmax(0,1.3fr) minmax(0,.7fr) minmax(0,.8fr)}}
+/* v4.17: a continuous surface, rather than a matrix of card-sized cells. */
+.turn-colored{border-radius:8px;padding:8px;border:1px solid #ffffff25}
+.turn-board{background:var(--seat-color);border-radius:7px;padding:5px}
+.turn-board .battlefield,.turn-board .hand,.turn-board .command,.turn-board .pile{background:var(--seat-color)}
+.free-canvas,.ghost-free-canvas{position:relative;background-image:radial-gradient(circle,#ffffff14 .65px,transparent .8px),linear-gradient(#ffffff09 1px,transparent 1px),linear-gradient(90deg,#ffffff09 1px,transparent 1px);background-size:5px 5px,50px 50px,50px 50px;width:100%;min-height:100%}
+.free-canvas .free-piece{position:absolute;right:auto;width:var(--card-width);cursor:grab}
+.free-piece.attached-piece{border-color:#e0bb70;cursor:default}
+.ghost-free-canvas{min-width:100%;min-height:90px;background-size:5px 5px,50px 50px,50px 50px}
+.ghost-free-canvas .ghost-card{position:absolute;width:50px;left:auto;top:auto;background:#243545}
+.ghost-free-canvas .attached-piece{outline:1px solid #e0bb70}
+.empty-canvas-label{display:block;color:#a8bfc7;padding:12px;pointer-events:none}
+.battle-grid-scroll{min-height:180px}
+.expanded .battle-grid-scroll{min-height:0}

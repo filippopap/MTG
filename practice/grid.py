@@ -1,30 +1,46 @@
-"""Shared snap-to-cell battlefield coordinates, independent of display pixels."""
-GRID_COLS=8
-GRID_ROWS=256
+"""Free canvas: logical coordinates are pixels, snapped to a 5 px lattice."""
+SNAP=5
+GRID_COLS=8191
+GRID_ROWS=8191
+TURN_COLORS=("#163d3b","#3d293d","#263b58","#4a3825")
 
 def valid_cell(x,y):
     if type(x) is not int or type(y) is not int or not (0<=x<GRID_COLS and 0<=y<GRID_ROWS):
         raise ValueError("Posizione di griglia non valida.")
-    return x,y
+    return snap(x),snap(y)
 
+def snap(v):return max(0,min(8190,((int(v)+2)//SNAP)*SNAP))
 def position(piece):return piece.grid_x,piece.grid_y
 
 def free_cell(items,preferred=None,exclude=()):
-    if preferred is not None:valid_cell(*preferred)
     ignored=set(exclude)
     occupied={position(p) for p in items if p.uid not in ignored}
-    cells=((x,y) for y in range(GRID_ROWS) for x in range(GRID_COLS))
-    if preferred is None:
-        cell=next((c for c in cells if c not in occupied),None)
+    if preferred is not None:
+        x,y=valid_cell(*preferred)
+        # Exact coincidence is nudged by the smallest possible amount; all
+        # other overlaps are intentional free positioning, not a stack.
+        if (x,y) not in occupied:return x,y
+        for radius in range(SNAP,8195,SNAP):
+            for dx in range(-radius,radius+1,SNAP):
+                dy=radius-abs(dx)
+                for yy in (y+dy,y-dy):
+                    xx=x+dx
+                    if 0<=xx<GRID_COLS and 0<=yy<GRID_ROWS and (xx,yy) not in occupied:return xx,yy
     else:
-        px,py=preferred
-        cell=min((c for c in cells if c not in occupied),key=lambda c:(abs(c[0]-px)+abs(c[1]-py),abs(c[1]-py),c[1],c[0]),default=None)
-    if cell is None:raise ValueError("Campo di battaglia pieno.")
-    return cell
+        for y in range(10,GRID_ROWS,245):
+            for x in range(10,910,180):
+                if not any(abs(x-ox)<155 and abs(y-oy)<220 for ox,oy in occupied if ox is not None and oy is not None):return x,y
+        # Dense or exceptionally large boards still have room on the canvas.
+        for y in range(10,GRID_ROWS,245):
+            for x in range(10,GRID_COLS,180):
+                if (x,y) not in occupied:return x,y
+    raise ValueError("Campo di battaglia pieno.")
 
 def identity(piece):
-    # Oracle ID is the same across printings. Compact cards use id=oracle_id.
-    # Tokens also include type/PT/text so unrelated custom tokens never merge.
     c=piece.card
     if piece.token:return ("token",piece.name.casefold(),c.get("type"),c.get("pt"),c.get("oracle"),c.get("colors"))
     return ("card",c.get("oracle_id") or c.get("id") or piece.name.casefold())
+
+def attachment_kind(piece):
+    kind=piece.card.get("type","").split(" // ")[0]
+    return "Aura" if "Aura" in kind.split() else "Equipaggiamento" if "Equipment" in kind.split() else ""
