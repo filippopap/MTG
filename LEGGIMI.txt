@@ -1,5 +1,11 @@
-MTG DECK STUDIO — versione 4.11
+MTG DECK STUDIO — versione 4.12
 ============================
+
+NOVITÀ 4.12
+- Aggiornamento automatico e mirato dei prezzi Cardmarket per le carte visibili: tutte e quattro le viste, collezione, ricerca, mazzo tipico e dettagli. Non serve aggiornare tutto il catalogo.
+- Le carte con prezzo minimo positivo vengono verificate dopo 7 giorni. Le carte senza prezzo vengono verificate alla prima visualizzazione utile; se non esistono prezzi positivi o la rete non risponde, il nuovo tentativo è dopo un'ora. Le vecchie quotazioni valide sono mantenute in caso di errore.
+- Le richieste sono raggruppate e girano in background. Aggiornano solo le quotazioni, con salvataggio nel database e aggiornamento di liste e totali; non modificano le immagini, i ruling, le stampe o il contenuto del mazzo.
+- Rimangono disponibili i comandi manuali di aggiornamento delle carte e dell'intero catalogo.
 
 NOVITÀ 4.11
 - Nessuno: elenco senza intestazioni di gruppo, ordinato globalmente nella zona corrente (nel mazzo tipico anche Commander e Main insieme).

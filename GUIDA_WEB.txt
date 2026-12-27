@@ -408,3 +408,5 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.10: Dettagli e ruling con frecce e swipe; Ricerca carte scorre alla scheda scelta; Mazzi tipici si caricano automaticamente per comandante singolo senza opzioni di coppia o dopo scelta della coppia.
 
 4.11: Nessuno come suddivisione, direzione accanto all’ordinamento, slash nei costi mana a più facce e prezzo minimo positivo Cardmarket per Oracle ID. Aggiornare il catalogo o i dati carte per dati già presenti.
+
+4.12: prezzi automatici in background per le carte nel viewport; validità 7 giorni per quote positive, nuovo tentativo dopo un’ora per quote assenti o errori. Nessun aggiornamento integrale necessario.

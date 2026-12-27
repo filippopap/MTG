@@ -51,7 +51,7 @@ class TypicalPanel(ttk.Frame):
         search_modes=app.frame(self.search_page);search_modes.pack(fill="x",pady=3)
         ttk.Label(search_modes,text="Vista").pack(side="left")
         search_cb=ttk.Combobox(search_modes,textvariable=self.search_view,values=COMMANDER_VIEWS,state="readonly",width=21);search_cb.pack(side="left",padx=4);search_cb.bind("<<ComboboxSelected>>",lambda e:self.render_search())
-        self.search_tree=app.tree(self.search_page,("Nome","Identità"),(220,100));self.search_tree.bind("<Double-1>",lambda e:self.choose(False))
+        self.search_tree=app.tree(self.search_page,("Nome","Identità"),(220,100));self.search_tree._price_rows=lambda:self.results;app.card_lists.append(self.search_tree);self.search_tree.bind("<Double-1>",lambda e:self.choose(False))
         app.icons.tree_column(self.search_tree,"Identità",112);self.search_tree.heading("#0",text="Identità")
         self.search_tree.bind("<<TreeviewSelect>>",lambda e:self.select_commander("search",self.search_tree.selection()[0]) if self.search_tree.selection() else None)
         app.hover.bind(self.search_tree,lambda row:self.results.get(row))
@@ -67,7 +67,7 @@ class TypicalPanel(ttk.Frame):
         similar_modes=app.frame(self.similar_page);similar_modes.pack(fill="x",pady=3)
         ttk.Label(similar_modes,text="Vista").pack(side="left")
         similar_cb=ttk.Combobox(similar_modes,textvariable=self.similar_view,values=COMMANDER_VIEWS,state="readonly",width=21);similar_cb.pack(side="left",padx=4);similar_cb.bind("<<ComboboxSelected>>",lambda e:self.render_similar())
-        self.similar_tree=app.tree(self.similar_page,("Nome","Affinità","Identità","Meccaniche in comune","Fonte"),(180,65,100,220,110))
+        self.similar_tree=app.tree(self.similar_page,("Nome","Affinità","Identità","Meccaniche in comune","Fonte"),(180,65,100,220,110));self.similar_tree._price_rows=lambda:self.similar_rows;app.card_lists.append(self.similar_tree)
         app.icons.tree_column(self.similar_tree,"Identità",112);self.similar_tree.heading("#0",text="Identità")
         self.similar_tree.bind("<Double-1>",lambda e:self.choose(False));app.hover.bind(self.similar_tree,lambda row:self.similar_rows.get(row))
         self.similar_tree.bind("<<TreeviewSelect>>",lambda e:self.select_commander("similar",self.similar_tree.selection()[0]) if self.similar_tree.selection() else None)
@@ -91,7 +91,7 @@ class TypicalPanel(ttk.Frame):
         app.button(opts,"Opzioni visualizzazione",lambda:column_dialog(app,self.tree,"typical",self.render)).pack(side="right")
         self.tree=app.tree(right,("Zona","Q.tà","Nome","Mana","Tipo","Possedute")+EXTRA_COLUMNS,(90,45,230,100,200,75)+EXTRA_WIDTHS)
         app.icons.tree_column(self.tree,"Mana",112)
-        configure_card_list(app,self.tree,"typical",True);app.card_lists.append(self.tree)
+        configure_card_list(app,self.tree,"typical",True);app.card_lists.append(self.tree);self.tree._on_market_changed=self.update_price_value
         self.quick_vars={}
         quick=app.frame(right);quick.pack(fill="x",before=self.tree.master,pady=3)
         for k in ("view","group","sort","direction"):
@@ -211,6 +211,12 @@ class TypicalPanel(ttk.Frame):
             self.tree.selection_set(key);preview_card(self.preview,self.list_rows.get(key),self.list_rows,self.tree)
     def quick_layout(self,key):
         prefs=load_layout(self.app.db,"typical");prefs[key]=self.quick_vars[key].get();save_layout(self.app.db,prefs,"typical");self.render()
+    def update_price_value(self):
+        if load_layout(self.app.db,"typical")["sort"]=="Prezzo":
+            position=self.tree.yview()[0];grid_position=self.deck_grid.canvas.yview()[0];self.render();self.tree.yview_moveto(position);self.deck_grid.canvas.yview_moveto(grid_position);return
+        entries=self.data["entries"] if self.data else []
+        filtered=[(c,z,q) for c,z,q in entries if norm(self.filter.get()) in norm(c["name"]) and matches_type(c,self.kind.get())]
+        if entries:self.deck_value["text"]="Valore mazzo completo · Cardmarket: "+market_value_label(entries)+("\nValore lista filtrata: "+market_value_label(filtered) if len(filtered)!=len(entries) else "")
     def render(self):
         if not hasattr(self,"tree"):return
         t=self.tree
@@ -233,7 +239,7 @@ class TypicalPanel(ttk.Frame):
         for i,(label,group) in enumerate(groups):
             if label:t.insert("","end",iid="group:"+str(i),values=("", "", f"{label} · {sum(q for _,_,q in group)}"),tags=("group",))
             for k,c,q in group:
-                z=rows[k][1];self.list_rows[k]=c
+                z=rows[k][1];self.list_rows[k]=c;t._card_rows[k]=c
                 t.insert("","end",iid=k,image=self.app.icons.strip(c.get("mana","")),values=(LABELS[z],q,c["name"],c.get("mana",""),c.get("type") or "Non risolta",owned.get(c["id"],0),*extra_values(c)))
         if key in rows:t.selection_set(key);preview_card(self.preview,self.list_rows[key],self.list_rows,self.tree)
         if prefs["view"]=="Elenco dettagliato":
@@ -276,6 +282,7 @@ class CompareWindow(tk.Toplevel):
             cb=ttk.Combobox(bar,textvariable=v,values=list(choices),state="readonly",width=19);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e:self.render())
         ttk.Entry(bar,textvariable=self.query).pack(side="left",fill="x",expand=True,padx=4);self.query.trace_add("write",lambda *_:self.render())
         self.tree=app.tree(cards_page,("Nome","A","B","Δ B−A","Esito","Zona A","Zona B","Tipo","Possedute","€"),(230,40,40,65,125,100,100,170,70,70))
+        self.tree._price_rows=lambda:self.rows;self.tree._on_market_changed=self.update_price_totals;app.card_lists.append(self.tree)
         for status,color in (("Solo A","#e9ae9d"),("Solo B","#79d9be"),("Quantità diverse","#e8c67d"),("Zone diverse","#e8c67d")):self.tree.tag_configure(status,foreground=color)
         self.app.hover.bind(self.tree,lambda row:self.rows.get(row) if not self.rows.get(row,{}).get("unresolved") else None)
         self.preview=PreviewPanel(cards_page,app.preview_service,app.icons);self.preview.pack(fill="x",pady=4)
@@ -288,6 +295,18 @@ class CompareWindow(tk.Toplevel):
         self.stats_tree.tag_configure("section",background="#223646",foreground="#79d9be",font=("Segoe UI",10,"bold"))
         self.stats_notes={};self.stats_data=[]
         self.stats_tree.bind("<<TreeviewSelect>>",lambda e:self.stats_note.configure(text=self.stats_notes.get(self.stats_tree.selection()[0],"") if self.stats_tree.selection() else ""))
+    def update_price_totals(self):
+        if not self.target:return
+        from shared.card_display import PRICE_PATCH_KEYS
+        latest={c["id"]:c for c in self.rows.values()}
+        for d in (self.source,self.target):
+            for c,z,q in d["entries"]:
+                new=latest.get(c.get("id"))
+                if new:c.update({k:new.get(k) for k in PRICE_PATCH_KEYS})
+        r=compare_decks(self.source["entries"],self.target["entries"],self.scope.get(),self.app.collection.counts())
+        first=self.summary["text"].split("\n",1)[0]
+        self.summary["text"]=first+f"\nA {r['value_a']['price']} ({r['value_a']['priced']}/{r['total_a']} quotate)   ·   B {r['value_b']['price']} ({r['value_b']['priced']}/{r['total_b']} quotate)"
+        self.stats_data=r["statistics"];self.render_stats()
     def render_stats(self):
         if not hasattr(self,"stats_tree"):return
         self.stats_tree.delete(*self.stats_tree.get_children());self.stats_notes={}

@@ -19,6 +19,7 @@ class CardGrid(ttk.Frame):
     W,H=156,218
     def __init__(self,parent,app,on_select,caption_lines=None,icon_cost=None):
         super().__init__(parent);self.app=app;self.on_select=on_select
+        if hasattr(app,"price_grids"):app.price_grids.append(self)
         self.caption_lines=caption_lines or tile_lines;self.icon_cost=icon_cost or (lambda card:card.get("mana",""))
         self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.detailed=False;self.compact=False;self.menu_boxes={};self.context_menu=None
         self.photos={};self.futures={};self.failed=set();self.image_items={};self.boxes={};self.timer=None;self.resize_timer=None;self.last_width=0

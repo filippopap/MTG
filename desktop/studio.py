@@ -31,7 +31,7 @@ from desktop.compare_ui import TypicalPanel,CompareWindow,source_from_deck
 from shared.editor_view import CardGrid,load_layout,save_layout,group_entries
 from practice.tokens import related_token_parts
 from practice.metadata import hydrate_loyalty,loyalty_missing
-from shared.card_display import market_metadata, EXTRA_COLUMNS, EXTRA_WIDTHS, extra_values, configure_card_list, column_dialog, enrich_cards, sortable, needs_refresh, market_total, price_text
+from shared.card_display import market_metadata, EXTRA_COLUMNS, EXTRA_WIDTHS, extra_values, configure_card_list, column_dialog, enrich_cards, sortable, needs_refresh, market_total, price_text, VisiblePriceUpdater, needs_price_refresh, PRICE_PATCH_KEYS
 from shared.card_preview import ManaIcons, PreviewService, PreviewPanel, HoverPreview, preview_metadata
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
@@ -42,9 +42,11 @@ BG, PANEL, FIELD, TEXT, MUTED, ACCENT, LINE = "#10151e", "#192230", "#222f40", "
 class Studio(tk.Tk):
     def __init__(self,db,api):
         super().__init__()
-        self.db=db;self.api=api;self.folders=DeckFolders(db);self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set()
+        self.db=db;self.api=api;
+        if isinstance(api,Scryfall):api.price_db=db
+        self.folders=DeckFolders(db);self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set();self.price_grids=[];self.price_panels=[];self.price_updater=VisiblePriceUpdater(db,api);self.price_future=None;self.price_retry_until=0;self.price_retry_ids={}
         self.title(APP+" · v"+VERSION);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
-        self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
+        self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll);self.after(900,self.poll_visible_prices)
     def secondary_navigation(self,parent):
         bar=self.frame(parent,padding=(4,2));bar.pack(fill="x",side="top")
         for label,target in (("MTG Deck Studio",self.dashboard),("Editor mazzo",self.editor),("Collezione",self.collection_tab),("Ricerca carte",self.research_tab),("Mazzi tipici",self.typical_tab)):
@@ -98,9 +100,85 @@ class Studio(tk.Tk):
         if image is not None:opts["image"]=image
         row=tree.insert("","end",**opts)
         if card and card.get("id"):tree._card_rows[row]=card
-        if card and card.get("id") and needs_refresh(card) and tree._market_auto() and not tree._refresh_timer:
-            tree._refresh_timer=self.after(240,lambda:self.refresh_market(tree))
         return row
+    def visible_tree_cards(self,tree):
+        if not tree.winfo_viewable() or not getattr(tree,"_market_auto",lambda:True)():return []
+        rows=getattr(tree,"_price_rows",lambda:getattr(tree,"_card_rows",{}))()
+        # Identify rows in the actual vertical viewport, not every loaded row.
+        keys={tree.identify_row(y) for y in range(0,tree.winfo_height(),8)}
+        return [rows[k] for k in keys if k in rows and tree.bbox(k)]
+    def poll_visible_prices(self):
+        try:
+            if self.price_future and self.price_future.done():
+                future=self.price_future;self.price_future=None
+                try:
+                    result=future.result()
+                    if result.get("retry"):self.price_retry_until=time.monotonic()+10
+                    self.apply_visible_prices(result.get("cards",[]))
+                except Exception:self.price_retry_until=time.monotonic()+60
+            if self.price_future or time.monotonic()<self.price_retry_until:return
+            self.card_lists=[t for t in self.card_lists if t.winfo_exists()]
+            self.price_grids=[g for g in self.price_grids if g.winfo_exists()]
+            self.price_panels=[p for p in self.price_panels if p.winfo_exists()]
+            candidates={}
+            def add(c):
+                if needs_price_refresh(c) and c["id"] not in self.market_pending and self.price_retry_ids.get(c["id"],0)<time.monotonic():candidates[c["id"]]=c
+            for t in self.card_lists:
+                for c in self.visible_tree_cards(t):add(c)
+            for g in self.price_grids:
+                if not g.winfo_viewable() or not getattr(g,"_market_auto",lambda:True)():continue
+                cv=g.canvas;top=cv.canvasy(0);bottom=cv.canvasy(cv.winfo_height())
+                for k,(_,start,end) in g.boxes.items():
+                    if end>top and start<bottom:add(g.cards.get(k))
+            for panel in self.price_panels:
+                if panel.winfo_viewable():add(panel.card)
+            if candidates:
+                ids=list(candidates)[:60];self.price_retry_ids.update({k:time.monotonic()+60 for k in ids});self.price_future=self.pool.submit(self.price_updater.refresh,ids)
+        finally:self.after(900,self.poll_visible_prices)
+    def apply_visible_prices(self,patches):
+        by_id={p["id"]:p for p in patches}
+        if not by_id:return
+        def apply(c):
+            patch=by_id.get(c.get("id")) if c else None
+            if not patch or c.get("_partner_pair") or (c.get("price_scope")=="oracle_min_positive" and float(c.get("market_checked_at") or 0)>float(patch.get("market_checked_at") or 0)):return False
+            changed=any(c.get(k)!=patch.get(k) for k in ("price_eur","price_foil_eur","price_etched_eur","price_scope"))
+            c.update({k:patch[k] for k in PRICE_PATCH_KEYS if k in patch})
+            return changed
+        callbacks=[]
+        for t in self.card_lists:
+            if not t.winfo_exists():continue
+            rows=getattr(t,"_price_rows",lambda:getattr(t,"_card_rows",{}))();changed=False
+            for iid,c in list(rows.items()):
+                if not t.exists(iid):continue
+                # Rows can share the same dictionary as other views; repaint whenever
+                # a patch exists rather than relying solely on dictionary identity.
+                if c.get("id") not in by_id:continue
+                apply(c);changed=True
+                for name in ("Cardmarket €","Prezzo","€"):
+                    if name in t["columns"]:t.set(iid,name,price_text(c.get("price_eur")))
+                if "Foil €" in t["columns"]:t.set(iid,"Foil €",price_text(c.get("price_foil_eur")))
+            if changed and getattr(t,"_on_market_changed",None):callbacks.append(t._on_market_changed)
+        for g in self.price_grids:
+            if not g.winfo_exists():continue
+            changed=False
+            for c in g.cards.values():
+                if c.get("id") in by_id:apply(c);changed=True
+            if changed and g.winfo_viewable():g.redraw()
+        for p in self.price_panels:
+            if p.winfo_exists() and p.card and p.card.get("id") in by_id:
+                apply(p.card);p.market_label["text"]="Cardmarket: "+price_text(p.card.get("price_eur"))
+                for c in p.sequence:apply(c)
+        for cb in callbacks:cb()
+        if self.deck:
+            # Updated deck total and, if sorting by price, reorder the zone.
+            if any(c.get("id") in by_id for c,z,q in self.entries.values()):
+                if self.editor_layout["sort"]=="Prezzo":self.refresh_entries()
+                else:
+                    for c,z,q in self.entries.values():apply(c)
+            entries=self.db.deck_entries(self.deck)
+            value,known,total=market_total([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")])
+            if "  •  Cardmarket: " in self.stats["text"]:
+                self.stats["text"]=re.sub(r"Cardmarket: [^•]+", "Cardmarket: "+(price_text(value) if known else "—")+f" ({known}/{total})  ",self.stats["text"])
     def refresh_online(self,cards,callback=lambda:None):
         candidates={c["id"]:c for c in cards if c and c.get("id") and not c.get("unresolved") and not c.get("is_token") and not c.get("_partner_pair")}
         if not candidates:return
@@ -144,13 +222,14 @@ class Studio(tk.Tk):
             for other in self.card_lists:
                 if not other.winfo_exists():continue
                 changed=False
-                for iid,c in list(other._card_rows.items()):
+                for iid,c in list(getattr(other,"_price_rows",lambda:getattr(other,"_card_rows",{}))().items()):
                     if not other.exists(iid):continue
                     new=fresh.get(c.get("id"))
                     if not new:continue
                     if c.get("printing_id") and new.get("printing_id")!=c.get("printing_id"):continue
                     c.update(new);changed=True
-                    for name,v in zip(EXTRA_COLUMNS,extra_values(c)):other.set(iid,name,v)
+                    for name,v in zip(EXTRA_COLUMNS,extra_values(c)):
+                        if name in other["columns"]:other.set(iid,name,v)
                 callback=getattr(other,"_on_market_changed",None)
                 if changed and callback:callback()
             if getattr(self,"deck",None) and fresh:
@@ -248,7 +327,7 @@ class Studio(tk.Tk):
             cb=ttk.Combobox(layout_row,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
         for zone in ZONES:
             page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
-            tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True,lambda:self.online.get())
+            tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True)
             tree.column("Nome",stretch=True);tree.column("Tipo",stretch=True)
             tree.bind("<<TreeviewSelect>>",lambda e,t=tree:self.detail_from_deck() if t is self.deck_cards else None)
             self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)

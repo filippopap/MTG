@@ -1,17 +1,27 @@
-import {Component,Input,Output,EventEmitter,OnChanges,SimpleChanges,inject,effect} from '@angular/core';
+import {Component,Input,Output,EventEmitter,OnChanges,SimpleChanges,inject,effect,Directive,ElementRef,AfterViewInit,OnDestroy} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {Studio,price,COLUMNS,ZONES,canCommand,detailKey} from './state';
 import {ContextDirective} from './gesture';
+@Directive({selector:'[studioPrice]',standalone:true})
+export class PriceWatch implements AfterViewInit,OnChanges,OnDestroy{
+ @Input() studioPrice:any[]=[];private ui=inject(Studio);private element=inject(ElementRef);private stop?:()=>void;private inputKey="";
+ ngAfterViewInit(){this.stop=this.ui.watchPrice(this.element.nativeElement,()=>this.studioPrice||[])}
+ ngOnChanges(){const key=this.studioPrice?.map(c=>[c?.id,c?.price_scope,c?.price_eur,c?.market_checked_at,c?.price_attempted_at].join(":")).join("|")||"";if(key!==this.inputKey){this.inputKey=key;this.ui.schedulePrices()}}
+ ngOnDestroy(){this.stop?.()}
+}
+
 @Component({selector:'studio-art',standalone:true,imports:[CommonModule],template:`
  @if(src&&!failed){<img [src]="src" [alt]="card?.name||'Carta'" loading="lazy" decoding="async" draggable="false" (error)="fail()">}
  @else{<div class="art-placeholder"><span>{{card?.name||'Carta'}}</span><small>Immagine non disponibile</small></div>}
  @if(card?.game_changer===true){<span class="gc-overlay" title="Game Changer" aria-label="Game Changer">⚡</span>}
 `})
-export class CardArt implements OnChanges{
+export class CardArt implements OnChanges,AfterViewInit,OnDestroy{
  @Input() card:any;@Input() face=0;@Input() pieceUid?:number;@Input() version=0;src='';failed=false;fallback='';
- ui=inject(Studio);private sourceKey='';
+ ui=inject(Studio);private element=inject(ElementRef);private stopPrice?:()=>void;private sourceKey='';private priceInputKey='';
+ ngAfterViewInit(){this.stopPrice=this.ui.watchPrice(this.element.nativeElement,()=>this.pieceUid===undefined?[this.card]:[])}
+ ngOnDestroy(){this.stopPrice?.()}
  constructor(){effect(()=>{this.ui.catalogCards();this.updateSource()})}
- ngOnChanges(){this.updateSource()}
+ ngOnChanges(){this.updateSource();const c=this.card,key=[c?.id,c?.price_scope,c?.price_eur,c?.market_checked_at,c?.price_attempted_at].join(":");if(key!==this.priceInputKey){this.priceInputKey=key;this.ui.schedulePrices()}}
  updateSource(){const c=this.ui.currentCard(this.card);const v=c?.catalog_revision||0;const local=this.pieceUid!==undefined?'/api/practice/piece/'+this.pieceUid+'/image?face='+this.face+'&v='+this.version+'-'+v:c?.id&&!c.unresolved?'/api/cards/'+encodeURIComponent(c.id)+'/image?face='+this.face+'&v='+v:'';const r=c?.images?.[this.face]||'';const remote=r&&v?r+(r.includes('?')?'&':'?')+'v='+v:r;const key=remote+'|'+local;if(key===this.sourceKey)return;this.sourceKey=key;this.src=remote||local;this.fallback=remote?local:'';this.failed=false}
  fail(){if(this.fallback&&this.src!==this.fallback){this.src=this.fallback;this.fallback=''}else this.failed=true}
 }
@@ -37,17 +47,17 @@ export class Details implements OnChanges{
  async ngOnChanges(changes?:SimpleChanges){if(changes&&!changes['entry'])return;const seq=++this.seq;this.face=0;this.rulings=null;this.market="";const c=this.entry?.card;if(!c?.id||c.unresolved||c.is_token||this.entry?.token){this.loading=false;return}this.loading=true;try{const r=await this.ui.api('/cards/'+encodeURIComponent(c.id)+'/details');if(seq===this.seq){this.rulings=r.rulings;this.market=r.markets?.cardmarket||""}}catch{}finally{if(seq===this.seq)this.loading=false}}
 }
 // Generic card list/grid, shared by editor, search, collection, EDHREC and typical.
-@Component({selector:'studio-cards',standalone:true,imports:[CommonModule,CardArt,Mana,ContextDirective],template:`
+@Component({selector:'studio-cards',standalone:true,imports:[CommonModule,CardArt,Mana,ContextDirective,PriceWatch],template:`
  @if(rows.length&&!compactSingle&&showRefresh){<div class="text-end mb-2"><button class="btn btn-sm btn-secondary" (click)="ui.refreshCards(rows)">Aggiorna dati carte</button></div>}
  @if(view==='Elenco dettagliato'){
  <div class="table-responsive card-list"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>@for(col of columns;track col){<th>{{col==='#0'?'Mana':col}}</th>}@if(contextEnabled){<th></th>}</tr></thead><tbody>
- @for(e of rows;track key(e)){<tr tabindex="0" [class.table-active]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="openMenu($event,e)" (click)="choose(e)" (keydown.enter)="choose(e)" (dblclick)="showDetails(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)">
+ @for(e of rows;track key(e)){<tr [studioPrice]="e.partners?.length?e.partners:[e.card]" tabindex="0" [class.table-active]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="openMenu($event,e)" (click)="choose(e)" (keydown.enter)="choose(e)" (dblclick)="showDetails(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)">
  @for(col of columns;track col){<td [class.card-name]="col==='Nome'">@if(col==='#0'){<studio-mana [value]="ui.currentCard(e.card)?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="ui.currentCard(e.card)?.colors" [identity]="true"></studio-mana>}@else{ {{cell(e,col)}} @if(col==='Nome'&&ui.currentCard(e.card)?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>} }</td>}
  @if(contextEnabled){<td class="text-end"><button class="btn btn-sm action-dots" type="button" aria-label="Azioni carta" (click)="$event.stopPropagation();openMenu($event,e)">⋯</button></td>}</tr>}
  </tbody></table></div>
  }@else if(view==='Elenco compatto'){
  <div class="compact-card-list" [class.single]="compactSingle">
- @for(e of rows;track key(e)){<div class="compact-card-row" tabindex="0" [class.selected]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="openMenu($event,e)" (click)="choose(e)" (keydown.enter)="choose(e)" (dblclick)="showDetails(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)" [attr.title]="cell(e,'Nome')">
+ @for(e of rows;track key(e)){<div class="compact-card-row" [studioPrice]="e.partners?.length?e.partners:[e.card]" tabindex="0" [class.selected]="key(e)===selected" [studioContext]="contextEnabled" (contextAction)="openMenu($event,e)" (click)="choose(e)" (keydown.enter)="choose(e)" (dblclick)="showDetails(e)" (mouseenter)="hover($event,e)" (mouseleave)="ui.preview.set(null)" [attr.title]="cell(e,'Nome')">
  @if(columns.includes('Q.tà')){<span class="compact-qty">{{e.quantity??'—'}}</span>}
  <span class="compact-name">{{shortName(e)}}</span><span class="compact-flags"> @if(e.card?.name?.includes(' // ')&&!e.partners?.length){<span title="Carta a più facce">↻</span>} @if(ui.currentCard(e.card)?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>}</span>
  @if(columns.includes('#0')){<studio-mana [value]="ui.currentCard(e.card)?.mana"></studio-mana>}

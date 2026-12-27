@@ -27,14 +27,14 @@ export class Studio {
  dialogs=signal<Dialog[]>([]); menu=signal<{x:number;y:number;title:string;items:MenuItem[]}|null>(null);
  preview=signal<{card:any;x:number;y:number}|null>(null);
  private noticeTimer:any;
- async api(path:string,method='GET',data?:any):Promise<any>{
-  this.busy.update(n=>n+1);
+ async api(path:string,method='GET',data?:any,background=false):Promise<any>{
+  if(!background)this.busy.update(n=>n+1);
   try{
    const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'X-MTG-Request':'1',...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:JSON.stringify(data??{})})});
    const result=await res.json().catch(()=>({detail:'Risposta del server non valida.'}));
    if(!res.ok){if(res.status===401&&path!=='/login'&&path!=='/register'){this.auth.set(false);this.dialogs.set([]);this.menu.set(null)}throw Error(result.detail||'Operazione non riuscita')}
    return result;
-  }finally{this.busy.update(n=>Math.max(0,n-1))}
+  }finally{if(!background)this.busy.update(n=>Math.max(0,n-1))}
  }
  async run(fn:()=>any){try{return await fn()}catch(e:any){this.toast(e?.message||String(e),true);return undefined}}
  toast(message:string,error=false){this.notice.set(message);this.error.set(error);clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>this.notice.set(''),6000)}
@@ -53,19 +53,40 @@ export class Studio {
  openResearch(c:any){if(!c?.id||c.unresolved)return;this.researchSeed.set(c);this.navigate("research")}
  openTypical(cards:any[]){if(!cards.length||!cards.every(canCommand))return;this.typicalSeed.set(cards);this.navigate("typical")}
  cardLinks(e:any):MenuItem[]{const c=e.card||e;return [...(c?.id&&!c.unresolved&&!c.is_token?[{label:"Ricerca carta",run:()=>this.openResearch(c)},{label:"Aggiorna dati carta",run:()=>this.refreshCards([e])}]:[]),...(e.partners?.length&&e.partners.every(canCommand)?[{label:"Mazzo tipico (Partner)",run:()=>this.openTypical(e.partners)}]:canCommand(c)?[{label:"Mazzo tipico",run:()=>this.openTypical([c])}]:[])]}
- currentCard(c:any){const n=c?.id?this.catalogCards()[c.id]:null;return n&&!c._partner_pair&&(!c.printing_id||c.printing_id===n.printing_id)?n:c}
- mergeCatalog(cards:any[]){this.catalogCards.update(old=>({...old,...Object.fromEntries(cards.map(c=>[c.id,c]))}))}
+ pricePatches=signal<Record<string,any>>({});
+ private watchedPrices=new Map<Element,()=>any[]>();private visiblePrices=new Set<Element>();private priceObserver?:IntersectionObserver;private priceTimer:any;private priceInterval:any;private priceBusy=false;private priceRetry=new Map<string,number>();
+ currentCard(c:any){if(!c?.id||c._partner_pair)return c;const n=this.catalogCards()[c.id];const base=n&&(!c.printing_id||c.printing_id===n.printing_id)?n:c;const p=this.pricePatches()[c.id];return p&&(Number(p.market_checked_at||0)>=Number(base.market_checked_at||0)||base.price_scope!=='oracle_min_positive')?{...base,...p}:base}
+ watchPrice(el:Element,cards:()=>any[]){
+  if(!this.priceObserver){this.priceObserver=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)this.visiblePrices.add(e.target);else this.visiblePrices.delete(e.target)}this.schedulePrices()});this.priceInterval=setInterval(()=>this.schedulePrices(),15000)}
+  this.watchedPrices.set(el,cards);this.priceObserver.observe(el);
+  return ()=>{this.priceObserver?.unobserve(el);this.watchedPrices.delete(el);this.visiblePrices.delete(el);if(!this.watchedPrices.size){clearInterval(this.priceInterval);clearTimeout(this.priceTimer);this.priceObserver?.disconnect();this.priceObserver=undefined}}
+ }
+ schedulePrices(){clearTimeout(this.priceTimer);this.priceTimer=setTimeout(()=>void this.flushPrices(),350)}
+ private async flushPrices(){
+  if(this.priceBusy||document.visibilityState==='hidden')return;
+  const now=Date.now()/1000,ids=new Set<string>();
+  for(const el of this.visiblePrices){const cards=this.watchedPrices.get(el)?.()||[];for(const raw of cards){const c=this.currentCard(raw);if(!c?.id||c.unresolved||c.is_token||c._partner_pair||String(c.type||'').includes('Token'))continue;
+   if((this.priceRetry.get(c.id)||0)>now)continue;
+   const age=now-Number(c.market_checked_at||0),attempt=now-Number(c.price_attempted_at||0);
+   if(attempt<3600)continue;
+   if(c.price_scope!=='oracle_min_positive'||(Number(c.price_eur)>0?age>=604800:age>=3600))ids.add(c.id)
+  }}
+  const batch=[...ids].slice(0,60);if(!batch.length)return;
+  this.priceBusy=true;for(const id of batch)this.priceRetry.set(id,now+60);
+  try{const r=await this.api('/cards/prices/visible','POST',{ids:batch},true);
+   if(r.retry){for(const id of batch)this.priceRetry.set(id,Date.now()/1000+10)}
+   else if(r.cards?.length){this.pricePatches.update(old=>({...old,...Object.fromEntries(r.cards.map((p:any)=>[p.id,p]))}));}
+  }catch{}finally{this.priceBusy=false;this.schedulePrices()}
+ }
+ pricedRows(rows:any[]){return rows.map(e=>({...e,card:this.currentCard(e.card)}))}
+ sortPriceRows(rows:any[],layout:any){if(layout?.sort!=='Prezzo')return rows;return [...rows].sort((a,b)=>{const pa=this.currentCard(a.card)?.price_eur,pb=this.currentCard(b.card)?.price_eur,ka=pa!=null&&Number(pa)>0,kb=pb!=null&&Number(pb)>0;if(ka!==kb)return ka?-1:1;if(!ka)return String(a.card?.name).localeCompare(String(b.card?.name));return (layout.direction==='Decrescente'?-1:1)*(Number(pa)-Number(pb))||String(a.card?.name).localeCompare(String(b.card?.name))})}
+
+ mergeCatalog(cards:any[]){this.catalogCards.update(old=>({...old,...Object.fromEntries(cards.map(c=>[c.id,c]))}));this.pricePatches.update(old=>{const next={...old};for(const c of cards)if(Number(c.market_checked_at||0)>=Number(next[c.id]?.market_checked_at||0))delete next[c.id];return next})}
  async refreshCards(rows:any[]){const cards=rows.flatMap(e=>e.partners?.length?e.partners:[e.card||e]).filter(c=>c?.id&&!c.unresolved&&!c.is_token);const ids=[...new Set(cards.map(c=>c.id))];if(!ids.length)return;let n=0,partial=false;try{for(let i=0;i<ids.length;i+=200){const r=await this.api("/cards/refresh","POST",{ids:ids.slice(i,i+200)});this.mergeCatalog(r.cards);for(const c of cards){const fresh=r.cards.find((x:any)=>x.id===c.id&&(!c.printing_id||x.printing_id===c.printing_id));if(fresh)Object.assign(c,fresh)}n+=r.cards.length;partial||=!!r.error}this.toast(n+" / "+ids.length+" carte aggiornate"+(partial?" · parziale":""),partial)}catch(e:any){this.toast(e.message,true)}}
  async getView(section:string,fallback:string){return (await this.api('/preferences'+params({section}))).view||fallback}
  saveView(section:string,view:string){this.run(()=>this.api('/preferences','PUT',{section,view}))}
  async loadDecks(){const d=await this.api('/decks');this.deckList.set(d.decks);this.folders.set(d.folders||[]);this.catalog.set(d.catalog)}
- private migratedDecks=new Set<number>();
- async openDeck(id:number){const d=await this.api('/decks/'+id);this.deck.set(d);this.navigate('editor');
-  if(!this.migratedDecks.has(id)&&d.entries.some(e=>e.card?.price_scope==='legacy_print')){
-   this.migratedDecks.add(id);
-   void this.run(async()=>{const r=await this.api('/decks/'+id+'/prices','POST');this.mergeCatalog(r.cards||[]);if(this.deck()?.id===id)await this.refreshDeck();await this.loadDecks();if(r.error)this.toast('Prezzi aggiornati parzialmente',true)})
-  }
- }
+ async openDeck(id:number){this.deck.set(await this.api('/decks/'+id));this.navigate('editor')}
  async refreshDeck(){if(this.deck())this.deck.set(await this.api('/decks/'+this.deck().id))}
  open(title:string,template:TemplateRef<any>,data?:any){this.preview.set(null);this.menu.set(null);this.dialogs.update(d=>[...d,{title,kind:'template',template,data}])}
  form(title:string,fields:Field[],data:any,submit:(v:any)=>any,submitLabel='Salva'){this.menu.set(null);this.dialogs.update(d=>[...d,{title,kind:'form',fields,data:{...data},submit,submitLabel}])}

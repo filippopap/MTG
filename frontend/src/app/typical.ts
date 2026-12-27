@@ -17,7 +17,7 @@ import {Compare} from './compare';
  <ng-template #compareTpl let-source><studio-compare [source]="source"></studio-compare></ng-template>
 `})
 export class Typical implements OnInit{
- compactSummary=compactSummary;
+ compactSummary(rows:any[],columns:string[]){return compactSummary(this.ui.pricedRows(rows),columns)}
  ui=inject(Studio);views=VIEWS;layouts=LAYOUTS;types=TYPES;tab='search';q='';online=true;commanders:any[]=[];searchRows:any[]=[];similar:any;searchView='Elenco dettagliato';similarView='Elenco dettagliato';similarFilter='Tutti';filters=['Tutti','Stessa identità','Colori condivisi','EDHREC'];picked:any;status='';similarStatus='Seleziona un comandante';data:any;cardQ='';type='Tutte';searchCols=['Nome','Identità','#0','Tipo','Cardmarket €'];similarCols=['Nome','Identità','Affinità','Tag','Fonte','Cardmarket €'];seq=0;loadingKey='';
  constructor(){effect(()=>{const seed=this.ui.typicalSeed();untracked(()=>{if(seed.map(c=>c.id).join()!==this.ids.join()){this.commanders=[...seed];this.data=null;this.similar=null;this.loadingKey='';this.seq++;if(this.tab==='similar')this.findSimilar();this.maybeAutoLoad()}})})}
  ngOnInit(){this.commanders=[...this.ui.typicalSeed()];this.maybeAutoLoad();this.ui.run(async()=>{this.searchView=await this.ui.getView("typical_search",this.searchView);this.similarView=await this.ui.getView("typical_similar",this.similarView)})}
@@ -27,7 +27,7 @@ export class Typical implements OnInit{
  get total(){return this.data?.entries.reduce((a,e)=>a+e.quantity,0)||0}
  get detailList(){return this.groups.flatMap(g=>g.rows)}
  maybeAutoLoad(){if(this.commanders.length===2||this.commanders.length===1&&!needsCommanderChoice(this.commanders[0]))this.load()}
- get groups(){if(!this.data)return[];const map=new Map(this.data.entries.map(e=>[e.zone+':'+e.card.id,e]));return this.data.groups.map(g=>({...g,rows:g.ids.map(id=>map.get(id)).filter(e=>e&&matches(e,this.cardQ)&&typeMatch(e.card,this.type))})).filter(g=>g.rows.length)}
+ get groups(){if(!this.data)return[];const map=new Map(this.data.entries.map(e=>[e.zone+':'+e.card.id,e]));return this.data.groups.map(g=>({...g,rows:this.ui.sortPriceRows(g.ids.map(id=>map.get(id)).filter(e=>e&&matches(e,this.cardQ)&&typeMatch(e.card,this.type)),this.data.layout)})).filter(g=>g.rows.length)}
  search(){this.status='Ricerca comandanti…';this.ui.run(async()=>{const r=await this.ui.api('/typical/commanders'+params({q:this.q,online:this.online}));this.searchRows=r.cards.map(card=>({card}));this.status=r.cards.length+' risultati';this.picked=null})}
  findSimilar(){if(!this.commanders.length){this.similar=null;this.similarStatus='Seleziona un comandante nella ricerca';return}this.similarStatus='Ricerca meccaniche in comune…';this.ui.run(async()=>{const r=await this.ui.api('/typical/similar'+params({commanders:this.ids,online:this.online}));this.similar=r;this.similarStatus=r.source+' · '+r.mechanics.join(' · ')+' · '+r.total+' risultati';this.picked=null})}
  choose(c:any,partner=false){if(partner&&(!this.commanders.length||this.commanders[0].id===c.id)){this.ui.toast('Seleziona prima un altro comandante',true);return}this.commanders=partner?[this.commanders[0],c]:[c];this.ui.typicalSeed.set(this.commanders);this.data=null;this.similar=null;this.loadingKey='';this.seq++;if(this.tab==='similar')this.findSimilar();this.maybeAutoLoad()}

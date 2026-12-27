@@ -47,6 +47,22 @@ class WebTests(unittest.TestCase):
         self.assertFalse(bad);self.assertEqual((rows[0]["name"],rows[0]["quantity"],rows[0]["binder"],rows[0]["foil"]),("Green",3,"My Binder","foil"))
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"dashboard","view":"Elenco"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"dashboard"}).get_json()["view"],"Elenco")
+    def test_visible_price_refresh_is_targeted_and_persisted(self):
+        import time
+        from shared.card_display import PRICE_SCOPE
+        now=int(time.time())
+        g={**self.green,"price_scope":PRICE_SCOPE,"market_checked_at":now-8*86400,"price_eur":"5.00","printing_id":"g-print","images":["original.png"]}
+        r={**self.red,"price_scope":PRICE_SCOPE,"market_checked_at":now,"price_eur":"2.00"}
+        self.db.upsert([g,r])
+        self.api.fetch_minimum_prices.return_value=({"g":(now,{"price_eur":"0.30"})},set())
+        res=self.req("POST","/api/cards/prices/visible",{"ids":["g","r"]})
+        self.assertEqual(res.status_code,200,res.text)
+        self.assertEqual(res.get_json()["requested"],1)
+        self.api.fetch_minimum_prices.assert_called_once_with(["g"],refresh=True)
+        self.assertEqual(self.db.find("Green")["price_eur"],"0.30")
+        self.assertEqual(self.db.find("Green")["images"],["original.png"])
+        self.assertEqual(self.req("POST","/api/cards/prices/visible",{"ids":["g","r"]}).get_json()["requested"],0)
+        self.api.fetch_minimum_prices.assert_called_once()
     def test_refresh_catalog(self):
         self.api.resolve_identifiers.return_value=[dict(self.green,price_eur="12.34",printing_id="g",images=["https://cards.scryfall.io/png/test.png"])]
         r=self.req("POST","/api/cards/refresh",{"ids":["g"]})
@@ -61,7 +77,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.11.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.12.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

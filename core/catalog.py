@@ -4,7 +4,7 @@ import io,json,os,re,sqlite3,time,threading,urllib.request,urllib.parse,urllib.e
 from pathlib import Path
 from core.collection_data import norm, FORMAT_KEYS
 from practice.tokens import related_token_parts
-from shared.card_display import market_metadata, minimum_print_prices, apply_minimum_prices, PRICE_KEYS, PRICE_SCOPE
+from shared.card_display import market_metadata, minimum_print_prices, apply_minimum_prices, PRICE_KEYS, PRICE_SCOPE, PRICE_MAX_AGE, PRICE_RETRY, needs_price_refresh
 from shared.card_preview import preview_metadata
 
 APP = "MTG Deck Studio"
@@ -142,7 +142,7 @@ class DB:
             c.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(deck,card,target,qty))
 
 class Scryfall:
-    def __init__(self):self.lock=threading.Lock();self.last=0;self.price_cache={}
+    def __init__(self):self.lock=threading.Lock();self.last=0;self.price_cache={};self.price_db=None
     def request(self,url,body=None):
         headers={"User-Agent":"MTGDeckStudio/1.0 (desktop deck manager)","Accept":"application/json;q=0.9,*/*;q=0.8"}
         if body is not None:headers["Content-Type"]="application/json"
@@ -160,11 +160,20 @@ class Scryfall:
             if e.code==404:return {"data":[]}
             raise RuntimeError(f"Scryfall: errore HTTP {e.code}. Riprova più tardi.") from e
         except urllib.error.URLError as e:raise RuntimeError(f"Connessione a Scryfall non riuscita: {e.reason}") from e
-    def _priced_cards(self, raw, refresh=False):
-        cards=[compact(c) for c in raw]
-        ids=list(dict.fromkeys(c["oracle_id"] for c in raw if c.get("oracle_id")))
+    def fetch_minimum_prices(self, ids, refresh=False):
+        ids=list(dict.fromkeys(ids))
         now=time.time();failed=set()
-        missing=[oid for oid in ids if refresh or oid not in self.price_cache or now-self.price_cache[oid][0]>86400]
+        # A normal search can reuse verified quotes persisted by previous sessions.
+        # Explicit refreshes and visible stale-card refreshes bypass this cache.
+        if not refresh and self.price_db and ids:
+            for start in range(0,len(ids),300):
+                batch=ids[start:start+300]
+                rows=self.price_db.rows("SELECT data FROM cards WHERE id IN ("+",".join("?" for _ in batch)+")",batch)
+                for row in rows:
+                    card=json.loads(row["data"]);oid=card["id"];checked=card.get("market_checked_at") or 0
+                    if card.get("price_scope")==PRICE_SCOPE and not needs_price_refresh(card,now) and checked>self.price_cache.get(oid,(0,{}))[0]:
+                        self.price_cache[oid]=(checked,{k:card.get(k) for k in PRICE_KEYS})
+        missing=[oid for oid in ids if refresh or oid not in self.price_cache or now-self.price_cache[oid][0]>(PRICE_MAX_AGE if self.price_cache[oid][1].get("price_eur") else PRICE_RETRY)]
         for i in range(0,len(missing),20):
             batch=missing[i:i+20]
             query="game:paper ("+" or ".join("oracleid:"+oid for oid in batch)+")"
@@ -174,20 +183,27 @@ class Scryfall:
                 while url:
                     page=self.request(url)
                     minimum_print_prices(page.get("data",[]),minima)
+                    if page.get("has_more") and not page.get("next_page"):raise RuntimeError("Pagina ristampe mancante")
                     url=page.get("next_page") if page.get("has_more") else None
-                for oid in batch:self.price_cache[oid]=(now,minima.get(oid,{}))
+                for oid in batch:
+                    if now>=self.price_cache.get(oid,(0,{}))[0]:self.price_cache[oid]=(now,minima.get(oid,{}))
             except RuntimeError:
                 # A failed/incomplete scan is not a verified minimum. Keep cached
                 # minima if available; otherwise expose an unknown catalog price.
                 failed.update(batch)
+        return {oid:self.price_cache[oid] for oid in ids if oid in self.price_cache},failed
+    def _priced_cards(self, raw, refresh=False):
+        cards=[compact(c) for c in raw]
+        ids=list(dict.fromkeys(c["oracle_id"] for c in raw if c.get("oracle_id")))
+        prices,failed=self.fetch_minimum_prices(ids,refresh)
         for card in cards:
-            cached=self.price_cache.get(card["id"])
+            cached=prices.get(card["id"])
             if cached:
                 apply_minimum_prices(card,cached[1]);card["market_checked_at"]=int(cached[0])
             elif card["id"] in ids:
                 for key in PRICE_KEYS:
                     card["printing_"+key]=card.get(key);card[key]=None
-            if card["id"] in failed:card["price_refresh_failed"]=True
+            if card["id"] in failed:card["price_refresh_failed"]=True;card["price_attempted_at"]=int(time.time())
         return cards
     def search(self,q,next_url=None):
         result=self.request(next_url or API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":"name"}))
@@ -206,7 +222,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.11 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.12 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)

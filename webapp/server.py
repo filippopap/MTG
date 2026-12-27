@@ -15,7 +15,7 @@ from webapp.http import register, HTTPException, Query
 from pydantic import BaseModel, Field
 from core.catalog import DB, ROOT, Scryfall, FORMATS, ZONES, ZONE_LABELS, make_import, norm, API
 from core.collection_data import CollectionStore, context_for, candidate_error, commander_group_valid, identity, FORMAT_KEYS, parse_manabox, resolve_import, printing_metadata
-from shared.card_display import market_total, price_text, enrich_cards, load_columns, save_columns, EXTRA_COLUMNS, DEFAULT_HIDDEN
+from shared.card_display import market_total, price_text, enrich_cards, VisiblePriceUpdater, load_columns, save_columns, EXTRA_COLUMNS, DEFAULT_HIDDEN
 from shared.card_preview import PreviewService,commander_art_url
 from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES, normalize_view
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
@@ -98,7 +98,9 @@ class GameAction(BaseModel):
     options:dict=Field(default_factory=dict)
 
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
-    api=api or Scryfall();legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
+    api=api or Scryfall()
+    if isinstance(api,Scryfall):api.price_db=db
+    legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api)
     spellbook=Spellbook(db.path.parent/"spellbook_cache")
     power_scores=PowerScores(db)
@@ -431,6 +433,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
             next_page=page+1 if nxt is not None else None
         return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in items],"next":next_page}
+    visible_prices=VisiblePriceUpdater(db,api)
     refresh_lock=threading.Lock()
     def refresh_catalog_cards(cards):
         if not refresh_lock.acquire(blocking=False):raise ValueError("Aggiornamento dati già in corso. Riprova tra poco.")
@@ -440,6 +443,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                 if old["id"] in fresh:preview.invalidate(old);preview.invalidate(fresh[old["id"]])
             return {"cards":list(fresh.values()),"error":error}
         finally:refresh_lock.release()
+    @register(app,"POST","/api/cards/prices/visible")
+    def refresh_visible_prices(data:RefreshCardsForm):
+        return visible_prices.refresh(data.ids)
     @register(app,"POST","/api/cards/refresh")
     def refresh_card_data(data:RefreshCardsForm):
         cards=[card(cid) for cid in dict.fromkeys(data.ids)];return refresh_catalog_cards(cards)

@@ -272,6 +272,7 @@ class PreviewPanel(ttk.Frame):
     """Shared click panel and hover popup; always show local text immediately."""
     def __init__(self,parent,service,icons,large=False):
         super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None;self.sequence=[];self.on_navigate=None;self.swipe_start=None
+        if hasattr(icons.master,"price_panels"):icons.master.price_panels.append(self)
         left=ttk.Frame(self,width=230 if large else 132,height=450 if large else 315);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
         self.picture=ttk.Label(left,text="Anteprima",anchor="center",justify="center",wraplength=105);self.picture.pack(fill="both",expand=True)
         self.market_label=ttk.Label(left,text="",anchor="center",style="Metric.TLabel" if large else "Muted.TLabel");self.market_label.pack(fill="x",pady=(3,2))

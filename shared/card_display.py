@@ -1,6 +1,6 @@
 """Cardmarket price metadata and reusable configurable card-list columns."""
 from __future__ import annotations
-import json,time,math,sqlite3,urllib.parse
+import json,time,math,sqlite3,urllib.parse,threading
 from decimal import Decimal,InvalidOperation
 import tkinter as tk
 from tkinter import ttk,messagebox
@@ -10,6 +10,9 @@ EXTRA_WIDTHS=(110,108,90,90,90,60)
 DEFAULT_HIDDEN={"Foil €","Stampa","Rarità","MV"}
 PRICE_KEYS=("price_eur","price_foil_eur","price_etched_eur")
 PRICE_SCOPE="oracle_min_positive"
+PRICE_MAX_AGE=7*86400
+PRICE_RETRY=3600
+PRICE_PATCH_KEYS=(*PRICE_KEYS,"price_scope","market_checked_at","price_attempted_at")
 MARKET_KEYS=(*PRICE_KEYS,"price_scope","printing_price_eur","printing_price_foil_eur","printing_price_etched_eur","game_changer","market_checked_at","cardmarket_url")
 def market_metadata(raw):
     prices=raw.get("prices") or {}
@@ -57,8 +60,65 @@ def extra_values(card):
     printing=" ".join(str(card[k]) for k in ("set","collector") if card.get(k))
     cmc=card.get("cmc")
     return (price_text(card.get("price_eur")),game_changer_text(card),price_text(card.get("price_foil_eur")),printing or "—",card.get("rarity") or "—",cmc if cmc is not None else "—")
+def price_eligible(card):
+    return bool(card and card.get("id") and not card.get("unresolved") and not card.get("is_token") and not card.get("_partner_pair") and "Token" not in (card.get("type") or ""))
+
+def needs_price_refresh(card,now=None):
+    if not price_eligible(card):return False
+    now=time.time() if now is None else now
+    def age(key):
+        try:return now-float(card.get(key) or 0)
+        except (ValueError,TypeError):return float("inf")
+    if age("price_attempted_at")<PRICE_RETRY:return False
+    if card.get("price_scope")!=PRICE_SCOPE:return True
+    value=price_decimal(card.get("price_eur"))
+    if value is None or value<=0:return age("market_checked_at")>=PRICE_RETRY
+    return age("market_checked_at")>=PRICE_MAX_AGE
+
 def needs_refresh(card):
-    return not card.get("market_checked_at") or time.time()-card["market_checked_at"]>86400 or (bool(card.get("id")) and ("card_colors" not in card or card.get("price_scope")!=PRICE_SCOPE))
+    # Full manual metadata refresh remains separate from price-only background updates.
+    if price_eligible(card):return card.get("price_scope")!=PRICE_SCOPE or not card.get("market_checked_at") or time.time()-card["market_checked_at"]>PRICE_MAX_AGE or not price_decimal(card.get("price_eur"))
+    return not card.get("market_checked_at") or time.time()-card["market_checked_at"]>PRICE_MAX_AGE
+
+def price_patch(card):
+    return {"id":card["id"],**{k:card.get(k) for k in PRICE_PATCH_KEYS}}
+
+class VisiblePriceUpdater:
+    """Shared, bounded, price-only background refresh. Never changes the printing/art."""
+    def __init__(self,db,api):
+        self.db=db;self.api=api;self.lock=threading.Lock()
+    def refresh(self,ids):
+        ids=list(dict.fromkeys(ids))[:60]
+        if not self.lock.acquire(blocking=False):return {"cards":[],"retry":True}
+        try:
+            if not ids:return {"cards":[]}
+            rows=self.db.rows("SELECT data FROM cards WHERE id IN ("+",".join("?" for _ in ids)+")",ids)
+            cards={c["id"]:c for row in rows if price_eligible(c:=json.loads(row["data"]))}
+            requested=[k for k,c in cards.items() if needs_price_refresh(c)]
+            if requested:
+                try:prices,failed=self.api.fetch_minimum_prices(requested,refresh=True)
+                except Exception:prices,failed={},set(requested)
+                now=int(time.time())
+                # Read latest data while holding a write transaction. Merge only the
+                # catalog price fields, avoiding concurrent metadata/art changes.
+                with self.db.connect() as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    for k in requested:
+                        row=conn.execute("SELECT data FROM cards WHERE id=?",(k,)).fetchone()
+                        if not row:continue
+                        latest=json.loads(row["data"])
+                        latest["price_attempted_at"]=now
+                        if k in prices and k not in failed:
+                            checked,values=prices[k]
+                            if checked>=float(latest.get("market_checked_at") or 0) or latest.get("price_scope")!=PRICE_SCOPE:
+                                latest.update({key:values.get(key) for key in PRICE_KEYS})
+                                latest["price_scope"]=PRICE_SCOPE
+                                latest["market_checked_at"]=int(checked)
+                        conn.execute("UPDATE cards SET data=? WHERE id=?",(json.dumps(latest,ensure_ascii=False),k))
+                        cards[k]=latest
+            return {"cards":[price_patch(c) for c in cards.values()],"requested":len(requested)}
+        finally:self.lock.release()
+
 def market_total(entries):
     value=Decimal(0);known=0;total=0
     for c,z,q in entries:

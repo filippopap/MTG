@@ -264,7 +264,7 @@ class DeckStatsWindow(tk.Toplevel):
         self.app.button(row,"Aggiorna",lambda:self.fetch(True)).pack(side="right",padx=3)
         self.app.button(row,"Apri EDHREC",self.open_site).pack(side="right")
         self.info=ttk.Label(p,text="La pagina EDHREC include le raccomandazioni disponibili, non tutte le carte del formato.",style="Muted.TLabel",wraplength=1000);self.info.pack(anchor="w",pady=(0,4))
-        self.tree=self.app.card_tree(p,("Nome","Inclusione %","Lift ×","Sinergia %","Mazzi","Nel mazzo","Possedute","Categoria","Tipo"),(215,100,75,95,85,80,85,170,140),"edhrec_compare",auto=lambda:False)
+        self.tree=self.app.card_tree(p,("Nome","Inclusione %","Lift ×","Sinergia %","Mazzi","Nel mazzo","Possedute","Categoria","Tipo"),(215,100,75,95,85,80,85,170,140),"edhrec_compare")
         self.tree.column("Nome",stretch=True);self.tree.column("Categoria",stretch=True)
         self.app.hover.bind(self.tree,lambda row:self.tree._card_rows.get(row))
         self.build_result_views(p,self.tree,"comparison")
@@ -281,7 +281,7 @@ class DeckStatsWindow(tk.Toplevel):
         self.suggest_info=ttk.Label(p,text="",style="Muted.TLabel",wraplength=1050);self.suggest_info.pack(anchor="w",pady=(0,6))
         self.suggest_footer=self.app.frame(p);self.suggest_footer.pack(side="bottom",fill="x",pady=(6,0))
         self.add_button=self.app.button(self.suggest_footer,"+ Aggiungi al Main",self.add_suggestion,True);self.add_button.pack(side="right")
-        self.suggest_tree=self.app.card_tree(p,("Nome","Tipo","Inclusione %","Mazzi","Lift ×","Sinergia %","Possedute","Categoria"),(230,150,95,85,75,90,85,160),"edhrec_suggestions",auto=lambda:False)
+        self.suggest_tree=self.app.card_tree(p,("Nome","Tipo","Inclusione %","Mazzi","Lift ×","Sinergia %","Possedute","Categoria"),(230,150,95,85,75,90,85,160),"edhrec_suggestions")
         self.app.hover.bind(self.suggest_tree,lambda row:self.suggest_selection.get(row))
         self.build_result_views(p,self.suggest_tree,"suggestions")
     def build_result_views(self,parent,tree,mode):

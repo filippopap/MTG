@@ -32,7 +32,7 @@ class ResearchPanel(ttk.Frame):
             tree=app.tree(page,("Nome","Tipo","Mazzi","Inclusione %","Prezzo"),(200,160,80,85,80));app.icons.tree_column(tree,width=115)
             tree.bind("<<TreeviewSelect>>",lambda e,k=key:self.pick(k,self.trees[k].selection()[0]) if self.trees[k].selection() else None)
             app.hover.bind(tree,lambda i,k=key:self.hover_card(k,i))
-            grid=CardGrid(page,app,lambda i,k=key:self.pick(k,i));self.trees[key]=tree;self.grids[key]=grid
+            grid=CardGrid(page,app,lambda i,k=key:self.pick(k,i));self.trees[key]=tree;self.grids[key]=grid;tree._price_rows=lambda k=key:{i:r["card"] for i,r in self.maps.get(k,{}).items() if r.get("card")};app.card_lists.append(tree)
             grid.context_menu=lambda ev,i,k=key:self.context(ev,k,i);grid.canvas.bind("<Button-3>",grid.open_context)
             tree.bind("<Button-3>",lambda e,k=key:self.context(e,k,self.trees[k].identify_row(e.y)))
         lang=app.frame(self.tabs);self.tabs.add(lang,text="Nomi in altre lingue");self.languages=app.tree(lang,("Lingua","Nome"),(145,400))
