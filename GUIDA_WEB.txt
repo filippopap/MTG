@@ -1,5 +1,23 @@
-MTG DECK STUDIO WEB — 4.6
+MTG DECK STUDIO WEB — 4.7
 ========================
+
+NOVITÀ 4.7
+- Ricerca carte online: sintassi Scryfall e ordinamento per rank EDHREC
+  o nome; dettagli, ruling, legalità, commander suggeriti e carte simili,
+  nomi nelle lingue delle stampe effettivamente pubblicate. Cache dei
+  dati pubblici; in assenza di dati non si inventano traduzioni o percentuali.
+- Partner suggeriti riconosciuti come gruppo, con selezione dei singoli
+  componenti. L'inclusione è num_decks / potential_decks di EDHREC.
+- Collegamenti CardMarket e CardTrader nei dettagli. CardMarket usa il
+  link della stampa se disponibile, altrimenti ricerca per nome.
+  CardTrader usa l'identificativo pubblico della carta da EDHREC, quando
+  disponibile (può riferirsi a una stampa diversa); altrimenti avvisa.
+- Elenco compatto: larghezze stabili per quantità e prezzo; selettori
+  rapidi per vista, suddivisione e ordinamento nell'editor e mazzo tipico.
+- Griglia dettagliata: righe di metadati con altezza uniforme.
+- Rule 0: punteggi prima delle caratteristiche e versione accanto alla
+  data. Versione discreta in web e nella testata/titolo delle finestre
+  desktop. Nessuna migrazione SQLite richiesta.
 
 NOVITÀ 4.6
 - Power level: schede compatte, dettaglio espandibile, Calcola sulla lista

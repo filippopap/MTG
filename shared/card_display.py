@@ -1,6 +1,6 @@
 """Cardmarket price metadata and reusable configurable card-list columns."""
 from __future__ import annotations
-import json,time,math,sqlite3
+import json,time,math,sqlite3,urllib.parse
 from decimal import Decimal,InvalidOperation
 import tkinter as tk
 from tkinter import ttk,messagebox
@@ -141,3 +141,10 @@ def column_dialog(app,tree,layout_key=None,on_change=None):
     app.button(row,"Predefinite",defaults).pack(side="left")
     app.button(row,"Salva",save,True).pack(side="right",padx=3)
     app.button(row,"Annulla",win.destroy).pack(side="right")
+
+def marketplace_links(card):
+    def safe(url,host):
+        p=urllib.parse.urlsplit(url or "")
+        return url if p.scheme=="https" and p.hostname in (host,"www."+host) and not p.username and not p.password else ""
+    return {"cardmarket":safe(card.get("cardmarket_url"),"cardmarket.com") or "https://www.cardmarket.com/en/Magic/Products/Search?"+urllib.parse.urlencode({"searchString":card.get("name","")}),
+            "cardtrader":safe(card.get("cardtrader_url"),"cardtrader.com")}

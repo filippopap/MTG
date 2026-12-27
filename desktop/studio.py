@@ -17,6 +17,9 @@ from pathlib import Path
 import tkinter as tk
 from desktop.visual_table import VisualTestWindow
 from core.collection_data import CollectionStore, context_for, candidate_error, identity, commander_group_valid, FORMAT_KEYS
+from core.version import VERSION
+from core.layout import CHOICES
+from desktop.research_ui import ResearchPanel
 from desktop.collection_ui import CollectionPanel
 from desktop.loading_ui import JobTracker, LoadingBanner
 from shared.deck_stats import DeckStatsWindow
@@ -38,8 +41,13 @@ class Studio(tk.Tk):
     def __init__(self,db,api):
         super().__init__()
         self.db=db;self.api=api;self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set()
-        self.title(APP);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
-        self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
+        self.title(APP+" · v"+VERSION);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
+        self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll)
+    def version_window(self,event):
+        w=event.widget
+        if isinstance(w,tk.Toplevel):
+            title=w.title()
+            if title and " · v"+VERSION not in title:w.title(title+" · v"+VERSION)
     def style(self):
         s=ttk.Style(self);s.theme_use("clam")
         s.configure(".",background=PANEL,foreground=TEXT,font=("Segoe UI",10),bordercolor=LINE,fieldbackground=FIELD,lightcolor=LINE,darkcolor=LINE)
@@ -150,6 +158,7 @@ class Studio(tk.Tk):
         header=self.frame(self,padding=(18,13));header.pack(fill="x",padx=12,pady=(12,7))
         ttk.Label(header,text=APP,style="Hero.TLabel").pack(side="left")
         ttk.Label(header,text="  •  Gestione mazzi",style="Muted.TLabel").pack(side="left")
+        ttk.Label(header,text="v"+VERSION,style="Muted.TLabel").pack(side="right",padx=8)
         self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
         self.button(header,"Scarica / aggiorna catalogo",self.sync).pack(side="right")
         self.loading=LoadingBanner(self,"Nessuna operazione in corso");self.loading.pack(fill="x",padx=12,pady=(0,5))
@@ -157,6 +166,7 @@ class Studio(tk.Tk):
         self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)
         self.nav.add(self.dashboard,text="Dashboard");self.nav.add(self.editor,text="Editor mazzo")
         self.collection_tab=CollectionPanel(self.nav,self);self.nav.add(self.collection_tab,text="Collezione")
+        self.research_tab=ResearchPanel(self.nav,self);self.nav.add(self.research_tab,text="Ricerca carte")
         self.typical_tab=TypicalPanel(self.nav,self);self.nav.add(self.typical_tab,text="Mazzi tipici")
         self.build_dashboard()
         self.nav.bind("<<NotebookTabChanged>>",self.tab_changed)
@@ -194,6 +204,10 @@ class Studio(tk.Tk):
         self.filter.trace_add("write",lambda *_:self.refresh_entries())
         self.zone_tabs=ttk.Notebook(mid,style="Zone.TNotebook");self.zone_tabs.pack(fill="both",expand=True)
         self.zone_pages={};self.zone_trees={};self.zone_grids={};self.active_zone="Mazzo";self.editor_layout=load_layout(self.db);self.rendered_deck_zone=None
+        self.quick_layout_vars={}
+        for k in ("view","group","sort"):
+            v=tk.StringVar(value=self.editor_layout[k]);self.quick_layout_vars[k]=v
+            cb=ttk.Combobox(row,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
         for zone in ZONES:
             page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
             tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True,lambda:self.online.get())
@@ -488,7 +502,10 @@ class Studio(tk.Tk):
         menu.add_command(label="Rimuovi",command=lambda:self.change_qty(None))
         try:menu.tk_popup(event.x_root,event.y_root)
         finally:menu.grab_release()
+    def quick_layout(self,key):
+        self.editor_layout[key]=self.quick_layout_vars[key].get();save_layout(self.db,self.editor_layout);self.refresh_entries()
     def apply_editor_view(self,groups,counts,selected,reset):
+        for k,v in self.quick_layout_vars.items():v.set(self.editor_layout[k])
         tree=self.deck_cards;grid=self.zone_grids[self.active_zone]
         if self.editor_layout["view"]!="Elenco dettagliato":
             tree.master.pack_forget();grid.pack(fill="both",expand=True)

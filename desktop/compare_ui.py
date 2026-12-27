@@ -11,7 +11,7 @@ from desktop.loading_ui import LoadingBanner
 from services.commander_similarity import discover_similar
 from shared.editor_view import CardGrid,load_layout,group_entries
 
-from core.layout import VIEWS
+from core.layout import VIEWS,CHOICES,save_layout
 COMMANDER_VIEWS=VIEWS
 def identity_cost(card):
     return "".join("{"+x+"}" for x in "WUBRG" if x in (card.get("colors") or "")) or "{C}"
@@ -91,6 +91,10 @@ class TypicalPanel(ttk.Frame):
         self.tree=app.tree(right,("Zona","Q.tà","Nome","Mana","Tipo","Possedute")+EXTRA_COLUMNS,(90,45,230,100,200,75)+EXTRA_WIDTHS)
         app.icons.tree_column(self.tree,"Mana",112)
         configure_card_list(app,self.tree,"typical",True);app.card_lists.append(self.tree)
+        self.quick_vars={}
+        quick=app.frame(right);quick.pack(fill="x",before=self.tree.master,pady=3)
+        for k in ("view","group","sort"):
+            v=tk.StringVar(value=load_layout(app.db,"typical")[k]);self.quick_vars[k]=v;cb=ttk.Combobox(quick,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
         self.deck_grid=CardGrid(right,app,self.select_deck_grid)
         self.deck_grid.canvas.bind("<Double-1>",lambda e:self.select_deck_grid(self.deck_grid.canvas.card_at(e.x,e.y)))
         app.hover.bind(self.tree,lambda row:(self.list_rows.get(row) if not self.list_rows.get(row,{}).get("unresolved") else None))
@@ -199,12 +203,15 @@ class TypicalPanel(ttk.Frame):
     def select_deck_grid(self,key):
         if key and self.tree.exists(key):
             self.tree.selection_set(key);preview_card(self.preview,self.list_rows.get(key))
+    def quick_layout(self,key):
+        prefs=load_layout(self.app.db,"typical");prefs[key]=self.quick_vars[key].get();save_layout(self.app.db,prefs,"typical");self.render()
     def render(self):
         if not hasattr(self,"tree"):return
         t=self.tree
         key=t.selection()[0] if t.selection() else None
         t.delete(*t.get_children());t._card_rows.clear();self.list_rows={};self.preview.clear()
         owned=self.app.collection.counts();prefs=load_layout(self.app.db,"typical")
+        for k,v in self.quick_vars.items():v.set(prefs[k])
         rows={}
         for c,z,q in (self.data["entries"] if self.data else []):
             if norm(self.filter.get()) not in norm(c["name"]) or not matches_type(c,self.kind.get()):continue

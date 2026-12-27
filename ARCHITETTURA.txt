@@ -1,8 +1,10 @@
-MTG DECK STUDIO 4.6 — ARCHITETTURA
+MTG DECK STUDIO 4.7 — ARCHITETTURA
 ===================================
 mtg_studio.py / web_server.py: launcher desktop e web.
 core/: SQLite, catalogo Scryfall, collezione, import, layout e ordinamento.
 services/: EDHREC, mazzi tipici, confronto e statistiche.
+  card_research.py: ricerca pubblica, raccomandazioni, traduzioni e CardTrader.
+core/version.py e frontend/src/app/version.ts: versione di release.
   power_scores.py: scorer locali, API ScryCheck e Otterly MTG,
   salvataggio atomico per fingerprint nella tabella meta.
   edhpower_browser.py: calcolatore originale EDH Power Level, Chromium headless.
@@ -71,3 +73,6 @@ Per sviluppo interattivo: server Flask su 8000, npm start (proxy /api).
 4.5: core/layout.py normalizza le preferenze Elenco e distribuisce le colonne
 compatte; shared/editor_view.py e frontend/src/app/cards.ts gestiscono il
 rendering compatto senza download delle immagini fino all’anteprima.
+
+4.7: desktop/research_ui.py e frontend/src/app/research.ts condividono il
+servizio di ricerca e i componenti vista/dettagli già esistenti.

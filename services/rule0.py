@@ -3,6 +3,7 @@ from io import BytesIO
 from datetime import datetime
 import math
 from PIL import Image,ImageDraw,ImageFont
+from core.version import VERSION
 from services.deck_power import land_back
 from services.power_scores import PROVIDERS,fingerprint
 
@@ -53,6 +54,14 @@ def render_rule0(name,entries,a,scores):
     panel(50,y,540,145);panel(610,y,540,145)
     d.text((75,y+20),"Bracket indicativo",font=fsmall,fill=MUTED);d.text((75,y+53),str(a["bracket"])+" · "+a["bracket_name"],font=fheading,fill=ACCENT)
     d.text((635,y+20),"Power locale (stima)",font=fsmall,fill=MUTED);d.text((635,y+53),("—" if a["power"] is None else f'{a["power"]:g}/10'),font=fscore,fill=ACCENT);y+=169
+    y=segment("PUNTEGGI DELLA LISTA",y)
+    values=[("Consistenza iniziale",scores.get("consistency",{}).get("value"),10)]
+    for k,label in PROVIDERS.items():
+        r=scores.get("external",{}).get(k)
+        if r:values.append((label,r["value"],r.get("scale",10)))
+    for label,value,scale in values:
+        d.text((55,y),label,font=fbody,fill=MUTED);d.text((1145,y),f"{value:g}/{scale:g}" if value is not None else "—",font=fbold,fill=INK,anchor="ra");y+=49
+    y+=14
     y=write(50,y,("Lista completa · " if a["complete"] else "Lista incompleta · ")+f"{count}/100 carte · MV {avg:.2f}",fbody)
     y+=18;y=segment("CARATTERISTICHE",y)
     combos=f'{len(a["combos"])} rilevate' if a["combo_status"]=="ok" else "Non analizzate"
@@ -62,16 +71,8 @@ def render_rule0(name,entries,a,scores):
         d.rounded_rectangle((x,yy,x+540,yy+65),radius=10,fill=PANEL)
         d.text((x+15,yy+17),label,font=fsmall,fill=MUTED);d.text((x+525,yy+17),value,font=fsmall,anchor="ra",fill=INK)
     y+=math.ceil(len(facts)/2)*76+20
-    y=segment("PUNTEGGI DELLA LISTA",y)
-    values=[("Consistenza iniziale",scores.get("consistency",{}).get("value"),10)]
-    for k,label in PROVIDERS.items():
-        r=scores.get("external",{}).get(k)
-        if r:values.append((label,r["value"],r.get("scale",10)))
-    for label,value,scale in values:
-        d.text((55,y),label,font=fbody,fill=MUTED);d.text((1145,y),f"{value:g}/{scale:g}" if value is not None else "—",font=fbold,fill=INK,anchor="ra");y+=49
-    y+=14
     if a["warnings"]:y=write(50,y,"ATTENZIONE: "+"; ".join(a["warnings"])[:335],fsmall,"#ffca91")+13
     y=write(50,y,"La scheda è un supporto alla conversazione prepartita, non una certificazione del bracket. I dati automatici possono non rilevare tutte le interazioni.",fsmall,MUTED)
     y+=18;d.line((50,y,1150,y),fill=LINE,width=2);y+=15
-    y=write(50,y,f"MTG Deck Studio · {datetime.now().strftime('%d/%m/%Y')} · Lista {fingerprint(entries)[:12]}",fsmall,MUTED)
+    y=write(50,y,f"MTG Deck Studio · {datetime.now().strftime('%d/%m/%Y')} · v{VERSION} · Lista {fingerprint(entries)[:12]}",fsmall,MUTED)
     out=BytesIO();im.crop((0,0,W,y+38)).save(out,"PNG",optimize=True);return out.getvalue()

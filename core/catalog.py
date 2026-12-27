@@ -19,7 +19,7 @@ def compact(c):
                 type=c.get("type_line", ""), layout=c.get("layout",""), face_types=[f.get("type_line","") for f in faces], art_crop=(c.get("image_uris") or (faces[0].get("image_uris") if faces else {}) or {}).get("art_crop",""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
                 produced_mana=c.get("produced_mana"), cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
-                rarity=c.get("rarity",""), set=c.get("set","").upper(),
+                rarity=c.get("rarity",""), artist=c.get("artist") or " / ".join(dict.fromkeys(f.get("artist","") for f in faces if f.get("artist"))), released_at=c.get("released_at",""), lang=c.get("lang",""), flavor_text=c.get("flavor_text") or "\n".join(f.get("flavor_text","") for f in faces if f.get("flavor_text")), set=c.get("set","").upper(),
                 url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
                 aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c), **market_metadata(c))
 

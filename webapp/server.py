@@ -17,6 +17,8 @@ from shared.card_display import market_total, price_text, enrich_cards, load_col
 from shared.card_preview import PreviewService,commander_art_url
 from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES, normalize_view
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
+from services.card_research import research,cardtrader_link,search_cards
+from shared.card_display import marketplace_links
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
 from practice.options import load_automation, load_options, save_options
@@ -27,6 +29,7 @@ from services.commander_similarity import discover_similar
 from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
 from services.rule0 import render_rule0
+from core.version import VERSION
 
 ASSETS=Path(__file__).resolve().parents[1]/"web_dist"
 COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
@@ -169,7 +172,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return send_from_directory(ASSETS,asset)
     @register(app,"GET","/api/session")
     def session(request:Request):
-        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner"}
+        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","version":VERSION}
     def rate_limit():
         now=time.monotonic();ip=request.remote_addr or "unknown"
         with auth_lock:
@@ -210,7 +213,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return {**d,"community":owner=="common","editable":editable}
     @register(app,"GET","/api/preferences")
     def get_pref(section:str):
-        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker"):raise ValueError("Sezione non valida.")
+        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker","card_research"):raise ValueError("Sezione non valida.")
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_view:"+section,))
         return {"view":normalize_view(rows[0]["value"]) if rows else None}
     @register(app,"PUT","/api/preferences")
@@ -390,7 +393,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
         return {"recognized":[{"name":n,"zone":z,"quantity":q} for _,z,q,n in found],"missing":missing,"error":error,"committed":data.commit}
     @register(app,"GET","/api/search")
-    def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000)):
+    def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name"):
         check_zone(zone);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
         if deck_id is not None:
             d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],zone,counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
@@ -404,7 +407,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             if ctx and ctx["fmt"]=="Commander" and zone=="Comandante":base+=" is:commander"
             if zone=="Companion":base+=" keyword:companion"
             if colors is not None:base+=" id:"+(colors.lower() or "c")
-            url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":"name","page":page+1})
+            url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":"edhrec" if order=="edhrec" else "name","page":page+1})
             items,nxt=api.search(base,url);items=[c for c in items if pred(c)];db.upsert(items);next_page=page+1 if nxt else None
         else:
             items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
@@ -414,7 +417,17 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def details(cid:str):
         c=card(cid)
         res=preview.load(c)
-        return {"card":c,"rulings":res.get("rules"),"warnings":res.get("warnings",[])}
+        return {"card":c,"rulings":res.get("rules"),"warnings":res.get("warnings",[]),"markets":marketplace_links(c)}
+    @register(app,"GET","/api/research/search")
+    def research_search(q:str=Query("",max_length=300),page:int=Query(0,ge=0,le=1000),order:str="edhrec"):
+        cards,nxt=search_cards(db,api,q,page,order);counts=store().counts() if g.account else {}
+        return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in cards],"next":nxt}
+    @register(app,"GET","/api/cards/{cid}/research")
+    def card_research(cid:str,force:bool=False):
+        return research(db,api,edhrec,card(cid),force)
+    @register(app,"GET","/api/cards/{cid}/cardtrader")
+    def cardtrader(cid:str):
+        return {"url":cardtrader_link(edhrec,card(cid))}
     @register(app,"GET","/api/cards/{cid}/image")
     def image(cid:str,face:int=Query(0,ge=0,le=9)):
         c=card(cid);paths=preview.load_art(c)

@@ -1,6 +1,6 @@
 """Card previews, shared asynchronous disk cache, and custom mana badges."""
 from __future__ import annotations
-from shared.card_display import price_text,game_changer_text
+from shared.card_display import price_text,game_changer_text,marketplace_links
 import concurrent.futures
 import hashlib
 import json
@@ -253,9 +253,11 @@ class PreviewPanel(ttk.Frame):
     """Shared click panel and hover popup; always show local text immediately."""
     def __init__(self,parent,service,icons,large=False):
         super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None
-        left=ttk.Frame(self,width=230 if large else 132,height=393 if large else 225);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
+        left=ttk.Frame(self,width=230 if large else 132,height=450 if large else 315);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
         self.picture=ttk.Label(left,text="Anteprima",anchor="center",justify="center",wraplength=105);self.picture.pack(fill="both",expand=True)
         self.market_label=ttk.Label(left,text="",anchor="center",style="Metric.TLabel" if large else "Muted.TLabel");self.market_label.pack(fill="x",pady=(3,2))
+        self.market_buttons=ttk.Frame(left);self.market_buttons.pack(fill="x",pady=2)
+        self.cm=ttk.Button(self.market_buttons,text="CardMarket ↗",command=self.open_market);self.cm.pack(fill="x");self.ct=ttk.Button(self.market_buttons,text="CardTrader ↗",command=self.open_trader);self.ct.pack(fill="x");self.cm.state(["disabled"]);self.ct.state(["disabled"])
         self.flip=ttk.Button(left,text="Altra faccia",command=self.flip_face);self.flip.pack(fill="x");self.flip.state(["disabled"])
         right=ttk.Frame(self);right.pack(side="left",fill="both",expand=True)
         row=ttk.Frame(right);row.pack(fill="x")
@@ -285,7 +287,7 @@ class PreviewPanel(ttk.Frame):
     def replace(self,t,text):
         t.configure(state="normal");t.delete("1.0","end");self.icons.insert(t,text);t.configure(state="disabled");t.yview_moveto(0)
     def clear(self):
-        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
+        self.cm.state(["disabled"]);self.ct.state(["disabled"]);self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
     def show(self,card,extra=""):
         if not card:self.clear();return
         if self.card==card and getattr(self,"extra","")==extra:return
@@ -293,6 +295,8 @@ class PreviewPanel(ttk.Frame):
         if self.nb:self.nb.select(0)
         self.title["text"]=card["name"];self.market_label["text"]="Cardmarket: "+price_text(card.get("price_eur")) if card.get("id") and not card.get("is_token") else "";self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
         self.link.state(["!disabled"] if card.get("url") else ["disabled"])
+        state=["!disabled"] if card.get("id") and not card.get("is_token") and not card.get("unresolved") else ["disabled"]
+        self.cm.state(state);self.ct.state(state)
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
@@ -333,6 +337,21 @@ class PreviewPanel(ttk.Frame):
         self.picture.configure(image="",text="Immagine\nnon disponibile")
     def flip_face(self):
         self.face=(self.face+1)%max(1,len(self.result.get("paths",[])));self.show_face()
+    def open_market(self):
+        if self.card:webbrowser.open(marketplace_links(self.card)["cardmarket"])
+    def open_trader(self):
+        if not self.card:return
+        from services.card_research import cardtrader_link
+        from services.commander_data import EDHREC
+        serial=self.serial;card=dict(self.card);self.ct.state(["disabled"]);self.status["text"]="Ricerca CardTrader…"
+        f=self.service.pool.submit(cardtrader_link,EDHREC(self.service.root.parent/"edhrec_cache"),card)
+        def poll():
+            if serial!=self.serial or not self.winfo_exists():return
+            if not f.done():self.after(100,poll);return
+            self.ct.state(["!disabled"])
+            try:webbrowser.open(f.result());self.status["text"]="CardTrader"
+            except Exception as e:self.status["text"]="Collegamento CardTrader non disponibile."
+        self.after(100,poll)
     def open_link(self):
         url=(self.result or {}).get("url") or (self.card or {}).get("url")
         if url:webbrowser.open(url)
@@ -372,7 +391,7 @@ class HoverPreview:
         try:win.attributes("-topmost",True)
         except tk.TclError:pass
         self.popup=win;self.panel=PreviewPanel(win,self.service,self.icons,large=True);self.panel.pack(fill="both",expand=True)
-        w,h=720,407
+        w,h=720,min(495,tree.winfo_screenheight()-70)
         x=tree.winfo_pointerx()+24;y=tree.winfo_pointery()-35
         # Avoid covering hovered row.
         if x+w>tree.winfo_screenwidth():x=tree.winfo_pointerx()-w-24

@@ -67,7 +67,7 @@ class CardGrid(ttk.Frame):
         if self.compact:self.redraw_compact(position);return
         width=max(self.W+20,cv.winfo_width());gap=12 if self.detailed else 8;cols=max(1,(width-gap)//(self.W+gap))
         # Optional metadata lines fit inside a fixed tile in each layout.
-        lines_count=max((len(self.caption_lines(c,q,self.counts.get(c["id"],0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0) if self.detailed else 0
+        lines_count=max((len(self.caption_lines(c,q,self.counts.get(c.get("id"),0),self.visible)) for _,rows in self.groups for _,c,q in rows),default=0) if self.detailed else 0
         mana_height=22 if self.detailed and "#0" in self.visible else 0
         tile_h=tile_height(self.H,lines_count,mana_height,self.detailed)
         y=12
@@ -95,7 +95,7 @@ class CardGrid(ttk.Frame):
                         icon=self.app.icons.strip(self.icon_cost(card))
                         if icon:cv.create_image(x+7,yy,anchor="nw",image=icon,tags=(tag,))
                         yy+=mana_height
-                    for line in self.caption_lines(card,qty,self.counts.get(card["id"],0),self.visible):
+                    for line in self.caption_lines(card,qty,self.counts.get(card.get("id"),0),self.visible):
                         cv.create_text(x+7,yy,text=line if len(line)<=26 else line[:23]+"…",fill="#a9bacb",font=("Segoe UI",9),anchor="nw",tags=(tag,))
                         yy+=17
             y+=math.ceil(len(rows)/cols)*(tile_h+gap)+10
@@ -126,24 +126,26 @@ class CardGrid(ttk.Frame):
                         cv.create_text(right-9,mid,text="⋯",fill="#9aa9bd",font=("Segoe UI",12,"bold"),tags=(tag,));self.menu_boxes[key]=(right-20,right+5);right-=24
                     if "Cardmarket €" in self.visible:
                         price=price_text(card.get("price_eur"))
-                        cv.create_text(right,mid,text=price,anchor="e",font=font,fill="#c9ded9",tags=(tag,));right-=font.measure(price)+7
+                        cv.create_text(right,mid,text=price,anchor="e",font=font,fill="#c9ded9",tags=(tag,));right-=font.measure("€ 9999,99")+7
+                    # Reserve fixed slots for ownership and recommendations, before mana.
+                    if "Possedute" in self.visible:
+                        owned=str(self.counts.get(card.get("id"),0))
+                        cv.create_text(right,mid,text=owned,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("9999")+7
+                    if "Inclusione %" in self.visible or "Affinità" in self.visible:
+                        pct=card.get("_edhrec",{}).get("pct") if "Inclusione %" in self.visible else card.get("_compact_score")
+                        cv.create_text(right,mid,text=f"{pct:g}%" if pct is not None else "—",anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("100.0%")+6
                     if "#0" in self.visible:
                         icon=self.app.icons.strip(self.icon_cost(card))
                         if icon and icon.width()<cw*.43:
                             cv.create_image(right,mid,anchor="e",image=icon,tags=(tag,));right-=icon.width()+5
-                    if card.get("game_changer") is True:
-                        cv.create_text(right,mid,text="⚡",anchor="e",fill="#eac66d",tags=(tag,));right-=18
+                    flags=("↻" if " // " in card.get("name","") else "")+("⚡" if card.get("game_changer") is True else "")
+                    cv.create_text(right,mid,text=flags,anchor="e",fill="#eac66d",tags=(tag,));right-=25
                     left=x+6
                     if "Q.tà" in self.visible:
                         cv.create_text(left,mid,text=str(qty),anchor="w",font=font,fill="#9aa9bd",tags=(tag,));left+=22
-                    pct=card.get("_edhrec",{}).get("pct") if "Inclusione %" in self.visible else card.get("_compact_score")
-                    if pct is not None and right-left>100:
-                        metric=f"{pct:g}%";cv.create_text(right,mid,text=metric,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure(metric)+6
-                    if "Possedute" in self.visible and right-left>160:
-                        owned=str(self.counts.get(card["id"],0))
-                        cv.create_text(right,mid,text=owned,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure(owned)+7
                     title=card.get("name","")
-                    if " // " in title:title=title.split(" // ")[0]+" ↻"
+                    if card.get("_partner_pair"):title=title.replace(" // "," + ")
+                    elif " // " in title:title=title.split(" // ")[0]
                     cv.create_text(left,mid,text=trunc(title,right-left-3),anchor="w",font=font,fill="#edf3fb",tags=(tag,))
                     y+=h
                 y+=12

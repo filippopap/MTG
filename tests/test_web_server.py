@@ -25,6 +25,18 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_research_and_market_links_guest(self):
+        self.api.search.return_value=([self.green],None)
+        r=self.client.get("/api/research/search",params={"q":"Green","order":"edhrec"})
+        self.assertEqual(r.status_code,200);self.assertEqual(r.get_json()["cards"][0]["card"]["id"],"g")
+        self.assertIn("order=edhrec",self.api.search.call_args.args[1])
+        with patch("webapp.server.research",return_value={"commanders":[],"similar":[],"languages":[],"stats":{}}):
+            self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
+        with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
+            self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.7.0")
+        self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
+        self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
         did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Analysis","Commander"))
         self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",1)])
