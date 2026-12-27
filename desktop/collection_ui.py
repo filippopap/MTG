@@ -190,7 +190,8 @@ class CollectionPanel(ttk.Frame):
             t.delete(*t.get_children())
             for ident,m,q in self.store.lots(card["id"]):
                 exact=bool(m.get("printing_id") and m["printing_id"].lower()==str(card.get("printing_id","")).lower())
-                data={**(card if exact else {}),**m}
+                from shared.card_display import printing_market
+                data={**(printing_market(card) if exact else {}),**m}
                 finish=str(m.get("foil","")).lower()
                 price_key="price_etched_eur" if "etched" in finish else "price_foil_eur" if finish in ("foil","true","yes","1") else "price_eur"
                 t.insert("","end",iid=ident,values=(m.get("set") or m.get("set_name",""),m.get("collector",""),m.get("foil",""),m.get("language",""),m.get("condition",""),m.get("binder",""),q,price_text(data.get(price_key)),game_changer_text(card)))
@@ -203,6 +204,8 @@ class CollectionPanel(ttk.Frame):
                     match=next((c for c in cards if (m.get("printing_id") and m["printing_id"].lower()==str(c.get("printing_id","")).lower()) or (not m.get("printing_id") and m.get("set") and m.get("collector") and m["set"].lower()==str(c.get("set","")).lower() and str(m["collector"])==str(c.get("collector","")))),None)
                     if match:
                         m.update({k:match[k] for k in MARKET_KEYS if k in match})
+                        from shared.card_display import printing_market
+                        m.update(printing_market(match))
                         self.app.db.write("UPDATE collection_lots SET details=? WHERE lot_id=?",(json.dumps(m,ensure_ascii=False),ident))
             self.app.run_job("Aggiornamento prezzi delle stampe…",work,lambda result:reload() if win.winfo_exists() else None)
         def edit(remove=False):

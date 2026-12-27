@@ -1,10 +1,10 @@
 """SQLite repository, common settings, Scryfall client and list imports."""
 from __future__ import annotations
-import json,os,re,sqlite3,time,threading,urllib.request,urllib.parse,urllib.error
+import io,json,os,re,sqlite3,time,threading,urllib.request,urllib.parse,urllib.error
 from pathlib import Path
 from core.collection_data import norm, FORMAT_KEYS
 from practice.tokens import related_token_parts
-from shared.card_display import market_metadata
+from shared.card_display import market_metadata, minimum_print_prices, apply_minimum_prices, PRICE_KEYS, PRICE_SCOPE
 from shared.card_preview import preview_metadata
 
 APP = "MTG Deck Studio"
@@ -16,7 +16,7 @@ FORMATS = ("Commander", "Modern", "Standard", "Pioneer", "Pauper", "Legacy", "Vi
 def compact(c):
     faces = c.get("card_faces") or []
     return dict(id=c.get("oracle_id") or c["id"], name=c["name"],
-                type=c.get("type_line", ""), layout=c.get("layout",""), face_types=[f.get("type_line","") for f in faces], art_crop=(c.get("image_uris") or (faces[0].get("image_uris") if faces else {}) or {}).get("art_crop",""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=c.get("mana_cost") or " // ".join(f.get("mana_cost","") for f in faces),
+                type=c.get("type_line", ""), layout=c.get("layout",""), face_types=[f.get("type_line","") for f in faces], art_crop=(c.get("image_uris") or (faces[0].get("image_uris") if faces else {}) or {}).get("art_crop",""), loyalty=c.get("loyalty",faces[0].get("loyalty") if faces else None), card_colors="".join(c.get("colors") if c.get("colors") is not None else (faces[0].get("colors",c.get("color_identity",[])) if faces else c.get("color_identity",[]))), mana=(" // ".join(f.get("mana_cost") or "" for f in faces) if c.get("layout") in ("modal_dfc","transform") and len(faces)>1 else c.get("mana_cost") or " // ".join(f.get("mana_cost") or "" for f in faces)),
                 produced_mana=c.get("produced_mana"), cmc=c.get("cmc",0), colors="".join(c.get("colors",[]) if "Token" in c.get("type_line","") else c.get("color_identity",[])),
                 oracle=c.get("oracle_text") or "\n\n".join(f.get("oracle_text","") for f in faces),
                 rarity=c.get("rarity",""), artist=c.get("artist") or " / ".join(dict.fromkeys(f.get("artist","") for f in faces if f.get("artist"))), released_at=c.get("released_at",""), lang=c.get("lang",""), flavor_text=c.get("flavor_text") or "\n".join(f.get("flavor_text","") for f in faces if f.get("flavor_text")), set=c.get("set","").upper(),
@@ -41,6 +41,19 @@ class DB:
             CREATE TABLE IF NOT EXISTS web_collection(owner TEXT,lot_id TEXT,card_id TEXT REFERENCES cards(id),qty INTEGER CHECK(qty>0),details TEXT,PRIMARY KEY(owner,lot_id));
             CREATE INDEX IF NOT EXISTS web_collection_card ON web_collection(owner,card_id);
             """)
+            # A pre-4.11 quote concerns only one printing. Keep it as exact-print
+            # metadata but exclude it from the new Oracle-wide catalog valuations.
+            if not c.execute("SELECT 1 FROM meta WHERE key='price_minimum_migration'").fetchone():
+                c.execute("""UPDATE cards SET data=json_set(data,
+                    '$.printing_price_eur',json_extract(data,'$.price_eur'),
+                    '$.printing_price_foil_eur',json_extract(data,'$.price_foil_eur'),
+                    '$.printing_price_etched_eur',json_extract(data,'$.price_etched_eur'),
+                    '$.price_eur',NULL,'$.price_foil_eur',NULL,'$.price_etched_eur',NULL,
+                    '$.price_scope','legacy_print')
+                    WHERE json_extract(data,'$.price_scope') IS NULL
+                    AND coalesce(json_extract(data,'$.printing_id'),'')!=''
+                    AND json_extract(data,'$.market_checked_at') IS NOT NULL""")
+                c.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('price_minimum_migration','1')")
     def connect(self):
         c=sqlite3.connect(self.path,timeout=60)
         c.row_factory=sqlite3.Row
@@ -53,6 +66,12 @@ class DB:
     def upsert(self,cards, progress=None):
         with self.connect() as c:
             for i, card in enumerate(cards):
+                if card.get("price_scope")!=PRICE_SCOPE and "printing_price_eur" in card:
+                    previous=c.execute("SELECT data FROM cards WHERE id=?",(card["id"],)).fetchone()
+                    if previous:
+                        old=json.loads(previous["data"])
+                        if old.get("price_scope")==PRICE_SCOPE:
+                            card.update({k:old.get(k) for k in (*PRICE_KEYS,"price_scope","market_checked_at")})
                 data=json.dumps(card,ensure_ascii=False)
                 c.execute("""INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,key=excluded.key,type=excluded.type,oracle=excluded.oracle,colors=excluded.colors,cmc=excluded.cmc,rarity=excluded.rarity,data=excluded.data""",
                     (card["id"],card["name"],norm(card["name"]),card["type"],card["oracle"],card["colors"],card["cmc"],card["rarity"],data))
@@ -123,7 +142,7 @@ class DB:
             c.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(deck,card,target,qty))
 
 class Scryfall:
-    def __init__(self):self.lock=threading.Lock();self.last=0
+    def __init__(self):self.lock=threading.Lock();self.last=0;self.price_cache={}
     def request(self,url,body=None):
         headers={"User-Agent":"MTGDeckStudio/1.0 (desktop deck manager)","Accept":"application/json;q=0.9,*/*;q=0.8"}
         if body is not None:headers["Content-Type"]="application/json"
@@ -141,29 +160,98 @@ class Scryfall:
             if e.code==404:return {"data":[]}
             raise RuntimeError(f"Scryfall: errore HTTP {e.code}. Riprova più tardi.") from e
         except urllib.error.URLError as e:raise RuntimeError(f"Connessione a Scryfall non riuscita: {e.reason}") from e
+    def _priced_cards(self, raw, refresh=False):
+        cards=[compact(c) for c in raw]
+        ids=list(dict.fromkeys(c["oracle_id"] for c in raw if c.get("oracle_id")))
+        now=time.time();failed=set()
+        missing=[oid for oid in ids if refresh or oid not in self.price_cache or now-self.price_cache[oid][0]>86400]
+        for i in range(0,len(missing),20):
+            batch=missing[i:i+20]
+            query="game:paper ("+" or ".join("oracleid:"+oid for oid in batch)+")"
+            url=API+"/cards/search?"+urllib.parse.urlencode({"q":query,"unique":"prints","include_extras":"true","include_variations":"true"})
+            minima={}
+            try:
+                while url:
+                    page=self.request(url)
+                    minimum_print_prices(page.get("data",[]),minima)
+                    url=page.get("next_page") if page.get("has_more") else None
+                for oid in batch:self.price_cache[oid]=(now,minima.get(oid,{}))
+            except RuntimeError:
+                # A failed/incomplete scan is not a verified minimum. Keep cached
+                # minima if available; otherwise expose an unknown catalog price.
+                failed.update(batch)
+        for card in cards:
+            cached=self.price_cache.get(card["id"])
+            if cached:
+                apply_minimum_prices(card,cached[1]);card["market_checked_at"]=int(cached[0])
+            elif card["id"] in ids:
+                for key in PRICE_KEYS:
+                    card["printing_"+key]=card.get(key);card[key]=None
+            if card["id"] in failed:card["price_refresh_failed"]=True
+        return cards
     def search(self,q,next_url=None):
         result=self.request(next_url or API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":"name"}))
-        return [compact(c) for c in result.get("data",[])],result.get("next_page") if result.get("has_more") else None
+        return self._priced_cards(result.get("data",[])),result.get("next_page") if result.get("has_more") else None
     def resolve(self,names):
         # Collection endpoint: max 75 identifiers per request.
         found=[]
         for i in range(0,len(names),75):
             result=self.request(API+"/cards/collection",{"identifiers":[{"name":n} for n in names[i:i+75]]})
-            found.extend(compact(c) for c in result.get("data",[]))
+            found.extend(self._priced_cards(result.get("data",[])))
         return found
     def resolve_identifiers(self,identifiers):
         found=[]
         for i in range(0,len(identifiers),75):
             result=self.request(API+"/cards/collection",{"identifiers":identifiers[i:i+75]})
-            found.extend(compact(c) for c in result.get("data",[]))
+            found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
+    def _bulk_print_rows(self,url):
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.11 (desktop deck manager)","Accept":"application/json"})
+        with urllib.request.urlopen(req,timeout=90) as response:
+            with io.TextIOWrapper(response,encoding="utf-8") as source:
+                yield from iter_json_rows(source)
     def bulk(self,progress):
         progress("Lettura del catalogo Scryfall…")
         meta=self.request(API+"/bulk-data")
         item=next(x for x in meta["data"] if x["type"]=="oracle_cards")
+        prints=next(x for x in meta["data"] if x["type"]=="default_cards")
+        progress("Download e confronto dei prezzi di tutte le ristampe…")
+        minima=minimum_print_prices(self._bulk_print_rows(prints["download_uri"]))
+        now=time.time();self.price_cache.update({oid:(now,values) for oid,values in minima.items()})
         progress("Download del catalogo completo (può richiedere alcuni minuti)…")
         raw=self.request(item["download_uri"])
-        return [compact(c) for c in raw],item["updated_at"]
+        return [apply_minimum_prices(compact(c),minima.get(c.get("oracle_id"),{})) for c in raw],item["updated_at"]
+
+def iter_json_rows(source, chunk_size=65536):
+    """Stream a large top-level JSON array; retain only a partial card in memory."""
+    decoder=json.JSONDecoder();buffer="";pos=0;eof=False
+    def fill():
+        nonlocal buffer,pos,eof
+        more=source.read(chunk_size)
+        buffer=buffer[pos:]+more;pos=0;eof=not more
+    def peek():
+        nonlocal pos
+        while True:
+            while pos<len(buffer) and buffer[pos].isspace():pos+=1
+            if pos<len(buffer):return buffer[pos]
+            if eof:return ""
+            fill()
+    if peek()!="[":raise ValueError("Catalogo ristampe: array JSON non valido.")
+    pos+=1
+    if peek()=="]":return
+    while True:
+        peek()
+        while True:
+            try:row,end=decoder.raw_decode(buffer,pos);pos=end;break
+            except json.JSONDecodeError:
+                if eof:raise
+                fill()
+        if not isinstance(row,dict):raise ValueError("Catalogo ristampe: carta non valida.")
+        yield row
+        sep=peek();pos+=1
+        if sep=="]":return
+        if sep!=",":raise ValueError("Catalogo ristampe: array JSON incompleto.")
+        if peek()=="]":raise ValueError("Catalogo ristampe: virgola finale non valida.")
 
 def parse_list(text):
     """Supports plain lists, Arena, Forge and common section headings."""

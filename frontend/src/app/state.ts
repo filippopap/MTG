@@ -3,7 +3,7 @@ import {VERSION} from './version';
 export const ZONES = {Mazzo:'Main',Sideboard:'Sideboard',Comandante:'Commander',Companion:'Companion',Maybeboard:'Maybeboard'};
 export const FORMATS=['Commander','Modern','Standard','Pioneer','Pauper','Legacy','Vintage','Brawl','Casual'];
 export const VIEWS=['Elenco dettagliato','Elenco compatto','Griglia','Griglia dettagliata'];
-export const LAYOUTS:Record<string,string[]>={view:VIEWS,group:['Default','Tipo','Sottotipo','Mana value','Colore'],sort:['Nome','Mana value','Prezzo','Rarità','Colore'],direction:['Crescente','Decrescente']};
+export const LAYOUTS:Record<string,string[]>={view:VIEWS,group:['Nessuno','Default','Tipo','Sottotipo','Mana value','Colore'],sort:['Nome','Mana value','Prezzo','Rarità','Colore'],direction:['Crescente','Decrescente']};
 export const COLUMNS=['#0','Q.tà','Nome','Tipo','Possedute','Cardmarket €','Game Changer','Foil €','Stampa','Rarità','MV'];
 export const TYPES=['Tutte','Creature','Artefatti','Incantesimi','Istantanei','Stregonerie','Planeswalker','Terre','Battaglie','Altro'];
 const typeMap:Record<string,string>={Creature:'Creature',Artefatti:'Artifact',Incantesimi:'Enchantment',Istantanei:'Instant',Stregonerie:'Sorcery',Planeswalker:'Planeswalker',Terre:'Land',Battaglie:'Battle'};
@@ -59,7 +59,13 @@ export class Studio {
  async getView(section:string,fallback:string){return (await this.api('/preferences'+params({section}))).view||fallback}
  saveView(section:string,view:string){this.run(()=>this.api('/preferences','PUT',{section,view}))}
  async loadDecks(){const d=await this.api('/decks');this.deckList.set(d.decks);this.folders.set(d.folders||[]);this.catalog.set(d.catalog)}
- async openDeck(id:number){this.deck.set(await this.api('/decks/'+id));this.navigate('editor')}
+ private migratedDecks=new Set<number>();
+ async openDeck(id:number){const d=await this.api('/decks/'+id);this.deck.set(d);this.navigate('editor');
+  if(!this.migratedDecks.has(id)&&d.entries.some(e=>e.card?.price_scope==='legacy_print')){
+   this.migratedDecks.add(id);
+   void this.run(async()=>{const r=await this.api('/decks/'+id+'/prices','POST');this.mergeCatalog(r.cards||[]);if(this.deck()?.id===id)await this.refreshDeck();await this.loadDecks();if(r.error)this.toast('Prezzi aggiornati parzialmente',true)})
+  }
+ }
  async refreshDeck(){if(this.deck())this.deck.set(await this.api('/decks/'+this.deck().id))}
  open(title:string,template:TemplateRef<any>,data?:any){this.preview.set(null);this.menu.set(null);this.dialogs.update(d=>[...d,{title,kind:'template',template,data}])}
  form(title:string,fields:Field[],data:any,submit:(v:any)=>any,submitLabel='Salva'){this.menu.set(null);this.dialogs.update(d=>[...d,{title,kind:'form',fields,data:{...data},submit,submitLabel}])}

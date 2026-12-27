@@ -121,7 +121,10 @@ class ManaIcons:
         out=tk.PhotoImage(master=self.master,width=w,height=n);left=0
         for x in items:
             if x=="|":
-                out.put("#9aa9bd",(left+3,3,left+5,n-3));left+=8
+                for dy in range(3,n-3):
+                    dx=left+1+int(5*(n-4-dy)/max(1,n-7))
+                    out.put("#c8d3df",(dx,dy,dx+2,dy+1))
+                left+=8
             else:
                 img=self.icon(x)
                 out.tk.call(str(out),"copy",str(img),"-to",left,0)
@@ -376,7 +379,7 @@ class PreviewPanel(ttk.Frame):
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
         if card.get("id") and not card.get("is_token"):info+="\nGame Changer: "+game_changer_text(card)
-        self.replace(self.oracle,card.get("mana","")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
+        self.replace(self.oracle,card.get("mana","").replace(" // "," / ")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
         self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
         if not card.get("id") or (card.get("is_token") and not card.get("images")):
             self.finish({"paths":[],"rules":[],"warnings":["Pedina personalizzata: nessun ruling ufficiale."],"url":""},serial);return

@@ -8,7 +8,9 @@ from tkinter import ttk,messagebox
 EXTRA_COLUMNS=("Cardmarket €","Game Changer","Foil €","Stampa","Rarità","MV")
 EXTRA_WIDTHS=(110,108,90,90,90,60)
 DEFAULT_HIDDEN={"Foil €","Stampa","Rarità","MV"}
-MARKET_KEYS=("price_eur","price_foil_eur","price_etched_eur","game_changer","market_checked_at","cardmarket_url")
+PRICE_KEYS=("price_eur","price_foil_eur","price_etched_eur")
+PRICE_SCOPE="oracle_min_positive"
+MARKET_KEYS=(*PRICE_KEYS,"price_scope","printing_price_eur","printing_price_foil_eur","printing_price_etched_eur","game_changer","market_checked_at","cardmarket_url")
 def market_metadata(raw):
     prices=raw.get("prices") or {}
     return {"price_eur":prices.get("eur"),"price_foil_eur":prices.get("eur_foil"),"price_etched_eur":prices.get("eur_etched"),
@@ -19,6 +21,31 @@ def price_decimal(value):
         n=Decimal(str(value))
         return n if n.is_finite() and n>=0 else None
     except (InvalidOperation,ValueError,TypeError):return None
+def minimum_print_prices(raw_cards, minima=None):
+    """Minimum strictly positive EUR price, separately for each finish and Oracle ID."""
+    minima={} if minima is None else minima
+    for raw in raw_cards:
+        oid=raw.get("oracle_id")
+        if not oid or ("games" in raw and "paper" not in raw["games"]):continue
+        row=minima.setdefault(oid,{k:None for k in PRICE_KEYS})
+        for key,source in zip(PRICE_KEYS,("eur","eur_foil","eur_etched")):
+            value=price_decimal((raw.get("prices") or {}).get(source))
+            if value is not None and value>0 and (row[key] is None or value<Decimal(row[key])):
+                row[key]=str(value)
+    return minima
+
+def apply_minimum_prices(card, minima):
+    # Keep the actual printing's quotes separately for collection lots.
+    for key in PRICE_KEYS:
+        card.setdefault("printing_"+key,card.get(key))
+        card[key]=minima.get(key)
+    card["price_scope"]=PRICE_SCOPE
+    card["market_checked_at"]=int(time.time())
+    return card
+
+def printing_market(card):
+    return {k:card.get("printing_"+k,card.get(k)) for k in PRICE_KEYS}
+
 def price_text(value):
     n=price_decimal(value)
     return "—" if n is None else "€ "+f"{n:.2f}".replace(".",",")
@@ -31,7 +58,7 @@ def extra_values(card):
     cmc=card.get("cmc")
     return (price_text(card.get("price_eur")),game_changer_text(card),price_text(card.get("price_foil_eur")),printing or "—",card.get("rarity") or "—",cmc if cmc is not None else "—")
 def needs_refresh(card):
-    return not card.get("market_checked_at") or time.time()-card["market_checked_at"]>86400 or (bool(card.get("id")) and "card_colors" not in card)
+    return not card.get("market_checked_at") or time.time()-card["market_checked_at"]>86400 or (bool(card.get("id")) and ("card_colors" not in card or card.get("price_scope")!=PRICE_SCOPE))
 def market_total(entries):
     value=Decimal(0);known=0;total=0
     for c,z,q in entries:
@@ -61,21 +88,25 @@ def enrich_cards(db,api,cards,progress=lambda msg:None,force=False):
         except Exception as e:error=str(e);break
         merged=[]
         for c in fresh:
+            if c.get("price_refresh_failed"):error="Prezzi di alcune ristampe non verificabili; minimi precedenti conservati se disponibili."
             old=db.find(c["name"]) or by_id.get(c["id"])
             if old and old.get("printing_id") and old.get("printing_id")!=c.get("printing_id"):
-                # Never attach another printing's price to an existing one.
+                # Preserve the selected printing, but Oracle-wide minima are valid for it too.
                 if force:error="Alcune stampe non sono state aggiornate; dati precedenti conservati."
                 copy=dict(old)
                 if c.get("game_changer") is not None:copy["game_changer"]=c["game_changer"]
+                if c.get("price_scope")==PRICE_SCOPE:copy.update({k:c[k] for k in (*PRICE_KEYS,"price_scope","market_checked_at")})
             elif old:
                 copy=dict(old);copy.update({k:c[k] for k in (*MARKET_KEYS,"legalities","colors","card_colors","oracle","type","keywords","loyalty","produced_mana","mana","cmc","rarity","edhrec_rank","layout","face_types","pt","token_parts","artist","released_at","flavor_text") if k in c})
+                if old.get("price_scope")==PRICE_SCOPE and c.get("price_scope")!=PRICE_SCOPE:
+                    copy.update({k:old.get(k) for k in (*PRICE_KEYS,"price_scope","market_checked_at")})
                 if force:
                     # Refresh real image/ruling references for the SAME printing.
                     copy.update({k:c[k] for k in ("images","art_crop","rulings_uri","face_names","url","printing_id","set","collector","set_name","lang") if c.get(k)})
                     copy["catalog_revision"]=time.time_ns()
                 # Fill metadata missing from older databases, keeping existing art.
                 for k,v in c.items():
-                    if k not in copy or copy[k] in (None,""):copy[k]=v
+                    if k not in copy or (k not in PRICE_KEYS and copy[k] in (None,"")):copy[k]=v
             else:copy=c
             updated[copy["id"]]=copy;merged.append(copy)
         if merged:db.upsert(merged)
@@ -125,7 +156,7 @@ def column_dialog(app,tree,layout_key=None,on_change=None):
         v=tk.BooleanVar(win,value=col in current);vars[col]=v
         cb=ttk.Checkbutton(f,text="Costo mana (icone)" if col=="#0" else col,variable=v);cb.pack(anchor="w",pady=2)
         if col in tree._required:cb.state(["disabled"])
-    ttk.Label(f,text="— = dato non disponibile · prezzo per stampa non foil",style="Muted.TLabel",wraplength=390).pack(anchor="w",pady=8)
+    ttk.Label(f,text="— = dato non disponibile · prezzo minimo tra le ristampe (non foil)",style="Muted.TLabel",wraplength=390).pack(anchor="w",pady=8)
     def save():
         visible=[c for c,v in vars.items() if v.get() or c in tree._required]
         try:

@@ -8,7 +8,7 @@ DETAIL_VIEW="Elenco dettagliato"
 COMPACT_VIEW="Elenco compatto"
 VIEWS=(DETAIL_VIEW,COMPACT_VIEW,"Griglia","Griglia dettagliata")
 LAYOUT_VERSION=2
-GROUPS=("Default","Tipo","Sottotipo","Mana value","Colore")
+GROUPS=("Nessuno","Default","Tipo","Sottotipo","Mana value","Colore")
 SORTS=("Nome","Mana value","Prezzo","Rarità","Colore")
 DIRECTIONS=("Crescente","Decrescente")
 DEFAULTS=dict(view=DETAIL_VIEW,group="Default",sort="Nome",direction="Crescente")
@@ -63,6 +63,7 @@ def mana_value(card):
     except (TypeError,ValueError):return None
 
 def group_key(card,mode):
+    if mode=="Nessuno":return (0,"")
     types=card_types(card)
     if mode=="Default":
         if "Land" in types:return (2,"Terre")
@@ -141,7 +142,7 @@ def compact_columns(groups, columns):
             result[-1].append((label,rows[:take]));used+=take+2
             rows=rows[take:]
             if rows:
-                label=label+" (continua)" if not label.endswith(" (continua)") else label
+                label=label+" (continua)" if label and not label.endswith(" (continua)") else label
                 result.append([]);used=0
     return result
 

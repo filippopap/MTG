@@ -73,9 +73,10 @@ class CardGrid(ttk.Frame):
         y=12
         if not self.groups:cv.create_text(18,y,text="Nessuna carta da visualizzare",fill="#9aa9bd",anchor="nw")
         for label,rows in self.groups:
-            cv.create_rectangle(8,y,width-8,y+30,fill="#222f40",outline="")
-            cv.create_text(16,y+15,text=f"{label}  ·  {sum(q for _,_,q in rows)}",fill="#6edbc0",font=("Segoe UI",11,"bold"),anchor="w")
-            y+=40
+            if label:
+                cv.create_rectangle(8,y,width-8,y+30,fill="#222f40",outline="")
+                cv.create_text(16,y+15,text=f"{label}  ·  {sum(q for _,_,q in rows)}",fill="#6edbc0",font=("Segoe UI",11,"bold"),anchor="w")
+                y+=40
             for index,(key,card,qty) in enumerate(rows):
                 x=gap+(index%cols)*(self.W+gap);top=y+(index//cols)*(tile_h+gap);tag="card:"+key
                 border=cv.create_rectangle(x,top,x+self.W,top+tile_h,fill="#192230",outline="#6edbc0" if key==self.selected else "#344359",width=2,tags=(tag,))
@@ -115,9 +116,10 @@ class CardGrid(ttk.Frame):
         for col,groups in enumerate(compact_columns(self.groups,cols)):
             x=gap+col*(cw+gap);y=10
             for label,rows in groups:
-                cv.create_rectangle(x,y,x+cw,y+26,fill="#253748",outline="")
-                cv.create_text(x+7,y+13,anchor="w",fill="#6edbc0",font=("Segoe UI",9,"bold"),text=trunc(label+" · "+compact_summary(rows,"Cardmarket €" in self.visible),cw-14))
-                y+=28
+                if label:
+                    cv.create_rectangle(x,y,x+cw,y+26,fill="#253748",outline="")
+                    cv.create_text(x+7,y+13,anchor="w",fill="#6edbc0",font=("Segoe UI",9,"bold"),text=trunc(label+" · "+compact_summary(rows,"Cardmarket €" in self.visible),cw-14))
+                    y+=28
                 for key,card,qty in rows:
                     tag="card:"+key;h=25;mid=y+h/2;right=x+cw-5
                     border=cv.create_rectangle(x,y,x+cw,y+h,fill="#1b2a38",outline="#6edbc0" if self.selected==key else "#344359",tags=(tag,))

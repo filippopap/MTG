@@ -568,11 +568,12 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         result=load_typical(edhrec,db,api,[card(cid) for cid in commanders],force=force)
         settings=load_layout(prefs(),"typical")
         groups=[]
-        for zone in ("Comandante","Mazzo"):
+        for zone in (() if settings["group"]=="Nessuno" else ("Comandante","Mazzo")):
             rows={z+":"+c["id"]:(c,z,q) for c,z,q in result["entries"] if z==zone}
             for group in grouped_payload(rows,settings):
                 if zone=="Comandante":group["label"]="Commander · "+group["label"]
                 groups.append(group)
+        if settings["group"]=="Nessuno":groups=grouped_payload({z+":"+c["id"]:(c,z,q) for c,z,q in result["entries"]},settings)
         payload=payload_typical(result,store().counts())
         if not g.account:
             for entry in payload["entries"]:entry["owned"]=None

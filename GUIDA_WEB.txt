@@ -406,3 +406,5 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.9: Collezione — Carica tutto carica tutte le pagine del filtro corrente (interrompibile), Importa/esporta raccoglie le azioni ManaBox, valore lista caricata calcolato per copie e copertura dei prezzi. In Mazzi tipici il valore completo e quello filtrato sono distinti.
 
 4.10: Dettagli e ruling con frecce e swipe; Ricerca carte scorre alla scheda scelta; Mazzi tipici si caricano automaticamente per comandante singolo senza opzioni di coppia o dopo scelta della coppia.
+
+4.11: Nessuno come suddivisione, direzione accanto all’ordinamento, slash nei costi mana a più facce e prezzo minimo positivo Cardmarket per Oracle ID. Aggiornare il catalogo o i dati carte per dati già presenti.

@@ -94,7 +94,7 @@ class TypicalPanel(ttk.Frame):
         configure_card_list(app,self.tree,"typical",True);app.card_lists.append(self.tree)
         self.quick_vars={}
         quick=app.frame(right);quick.pack(fill="x",before=self.tree.master,pady=3)
-        for k in ("view","group","sort"):
+        for k in ("view","group","sort","direction"):
             v=tk.StringVar(value=load_layout(app.db,"typical")[k]);self.quick_vars[k]=v;cb=ttk.Combobox(quick,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
         self.deck_grid=CardGrid(right,app,self.select_deck_grid)
         self.deck_grid.canvas.bind("<Double-1>",lambda e:self.select_deck_grid(self.deck_grid.canvas.card_at(e.x,e.y)))
@@ -226,11 +226,12 @@ class TypicalPanel(ttk.Frame):
         self.deck_value["text"]=("Valore mazzo completo · Cardmarket: "+market_value_label(entries)+(("\nValore lista filtrata: "+market_value_label(rows.values())) if len(rows)!=len(entries) else "")) if entries else ""
         # Keep commander separate, then group the Main with the editor's exact grouping.
         groups=[]
-        for zone in ("Comandante","Mazzo"):
+        for zone in (() if prefs["group"]=="Nessuno" else ("Comandante","Mazzo")):
             zone_groups=group_entries({k:v for k,v in rows.items() if v[1]==zone},prefs["group"],prefs["sort"],prefs["direction"])
             groups.extend(("Commander · "+label if zone=="Comandante" else label,group) for label,group in zone_groups)
+        if prefs["group"]=="Nessuno":groups=group_entries(rows,prefs["group"],prefs["sort"],prefs["direction"])
         for i,(label,group) in enumerate(groups):
-            t.insert("","end",iid="group:"+str(i),values=("", "", f"{label} · {sum(q for _,_,q in group)}"),tags=("group",))
+            if label:t.insert("","end",iid="group:"+str(i),values=("", "", f"{label} · {sum(q for _,_,q in group)}"),tags=("group",))
             for k,c,q in group:
                 z=rows[k][1];self.list_rows[k]=c
                 t.insert("","end",iid=k,image=self.app.icons.strip(c.get("mana","")),values=(LABELS[z],q,c["name"],c.get("mana",""),c.get("type") or "Non risolta",owned.get(c["id"],0),*extra_values(c)))

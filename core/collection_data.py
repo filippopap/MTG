@@ -113,10 +113,10 @@ def load_csv(path):
     except UnicodeDecodeError:txt=data.decode("cp1252")
     return parse_manabox(txt)
 
-from shared.card_display import MARKET_KEYS
+from shared.card_display import MARKET_KEYS, printing_market
 
 def printing_metadata(card,qty=1):
-    return {"name":card["name"],"printing_id":card.get("printing_id",""),"set":card.get("set",""),"set_name":card.get("set_name",""),"collector":card.get("collector",""),"foil":"normal","language":card.get("lang",""),"rarity":card.get("rarity",""),"condition":"","binder":"","quantity":qty,**{k:card[k] for k in MARKET_KEYS if k in card}}
+    return {"name":card["name"],"printing_id":card.get("printing_id",""),"set":card.get("set",""),"set_name":card.get("set_name",""),"collector":card.get("collector",""),"foil":"normal","language":card.get("lang",""),"rarity":card.get("rarity",""),"condition":"","binder":"","quantity":qty,**{k:card[k] for k in MARKET_KEYS if k in card},**printing_market(card)}
 
 class CollectionStore:
     def __init__(self,db):
@@ -172,6 +172,8 @@ def resolve_import(db,api,parsed,online=True,progress=lambda x:None):
                     old=db.find(c["name"])
                     if old and old["id"]==c["id"]:
                         old.update({k:c[k] for k in ("legalities","colors","card_colors","oracle","type","mana","cmc","edhrec_rank","keywords") if k in c})
+                        if c.get("price_scope")=="oracle_min_positive":
+                            old.update({k:c[k] for k in ("price_eur","price_foil_eur","price_etched_eur","price_scope","market_checked_at")})
                         updates.append(old)
                     else:updates.append(c)
                 db.upsert(updates)
@@ -194,7 +196,7 @@ def resolve_import(db,api,parsed,online=True,progress=lambda x:None):
                 if not meta.get(field):meta[field]=card.get(field,"")
         if r["printing_id"] and r["printing_id"].lower() not in by_print or r["set"] and r["collector"] and (r["set"],r["collector"]) not in by_set:unverified+=1
         if (meta.get("printing_id") and meta["printing_id"].lower()==str(card.get("printing_id","")).lower()) or (meta.get("set") and meta.get("collector") and meta["set"].lower()==str(card.get("set","")).lower() and str(meta["collector"])==str(card.get("collector",""))):
-            meta.update({k:card[k] for k in MARKET_KEYS if k in card})
+            meta.update({k:card[k] for k in MARKET_KEYS if k in card});meta.update(printing_market(card))
         found.append((card,meta))
     return found,bad,unverified,errors
 

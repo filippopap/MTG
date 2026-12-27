@@ -61,7 +61,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.10.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.11.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
@@ -78,6 +78,17 @@ class WebTests(unittest.TestCase):
             self.assertEqual(r.get_json()["combo_status"],"ok")
         renamed=self.req("PUT",f"/api/decks/{did}",{"name":"Renamed","format":"Commander"})
         self.assertEqual(renamed.get_json()["name"],"Renamed")
+    def test_flat_layout_global_direction_all_views(self):
+        did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Flat","Casual"))
+        self.db.add_many(did,[("g","Mazzo",1),("r","Mazzo",1)])
+        self.login()
+        for view in ("Elenco dettagliato","Elenco compatto","Griglia","Griglia dettagliata"):
+            for direction,ids in (("Crescente",["g","r"]),("Decrescente",["r","g"])):
+                r=self.req("PUT","/api/layout",{"view":view,"group":"Nessuno","sort":"Nome","direction":direction})
+                self.assertEqual(r.status_code,200,r.text)
+                d=self.client.get(f"/api/decks/{did}").get_json()
+                self.assertEqual(d["layout"]["direction"],direction)
+                self.assertEqual(d["groups"]["Mazzo"],[{"label":"","ids":ids,"quantity":2}])
     def test_external_power_permissions_and_fingerprint(self):
         did=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Power","Commander"))
         self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",99)])

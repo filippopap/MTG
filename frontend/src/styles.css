@@ -160,3 +160,7 @@ studio-art{position:relative}
 .detail-navigation{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;color:var(--muted);font-variant-numeric:tabular-nums}
 .details-layout{touch-action:pan-y}
 #research-card-detail{scroll-margin-top:76px}
+
+.mana-divider{font-weight:700;color:var(--ink);font-size:13px;line-height:1;padding:0 1px}
+
+.compact-card-row .mana{max-width:48%;justify-content:flex-end;flex-shrink:0}

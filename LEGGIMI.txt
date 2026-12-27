@@ -1,5 +1,13 @@
-MTG DECK STUDIO — versione 4.10
+MTG DECK STUDIO — versione 4.11
 ============================
+
+NOVITÀ 4.11
+- Nessuno: elenco senza intestazioni di gruppo, ordinato globalmente nella zona corrente (nel mazzo tipico anche Commander e Main insieme).
+- Direzione Crescente/Decrescente accanto all'ordinamento in tutte le quattro viste del mazzo e del mazzo tipico.
+- Costo mana: slash tra le facce, senza alterare simboli ibridi.
+- Cardmarket: minimo strettamente positivo tra le ristampe cartacee dello stesso Oracle ID, per finitura. Se nessuna quota positiva è disponibile, compare —. Il prezzo di stampa resta separato nei lotti.
+- Le vecchie quotazioni della singola stampa sono conservate come dati della stampa ma non usate per i nuovi totali. Aggiorna il catalogo o usa Aggiorna dati carte/prezzi per ricalcolare i mazzi e la collezione già presenti. Il primo aggiornamento completo può richiedere più tempo.
+- Le immagini e la stampa selezionata non vengono cambiate dalla ricerca del prezzo minimo.
 
 NOVITÀ 4.10
 - Dettagli e ruling: precedente/successiva e swipe orizzontale, nell’ordine della lista di provenienza.

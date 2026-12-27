@@ -242,9 +242,10 @@ class Studio(tk.Tk):
         self.zone_tabs=ttk.Notebook(mid,style="Zone.TNotebook");self.zone_tabs.pack(fill="both",expand=True)
         self.zone_pages={};self.zone_trees={};self.zone_grids={};self.active_zone="Mazzo";self.editor_layout=load_layout(self.db);self.rendered_deck_zone=None
         self.quick_layout_vars={}
-        for k in ("view","group","sort"):
+        layout_row=self.frame(mid);layout_row.pack(fill="x",pady=(0,7),before=self.zone_tabs)
+        for k in ("view","group","sort","direction"):
             v=tk.StringVar(value=self.editor_layout[k]);self.quick_layout_vars[k]=v
-            cb=ttk.Combobox(row,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
+            cb=ttk.Combobox(layout_row,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
         for zone in ZONES:
             page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
             tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True,lambda:self.online.get())
@@ -669,7 +670,7 @@ class Studio(tk.Tk):
         prefs=self.editor_layout
         groups=group_entries(self.entries,prefs["group"],prefs["sort"],prefs["direction"])
         for n,(label,rows) in enumerate(groups):
-            tree.insert("","end",iid="group:"+str(n),values=("",f"{label}  ·  {sum(q for _,_,q in rows)}",*[""]*(len(tree["columns"])-2)),tags=("group",))
+            if label:tree.insert("","end",iid="group:"+str(n),values=("",f"{label}  ·  {sum(q for _,_,q in rows)}",*[""]*(len(tree["columns"])-2)),tags=("group",))
             for k,card,qty in rows:
                 self.card_insert(tree,card,(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)),iid=k,image=self.icons.strip(card["mana"]))
         if selected in self.entries:
