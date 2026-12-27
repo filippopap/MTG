@@ -420,3 +420,7 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.16: campo unico a griglia, doppio click con pile automatiche delle copie, drag & drop senza impilamento, gruppi manuali e menu azioni sulle carte pubbliche avversarie.
 
 4.17: superficie libera con snap 5 px, colori per giocatore attivo, assegnazioni di Aure/Equipaggiamenti tra giocatori tramite menu carta.
+
+4.18: TAP a dimensioni invariate, zoom campo indipendente, separazione carta specifica, azioni cieche sulle zone private Ghost, mazzi tipici per Ghost, scorciatoie e sfondi completi.
+
+4.19: cambio di controllo tramite menu o drag & drop, zone di destinazione del proprietario originale, nomi facoltativi sovrapposti all’immagine e indicatore del proprietario.

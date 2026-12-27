@@ -57,8 +57,19 @@ class PracticeOptionsTests(unittest.TestCase):
             self.assertTrue(saved["show_mana"]);self.assertTrue(saved["show_actions"])
             # Updating automation (including legacy API clients) does not erase visual preferences.
             save_options(DB(path),{"auto_draw":True})
-            self.assertEqual(load_display(db),{"show_mana":True,"show_actions":True})
+            self.assertEqual(load_display(db),{"show_mana":True,"show_actions":True,"show_card_names":True})
             save_options(db,{"show_mana":False,"show_actions":False})
             self.assertEqual(load_display(DB(path)),DEFAULT_DISPLAY)
             db.write("UPDATE meta SET value=? WHERE key=?",('{"show_mana":"true","show_actions":1}',DISPLAY_META_KEY))
             self.assertEqual(load_display(db),DEFAULT_DISPLAY)
+
+
+    def test_optional_overlay_migrates_and_persists(self):
+        with tempfile.TemporaryDirectory() as d:
+            db=DB(Path(d)/"studio.db")
+            db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(DISPLAY_META_KEY,'{"show_mana":true}'))
+            self.assertTrue(load_display(db)["show_card_names"])
+            save_options(db,{"show_card_names":False})
+            save_options(db,{"auto_draw":False})
+            self.assertFalse(load_display(DB(db.path))["show_card_names"])
+            self.assertTrue(load_display(db)["show_mana"])

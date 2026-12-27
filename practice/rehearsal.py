@@ -33,12 +33,13 @@ class Piece:
     grid_group:int|None=None
     grid_stack:int|None=None
     attached_to:int|None=None
+    owner_index:int|None=None
     @property
     def name(self):return self.card["name"]
 
 class Rehearsal:
-    def __init__(self,entries,fmt="Commander",rng=None,uid_base=0):
-        self.entries=list(entries);self.fmt=fmt;self.rng=rng or random.Random();self.uid_base=uid_base;self.reset()
+    def __init__(self,entries,fmt="Commander",rng=None,uid_base=0,owner_index=None):
+        self.entries=list(entries);self.fmt=fmt;self.rng=rng or random.Random();self.uid_base=uid_base;self.owner_index=owner_index;self.reset()
     def reset(self):
         self.zones={z:[] for z in ZONES}
         self.uid=self.uid_base;self.turn=0;self.phase="Mano iniziale";self.mulligans=0;self.bottom_due=0
@@ -48,7 +49,7 @@ class Rehearsal:
         for card,z,qty in self.entries:
             if z not in ("Mazzo","Comandante"):continue
             for _ in range(qty):
-                self.uid+=1;p=Piece(self.uid,card,commander=z=="Comandante")
+                self.uid+=1;p=Piece(self.uid,card,commander=z=="Comandante",owner_index=self.owner_index)
                 self.zones[COMMAND if p.commander else LIBRARY].append(p)
         self.rng.shuffle(self.zones[LIBRARY]);self._draw(7)
         self.note("Mano iniziale: "+str(len(self.zones[HAND]))+" carte. Scegli se tenere o fare mulligan.")
@@ -186,7 +187,7 @@ class Rehearsal:
         self.require_started();z,p=self.locate(uid)
         if z!=FIELD:raise ValueError("Seleziona un permanente sul campo.")
         if p.grid_group is None and p.grid_stack is None:return
-        cell=free_cell(self.zones[FIELD],position(p),(p.uid,))
+        cell=free_cell(self.zones[FIELD],None,(p.uid,))
         key=p.grid_group;stack=p.grid_stack;p.grid_group=None;p.grid_stack=None;p.grid_x,p.grid_y=cell;self.normalize_stack(stack)
         if key is not None:self.normalize_group(key)
         self.note(f"Separa {p.name}")
@@ -253,7 +254,7 @@ class Rehearsal:
         created=[]
         for _ in range(qty):
             self.uid+=1
-            p=Piece(self.uid,dict(data),token=True,tapped=tapped,field_lane=default_field_lane(data))
+            p=Piece(self.uid,dict(data),token=True,tapped=tapped,field_lane=default_field_lane(data),owner_index=self.owner_index)
             loyalty=printed_loyalty(p.card)
             if loyalty is not None:p.counters["Loyalty"]=loyalty
             p.grid_x,p.grid_y=free_cell(self.zones[FIELD]);self.zones[FIELD].append(p);created.append(p)

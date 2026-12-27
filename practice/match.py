@@ -1,6 +1,6 @@
 """Hot-seat tabletop match: independent decks, private hands, round-robin turns."""
 from __future__ import annotations
-from practice.grid import attachment_kind, position
+from practice.grid import attachment_kind, position, free_cell
 from practice.rehearsal import Rehearsal, FIELD, HAND, LIBRARY, COMMAND, GRAVE, EXILE
 
 MAX_GHOSTS=3
@@ -18,7 +18,7 @@ class PracticeMatch:
             raise ValueError(f"{name}: il mazzo principale è vuoto.")
         if sum(q for _,z,q in entries if z in ("Mazzo","Comandante"))>1000:
             raise ValueError(f"{name}: troppe carte per la prova.")
-        game=Rehearsal(entries,fmt,uid_base=(self.generation*4+index)*UID_STRIDE)
+        game=Rehearsal(entries,fmt,uid_base=(self.generation*4+index)*UID_STRIDE,owner_index=index)
         game.deck_name=name;game.deck_format=fmt
         game.token_requests={};game.token_choices={};game.loyalty_missing=[]
         return game
@@ -27,7 +27,7 @@ class PracticeMatch:
         self.players=[self._seat(i,spec) for i,spec in enumerate(self.specs[:1])]
         self.specs=self.specs[:1]
         self.active_index=0;self.configured=False;self.opening=True
-        self.first_turns=set();self.damage={};self.first_draw={}
+        self.first_turns=set();self.damage={};self.damage_names={};self.first_draw={}
     @property
     def active(self):return self.players[self.active_index]
     @property
@@ -143,8 +143,54 @@ class PracticeMatch:
         _,seat,z,p=self.public_location(uid)
         if z!=FIELD or p.attached_to is None:raise ValueError("Carta non assegnata.")
         p.attached_to=None;self.active.note(f"{p.name}: assegnazione rimossa")
+    def _move_preserving_owner(self,seat,uid,target,*args,**kwargs):
+        """A stolen permanent leaves the battlefield for its owner's zone."""
+        z,p=seat.locate(uid)
+        seat.move(uid,target,*args,**kwargs)
+        if z==FIELD and target!=FIELD and not p.token and p.owner_index is not None:
+            owner=self.players[p.owner_index]
+            if owner is not seat:
+                # The single-seat engine has already validated and reset the card.
+                seat.zones[target].remove(p)
+                bottom=kwargs.get("bottom",args[0] if args else False)
+                if target==LIBRARY and not bottom:owner.zones[target].insert(0,p)
+                else:owner.zones[target].append(p)
+                owner.note(f"{p.name}: torna nella tua zona {target}")
+        self.reconcile_attachments()
     def move(self,uid,target,*args,**kwargs):
-        self.active.move(uid,target,*args,**kwargs);self.reconcile_attachments()
+        self._move_preserving_owner(self.active,uid,target,*args,**kwargs)
+    def change_control(self,uid,target,grid=None):
+        """Transfer only battlefield control; ownership and card state stay intact."""
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        i,seat,z,p=self.public_location(uid)
+        if z!=FIELD:raise ValueError("Il controllo si modifica solo sul campo di battaglia.")
+        j=self.target_index(target)
+        if i==j:return
+        dest=self.players[j]
+        if len(dest.zones[FIELD])>=1000:raise ValueError("Campo di battaglia pieno.")
+        cell=free_cell(dest.zones[FIELD],grid)
+        # Separate from any visual group or pile, but preserve real attachments.
+        # Removing the card first lets normalization act only on remaining members.
+        group,stack=p.grid_group,p.grid_stack
+        seat.zones[FIELD].remove(p)
+        p.grid_group=p.grid_stack=None
+        if group is not None:seat.normalize_group(group)
+        seat.normalize_stack(stack)
+        p.grid_x,p.grid_y=cell
+        dest.zones[FIELD].append(p)
+        # Art retry and related-token choices are per controlling seat.
+        for key in ("token_requests","token_choices"):
+            source=getattr(seat,key);target_map=getattr(dest,key)
+            if uid in source:target_map[uid]=source.pop(uid)
+        self.active.note(f"{p.name}: controllo da {self.label(i)} a {self.label(j)} (proprietario: {self.label(p.owner_index if p.owner_index is not None else i)})")
+        self.reconcile_attachments()
+    def take_control(self,uid,grid=None):
+        self.change_control(uid,"Tu",grid)
+    def return_control(self,uid):
+        _,_,z,p=self.public_location(uid)
+        if z!=FIELD or p.owner_index is None:raise ValueError("Seleziona un permanente sul campo.")
+        self.change_control(uid,f"p{p.owner_index}")
     def public_effect(self,uid,action,target=None,number=0,name="",bottom=False):
         self.require_started()
         if self.opening:raise ValueError("Completa prima le mani iniziali.")
@@ -158,9 +204,24 @@ class PracticeMatch:
             seat.counter(uid,name,number)
         elif action=="move":
             if target not in (FIELD,GRAVE,EXILE,HAND,LIBRARY,COMMAND):raise ValueError("Zona non valida.")
-            seat.move(uid,target,bottom=bottom);self.reconcile_attachments()
+            self._move_preserving_owner(seat,uid,target,bottom=bottom)
         else:raise ValueError("Effetto non valido.")
         self.active.note(f"{self.label(i)} · {p.name}: {action}"+(f" → {target}" if target else ""))
+    def opponent_zone_effect(self,target,action,number=1):
+        """Apply blind effects; never return cards in a hidden zone."""
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        i=self.target_index(target)
+        if i==self.active_index:raise ValueError("Seleziona un avversario.")
+        if type(number) is not int or not 1<=number<=100:raise ValueError("Quantità da 1 a 100.")
+        seat=self.players[i]
+        if action=="mill":count=len(seat.mill(number))
+        elif action=="discard":
+            count=min(number,len(seat.zones[HAND]))
+            if not count:raise ValueError("La mano è vuota.")
+            for _ in range(count):seat.discard_random()
+        else:raise ValueError("Effetto non valido.")
+        self.active.note(f"{self.label(i)} · {'Macina' if action=='mill' else 'Scarta casualmente'} {count} carta/e")
     def group_public(self,uid,target_uid):
         self.require_started()
         i,seat,z,p=self.public_location(uid);j,other,tz,t=self.public_location(target_uid)
@@ -203,9 +264,9 @@ class PracticeMatch:
         self.players[i].player_life-=damage
         _,p=self.active.locate(uid)
         if p.commander:
-            key=(self.active_index,i,uid)
-            self.damage[key]=self.damage.get(key,0)+damage
+            key=(p.owner_index if p.owner_index is not None else self.active_index,i,uid)
+            self.damage[key]=self.damage.get(key,0)+damage;self.damage_names[uid]=p.name
         self.active.note(f"{p.name} attacca {self.label(i)}: {damage} danni")
     def received_commander_damage(self,index):
-        return [{"from":self.label(src),"commander":self.players[src].locate(uid)[1].name,"damage":value}
+        return [{"from":self.label(src),"commander":self.damage_names.get(uid,"Comandante"),"damage":value}
                 for (src,dst,uid),value in self.damage.items() if dst==index]

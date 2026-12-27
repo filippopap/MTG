@@ -58,6 +58,7 @@ class ViewForm(BaseModel):section:str;view:str
 class PracticeDisplay(BaseModel):
     zoom:int=Field(0,ge=0,le=220)
     expanded:bool=False
+    battlefield_width:int=Field(0,ge=0,le=340)
 class TypicalPractice(BaseModel):commanders:list[str]=Field(min_length=1,max_length=2)
 class FolderForm(BaseModel):name:str=Field(min_length=1,max_length=100)
 class FolderMove(BaseModel):folder_id:int|None=None
@@ -103,8 +104,12 @@ class GameAction(BaseModel):
     spec:int=0
     options:dict=Field(default_factory=dict)
 
+class GhostSlot(BaseModel):
+    deck:int|None=None
+    commanders:list[str]=Field(default_factory=list,max_length=2)
 class GhostSetup(BaseModel):
     decks:list[int]=Field(default_factory=list,max_length=MAX_GHOSTS)
+    slots:list[GhostSlot]|None=Field(None,max_length=MAX_GHOSTS)
 
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True):
     api=api or Scryfall(interval=profile.request_interval,cache_limit=profile.price_cache_limit)
@@ -252,10 +257,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"GET","/api/practice/display")
     def practice_display():
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_practice_display",))
-        return json.loads(rows[0]["value"]) if rows else {"zoom":0,"expanded":False}
+        return {"zoom":0,"expanded":False,"battlefield_width":0,**(json.loads(rows[0]["value"]) if rows else {})}
     @register(app,"PUT","/api/practice/display")
     def save_practice_display(data:PracticeDisplay):
         if data.zoom not in (0,90,110,130,150,170,190,220):raise ValueError("Zoom non valido.")
+        if data.battlefield_width!=0 and data.battlefield_width<40:raise ValueError("Larghezza campo da 40 a 340 px.")
         value=data.model_dump();prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_practice_display",json.dumps(value)))
         return value
     def card(cid):
@@ -659,22 +665,31 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             return game_state(game)
     @register(app,"POST","/api/practice/ghosts")
     def configure_ghosts(data:GhostSetup,request:Request):
+        key=session_key(request)
         with lock:
-            current=games.get(session_key(request))
+            current=games.get(key)
             if not current:raise HTTPException(404,"Avvia un test mazzo.")
-            game=current[1]
-            specs=[]
-            for did in data.decks:
-                d=deck(did)
-                e=db.deck_entries(did)
-                e,_=hydrate_loyalty(db,api,e)
-                specs.append((d["name"],d["format"],e))
+            game=current[1];generation=game.generation
+            if game.configured or not game.opening:raise ValueError("Avversari già configurati.")
+        if data.slots is not None and data.decks:raise ValueError("Usa un solo formato di configurazione.")
+        slots=data.slots if data.slots is not None else [GhostSlot(deck=did) for did in data.decks]
+        specs=[]
+        for slot in slots:
+            if slot.deck is not None and not slot.commanders:
+                d=deck(slot.deck);e=db.deck_entries(slot.deck)
+            elif slot.deck is None and slot.commanders:
+                d=load_typical(edhrec,db,api,[card(cid) for cid in slot.commanders]);e=d["entries"]
+            else:raise ValueError("Seleziona un mazzo salvato o uno/due comandanti per ogni Ghost.")
+            e,_=hydrate_loyalty(db,api,e)
+            specs.append((d["name"],d.get("format","Commander"),e))
+        with lock:
+            if not games.get(key) or games[key][1] is not game or game.generation!=generation:raise ValueError("Il tavolo è cambiato. Ripeti la configurazione.")
             game.configure(specs)
             return game_state(game)
     def game_state(g):
         def public(i,p):
-            return {"id":f"p{i}","label":g.label(i),"deck_name":p.deck_name,"life":p.player_life,"hand":len(p.zones[HAND]),"library":len(p.zones[LIBRARY]),"grave":len(p.zones["Cimitero"]),"exile":len(p.zones["Esilio"]),"commander_damage":g.received_commander_damage(i),"zones":{z:[dataclasses.asdict(x) for x in p.zones[z]] for z in PUBLIC_ZONES}}
-        return {"battlefields":{str(i):[{"uid":p.uid,"owner":o,"x":x,"y":y,"offset":n} for o,p,x,y,n in g.battlefield_view(i)] for i in range(len(g.players))},"configured":g.configured,"opening":g.opening,"active_label":g.active_label,"active_index":g.active_index,"players":len(g.players),"opponents":[public(i,p) for i,p in g.public_players()],"next_label":g.label((g.active_index+1)%len(g.players)),"active_commander_damage":g.received_commander_damage(g.active_index),"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
+            return {"id":f"p{i}","label":g.label(i),"deck_name":p.deck_name,"life":p.player_life,"hand":len(p.zones[HAND]),"library":len(p.zones[LIBRARY]),"grave":len(p.zones["Cimitero"]),"exile":len(p.zones["Esilio"]),"commander_damage":g.received_commander_damage(i),"zones":{z:[{**dataclasses.asdict(x),"controller_index":i if z==FIELD else None} for x in p.zones[z]] for z in PUBLIC_ZONES}}
+        return {"battlefields":{str(i):[{"uid":p.uid,"owner":o,"x":x,"y":y,"offset":n} for o,p,x,y,n in g.battlefield_view(i)] for i in range(len(g.players))},"configured":g.configured,"opening":g.opening,"active_label":g.active_label,"active_index":g.active_index,"players":len(g.players),"opponents":[public(i,p) for i,p in g.public_players()],"next_label":g.label((g.active_index+1)%len(g.players)),"active_commander_damage":g.received_commander_damage(g.active_index),"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"controller_index":g.active_index if z==FIELD else None,"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
     @register(app,"GET","/api/practice/zone")
     def practice_zone(request:Request,zone:str=Query(...,max_length=30)):
         with lock:
@@ -725,10 +740,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             elif a=="play":g.play(data.uid,data.lane,grid=grid,auto_stack=data.auto_stack)
             elif a=="tap":g.toggle_tap(data.uid)
             elif a=="move":g.move(data.uid,data.target,bottom=data.bottom,field_lane=data.lane,grid=grid)
+            elif a=="take_control":g.take_control(data.uid,grid)
+            elif a=="return_control":g.return_control(data.uid)
+            elif a=="change_control":g.change_control(data.uid,data.target,grid)
             elif a=="attach":g.attach_public(data.uid,data.target_uid)
             elif a=="detach":g.detach_public(data.uid)
             elif a=="group":g.group_public(data.uid,data.target_uid)
             elif a=="ungroup":g.ungroup_public(data.uid)
+            elif a in ("opponent_mill","opponent_discard"):g.opponent_zone_effect(data.target,"mill" if a=="opponent_mill" else "discard",n)
             elif a=="opponent_tap":g.public_effect(data.uid,"tap")
             elif a=="opponent_counter":g.public_effect(data.uid,"counter",number=n,name=data.name)
             elif a=="opponent_move":g.public_effect(data.uid,"move",target=data.target,bottom=data.bottom)

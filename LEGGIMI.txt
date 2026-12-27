@@ -1,5 +1,35 @@
-MTG DECK STUDIO — versione 4.17
+MTG DECK STUDIO — versione 4.19
 ============================
+
+NOVITÀ 4.19
+- Prendi il controllo dal menu di un permanente pubblico avversario oppure
+  trascinalo sul campo attivo. Restituisci al proprietario dal menu.
+- Il permanente mantiene proprietario originale, TAP, segnalini, identità,
+  tassa comandante, collegamenti e stato del campo; solo il controllo cambia.
+- Quando lascia il campo va sempre nella zona del proprietario, compresi
+  mano, grimorio (cima/fondo), cimitero, esilio e comando. Le pedine
+  rimangono soggette alla rimozione manuale già prevista.
+- I raggruppamenti puramente grafici vengono separati nel cambio di controllo.
+  Le Aure e gli Equipaggiamenti assegnati restano collegati al loro bersaglio.
+- Titoli sovrapposti alle immagini sul campo, non più in una riga aggiuntiva.
+  Opzioni / pulsante Nomi: Sì/No per mostrarli o nasconderli; indicatore
+  del proprietario sempre visibile sui permanenti controllati da altri.
+- Desktop e web, nessuna modifica hosting.
+
+NOVITÀ 4.18
+- TAP ruota la carta di 90° senza ridimensionarla, anche nelle miniature Ghost web.
+- Menu Separa solo questa carta / Separa una carta del gruppo: la carta viene
+  riposizionata in uno spazio libero, lasciando intatte le altre.
+- Larghezza carte del solo campo da 40 a 340 px (0 = Auto), anche in modalità
+  estesa; preferenza salvata. Gli altri riquadri non cambiano.
+- Click sulla mano o grimorio avversario: scarto random 1/N e macina 1/N.
+  Le carte nascoste restano private; solo la nuova zona pubblica è consultabile.
+- Ghost da mazzi salvati o mazzi tipici EDHREC, anche misti, uno/due comandanti.
+- Scorciatoie: Spazio/N prossimo turno, D pesca, M macina, Shift+M mulligan,
+  K tieni mano, T TAP/STAP, U STAP tutti, P gioca, E fase, R scarta random,
+  S mescola, G cimitero, X esilio, H mano, F altra faccia, C segnalini,
+  A attacca, O pedina. Pulsante Tasti per il riepilogo.
+- Colori del giocatore estesi a tutto il pannello avversario.
 
 NOVITÀ 4.17
 - Campo libero a canvas, coordinate in pixel e snap ogni 5 px. Scorrimento

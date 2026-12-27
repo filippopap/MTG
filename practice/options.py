@@ -24,7 +24,7 @@ def save_automation(db,settings):
 
 # Visibility is independent from automation, but both clients use the same
 # SQLite settings and the same migration defaults.
-DEFAULT_DISPLAY={"show_mana":False,"show_actions":False}
+DEFAULT_DISPLAY={"show_mana":False,"show_actions":False,"show_card_names":True}
 DISPLAY_META_KEY="practice_display"
 
 def normalize_display(value):
@@ -50,3 +50,16 @@ def save_options(db,settings):
     db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(META_KEY,json.dumps(normalize_automation(current))))
     db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(DISPLAY_META_KEY,json.dumps(normalize_display(current))))
     return current
+
+FIELD_WIDTH_KEY="practice_battlefield_width"
+def load_field_width(db):
+    try:
+        rows=db.rows("SELECT value FROM meta WHERE key=?",(FIELD_WIDTH_KEY,))
+        value=int(rows[0]["value"]) if rows else 0
+        return value if value==0 or 40<=value<=340 else 0
+    except (ValueError,TypeError,sqlite3.Error):return 0
+
+def save_field_width(db,value):
+    if type(value) is not int or (value!=0 and not 40<=value<=340):raise ValueError("Larghezza da 40 a 340 pixel, oppure 0 per Auto.")
+    db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",(FIELD_WIDTH_KEY,str(value)))
+    return value

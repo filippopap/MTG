@@ -130,3 +130,87 @@ class MatchTests(unittest.TestCase):
                     self.assertIsNone(d["zones"]["Campo"][0]["attached_to"])
                     self.assertEqual(d["battlefields"]["0"][0]["uid"],uid)
             finally:app.extensions["studio_preview"].shutdown()
+
+    def test_blind_zone_effects_keep_turn_and_private_cards(self):
+        g=self.game();g.configure([spec("B",B)])
+        g.keep(draw_first=False)
+        with self.assertRaises(ValueError):g.opponent_zone_effect("p0","mill",1)
+        g.keep(draw_first=False)
+        seat=g.players[1];old_hand=list(seat.zones[HAND]);old_lib=list(seat.zones[LIBRARY]);old_turn=g.turn
+        g.opponent_zone_effect("p1","mill",2)
+        self.assertEqual(seat.zones[GRAVE],old_lib[:2])
+        g.opponent_zone_effect("p1","discard",3)
+        self.assertEqual(len(seat.zones[HAND]),len(old_hand)-3)
+        self.assertEqual(len(seat.zones[GRAVE]),5)
+        self.assertEqual((g.active_index,g.turn),(0,old_turn))
+        self.assertEqual(len(g.zones[GRAVE]),0)
+        with self.assertRaises(ValueError):g.public_piece(seat.zones[HAND][0].uid)
+        with self.assertRaises(ValueError):g.opponent_zone_effect("p0","discard")
+        with self.assertRaises(ValueError):g.opponent_zone_effect("p1","mill",101)
+
+    def test_web_mixed_typical_ghosts_blind_effects_and_field_width(self):
+        with tempfile.TemporaryDirectory() as t:
+            db=DB(Path(t)/"test.sqlite3");db.upsert([A,B,C])
+            a=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"))
+            b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
+            db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)])
+            db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
+            app=create_app(db,credential("correct horse battery"),api=Mock())
+            try:
+                with app.test_client() as c,patch("webapp.server.load_typical",return_value={"name":"Mazzo tipico · Commander","format":"Commander","entries":spec("Typical",A)[2]}) as average:
+                    headers={"X-MTG-Request":"1"}
+                    def post(path,data,code=200):
+                        r=c.post(path,json=data,headers=headers)
+                        self.assertEqual(r.status_code,code,r.get_data(as_text=True));return r.json
+                    post("/api/login",{"password":"correct horse battery"})
+                    post(f"/api/decks/{a}/practice",{})
+                    post("/api/practice/ghosts",{"slots":[{"deck":b,"commanders":["c"]}]},400)
+                    d=post("/api/practice/ghosts",{"slots":[{"deck":b},{"commanders":["c"]}]})
+                    self.assertEqual([o["deck_name"] for o in d["opponents"]],["B","Mazzo tipico · Commander"])
+                    average.assert_called_once()
+                    def act(action,**extra):return post("/api/practice/action",{"action":action,**extra})
+                    for _ in range(3):d=act("keep")
+                    count=d["opponents"][1]["library"];hand=d["opponents"][1]["hand"]
+                    d=act("opponent_mill",target="p2",number=2)
+                    d=act("opponent_discard",target="p2",number=2)
+                    o=d["opponents"][1];self.assertEqual(o["library"],count-2);self.assertEqual(o["hand"],hand-2)
+                    self.assertEqual(o["grave"],4);self.assertNotIn(HAND,o["zones"]);self.assertNotIn(LIBRARY,o["zones"])
+                    self.assertEqual(d["active_index"],0)
+                    r=c.put("/api/practice/display",json={"zoom":130,"expanded":True,"battlefield_width":200},headers=headers)
+                    self.assertEqual(r.status_code,200);self.assertEqual(r.json["battlefield_width"],200)
+                    self.assertEqual(c.get("/api/practice/display").json,{"zoom":130,"expanded":True,"battlefield_width":200})
+            finally:app.extensions["studio_preview"].shutdown()
+
+    def test_web_control_change_and_original_owner_visibility(self):
+        with tempfile.TemporaryDirectory() as t:
+            db=DB(Path(t)/"test.sqlite3");db.upsert([A,B,C])
+            a=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"))
+            b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
+            db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)])
+            db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
+            app=create_app(db,credential("correct horse battery"),api=Mock())
+            try:
+                with app.test_client() as c:
+                    def post(path,data,code=200):
+                        r=c.post(path,json=data,headers={"X-MTG-Request":"1"});self.assertEqual(r.status_code,code,r.get_data(as_text=True));return r.json
+                    post("/api/login",{"password":"correct horse battery"})
+                    post(f"/api/decks/{a}/practice",{})
+                    post("/api/practice/ghosts",{"decks":[b]})
+                    def act(action,**extra):return post("/api/practice/action",{"action":action,**extra})
+                    act("keep");act("keep");d=act("turn")
+                    uid=d["zones"]["Mano"][0]["uid"];d=act("play",uid=uid);d=act("turn")
+                    d=act("take_control",uid=uid,grid_x=215,grid_y=145)
+                    self.assertEqual(d["active_index"],0)
+                    card=d["zones"][FIELD][0];self.assertEqual((card["owner_index"],card["controller_index"]),(1,0))
+                    self.assertEqual(d["opponents"][0]["zones"][FIELD],[])
+                    d=act("return_control",uid=uid);self.assertEqual(d["opponents"][0]["zones"][FIELD][0]["owner_index"],1)
+                    d=act("take_control",uid=uid)
+                    old_hand=d["opponents"][0]["hand"]
+                    d=act("move",uid=uid,target=HAND)
+                    self.assertEqual(d["opponents"][0]["hand"],old_hand+1);self.assertNotIn(HAND,d["opponents"][0]["zones"])
+                    self.assertFalse(any(p["uid"]==uid for p in d["zones"][HAND]))
+                    post("/api/practice/action",{"action":"take_control","uid":uid},400)
+                    self.assertEqual(c.get(f"/api/practice/piece/{uid}/image").status_code,400)
+                    d=act("options",options={"show_card_names":False})
+                    self.assertFalse(d["options"]["show_card_names"])
+            finally:app.extensions["studio_preview"].shutdown()

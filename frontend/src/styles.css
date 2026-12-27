@@ -200,3 +200,28 @@ studio-art{position:relative}
 .empty-canvas-label{display:block;color:#a8bfc7;padding:12px;pointer-events:none}
 .battle-grid-scroll{min-height:180px}
 .expanded .battle-grid-scroll{min-height:0}
+/* TAP rotates the same portrait bitmap, without scaling or cropping. */
+.free-canvas .free-piece{--portrait-width:var(--card-width);--portrait-height:calc(var(--portrait-width)/.716);width:var(--portrait-width);max-width:none}
+.free-canvas .free-piece.tapped{width:var(--portrait-height);max-width:none}
+.free-canvas .free-piece .piece-art{width:var(--portrait-width);height:var(--portrait-height);aspect-ratio:auto}
+.free-canvas .free-piece.tapped .piece-art{width:var(--portrait-height);height:var(--portrait-width);aspect-ratio:auto}
+.free-canvas .free-piece .piece-art studio-art{width:var(--portrait-width);height:var(--portrait-height)}
+.free-canvas .free-piece.tapped .piece-art studio-art{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center}
+.ghost-free-canvas .ghost-card{--ghost-w:50px;--ghost-h:calc(var(--ghost-w)/.716);width:var(--ghost-w)}
+.ghost-free-canvas .ghost-card.ghost-tapped{width:var(--ghost-h)}
+.ghost-portrait{display:block;position:relative;width:var(--ghost-w);height:var(--ghost-h);overflow:hidden}
+.ghost-tapped .ghost-portrait{width:var(--ghost-h);height:var(--ghost-w)}
+.ghost-free-canvas .ghost-card .ghost-portrait studio-art{width:var(--ghost-w);height:var(--ghost-h)}
+.ghost-free-canvas .ghost-tapped .ghost-portrait studio-art{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center}
+.ghost-free-canvas .ghost-card .tap-badge{top:18px}
+.ghost-setup-slot{border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}.ghost-commander-results{display:flex;flex-wrap:wrap;gap:4px;max-height:160px;overflow:auto}
+.ghost-board .ghost-counts,.ghost-board .ghost-command small{color:#e0e6ea}.ghost-board .link-button{color:#d4fff0}
+
+.shortcut-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}.shortcut-list>div{display:flex;align-items:center;gap:8px}.shortcut-list kbd{background:#324756;border:1px solid #536a7b;border-radius:4px;padding:4px 7px;min-width:36px;text-align:center}
+/* Canvas titles are optional overlays rather than additional layout rows. */
+.free-canvas .grid-card-title{position:absolute;top:2px;left:2px;width:calc(100% - 4px);height:22px;z-index:3;border-radius:4px 4px 0 0;background:#142633dd;font-size:11px;text-shadow:0 1px 2px #000}
+.ghost-free-canvas .ghost-card-title{position:absolute;top:0;left:0;right:0;width:100%;height:17px;z-index:3;background:#142633df;border-radius:3px 3px 0 0;text-shadow:0 1px 2px #000}
+.free-canvas .tap-badge,.ghost-free-canvas .ghost-card .tap-badge{top:auto;bottom:2px;left:2px;z-index:2}
+.ownership-badge{position:absolute;right:2px;bottom:2px;max-width:95%;z-index:2;color:#fff;border:1px solid #ffffff72;padding:2px 4px;border-radius:3px;font-size:10px;font-weight:650;line-height:1.15;pointer-events:none}
+.ghost-free-canvas .ownership-badge{font-size:8px;padding:1px 2px}
+.free-piece.foreign-owned,.ghost-card.foreign-owned{outline:2px solid #dbb878;outline-offset:0}

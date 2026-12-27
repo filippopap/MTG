@@ -93,3 +93,60 @@ class BattlefieldGridTests(unittest.TestCase):
         with self.assertRaises(ValueError):g.attach_public(b.uid,a.uid)
         with self.assertRaises(ValueError):g.place_grid(a.uid,35,45)
         g.detach_public(a.uid);self.assertIsNone(a.attached_to)
+
+    def test_separate_selected_card_leaves_others_grouped(self):
+        g=self.game();a,b,c=g.zones[HAND][:3]
+        for p in (a,b,c):g.play(p.uid)
+        g.group_public(b.uid,a.uid);g.group_public(c.uid,a.uid)
+        original=position(a)
+        g.ungroup_public(a.uid)
+        self.assertIsNone(a.grid_group)
+        self.assertNotEqual(position(a),original)
+        self.assertEqual(position(b),original)
+        self.assertEqual(position(c),original)
+        self.assertIsNotNone(b.grid_group);self.assertEqual(b.grid_group,c.grid_group)
+        self.assertGreaterEqual(abs(position(a)[0]-original[0])+abs(position(a)[1]-original[1]),100)
+
+    def test_control_transfer_preserves_state_and_owner_zones(self):
+        from practice.rehearsal import LIBRARY,COMMAND
+        for target,bottom in ((GRAVE,False),(EXILE,False),(HAND,False),(LIBRARY,False),(LIBRARY,True),(COMMAND,False)):
+            with self.subTest(target=target,bottom=bottom):
+                g=self.game(True);g.next_turn(False)
+                p=g.zones[COMMAND][0] if target==COMMAND else g.zones[HAND][0]
+                g.play(p.uid);g.counter(p.uid,"Test",2);g.toggle_tap(p.uid)
+                g.next_turn(False)
+                g.take_control(p.uid,(345,180))
+                self.assertEqual(p.owner_index,1);self.assertEqual(position(p),(345,180))
+                self.assertTrue(p.tapped);self.assertEqual(p.counters["Test"],2)
+                self.assertIn(p,g.players[0].zones[FIELD]);self.assertNotIn(p,g.players[1].zones[FIELD])
+                self.assertEqual(g.public_location(p.uid)[0],0)
+                g.move(p.uid,target,bottom=bottom)
+                self.assertIn(p,g.players[1].zones[target]);self.assertNotIn(p,g.players[0].zones[target])
+                self.assertIsNone(p.grid_x);self.assertFalse(p.tapped);self.assertEqual(p.counters,{})
+                if target==LIBRARY:self.assertIs(g.players[1].zones[target][-1 if bottom else 0],p)
+                if target in (HAND,LIBRARY):
+                    with self.assertRaises(ValueError):g.public_piece(p.uid)
+    def test_control_transfer_group_attachment_and_token(self):
+        g=self.game(True);g.next_turn(False)
+        a,b=g.zones[HAND][:2];g.play(a.uid);g.play(b.uid);g.group_public(b.uid,a.uid)
+        aura=g.zones[HAND][0];aura.card={**aura.card,"type":"Enchantment — Aura"};g.play(aura.uid);g.attach_public(aura.uid,a.uid)
+        token=g.token("Test","Token Creature","1/1",1)[0]
+        g.next_turn(False);g.take_control(a.uid)
+        self.assertIsNone(a.grid_group);self.assertIsNone(b.grid_group)
+        self.assertEqual(aura.attached_to,a.uid)
+        self.assertTrue(any(p is aura for _,p,*_ in g.battlefield_view(0)))
+        self.assertEqual(g.public_location(aura.uid)[0],1)
+        g.return_control(a.uid);self.assertIn(a,g.players[1].zones[FIELD]);self.assertTrue(any(p is aura for _,p,*_ in g.battlefield_view(1)))
+        g.take_control(token.uid);g.move(token.uid,EXILE)
+        self.assertFalse(any(token in zone for seat in g.players for zone in seat.zones.values()))
+        with self.assertRaises(ValueError):g.take_control(g.players[1].zones[HAND][0].uid)
+        with self.assertRaises(ValueError):g.take_control(g.zones[HAND][0].uid)
+    def test_opponent_removes_stolen_card_and_commander_damage_persists(self):
+        from practice.rehearsal import COMMAND
+        g=self.game(True);g.next_turn(False);p=g.zones[COMMAND][0];g.play(p.uid)
+        g.next_turn(False);g.take_control(p.uid);g.attack(p.uid,5,target="p1")
+        self.assertEqual(g.received_commander_damage(1)[0]["damage"],5)
+        g.next_turn(False)
+        # Now the current player owns this card but the opponent controls it.
+        g.public_effect(p.uid,"move",COMMAND)
+        self.assertIn(p,g.zones[COMMAND]);self.assertEqual(g.received_commander_damage(1)[0]["commander"],p.name)

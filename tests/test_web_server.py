@@ -77,7 +77,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.17.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.19.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
@@ -265,7 +265,7 @@ class WebTests(unittest.TestCase):
             response=self.req("POST","/api/practice/action",{"action":"options","options":prefs})
             self.assertEqual(response.status_code,200,response.get_data(as_text=True));return response.get_json()["options"]
         self.assertTrue(opt({"show_mana":True})["show_mana"])
-        self.assertEqual(load_display(self.db),{"show_mana":True,"show_actions":False})
+        self.assertEqual(load_display(self.db),{"show_mana":True,"show_actions":False,"show_card_names":True})
         options=opt({"show_actions":True,"auto_draw":False})
         self.assertTrue(options["show_mana"]);self.assertTrue(options["show_actions"])
         self.assertFalse(options["auto_draw"])
