@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily MTG Deck Studio backup and cache cleanup
+[Timer]
+OnCalendar=*-*-* 04:15:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=mtg-deck-studio-maintenance.service
+[Install]
+WantedBy=timers.target

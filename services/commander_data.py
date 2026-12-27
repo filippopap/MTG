@@ -1,5 +1,5 @@
 """Cache-first EDHREC public data reader. No invented popularity statistics."""
-import json,re,time,threading,urllib.request,urllib.parse,urllib.error,unicodedata,uuid
+import json,re,time,threading,os,urllib.request,urllib.parse,urllib.error,unicodedata,uuid
 from pathlib import Path
 from core.collection_data import norm, eligible_commander, commander_alone
 BASE="https://json.edhrec.com"
@@ -43,6 +43,7 @@ class EDHREC:
     def write(self,name,data):
         p=self.root/name;tmp=p.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8");tmp.replace(p)
     def get(self,url):
+        if os.environ.get("MTG_EDHREC_ENABLED","1")=="0":raise RuntimeError("EDHREC disabilitato dal gestore del server.")
         parsed=urllib.parse.urlsplit(url)
         if parsed.scheme!="https" or parsed.hostname!="json.edhrec.com":raise ValueError("Indirizzo EDHREC non valido.")
         with self.lock:

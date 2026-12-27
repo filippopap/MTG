@@ -1,0 +1,25 @@
+services:
+  studio:
+    build: .
+    command: ["--profile","${MTG_SERVER_PROFILE:-server-lite}"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - mtg-data:/data
+    environment:
+      MTG_ALLOWED_HOSTS: "${MTG_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      MTG_EDHREC_ENABLED: "${MTG_EDHREC_ENABLED:-1}"
+      MTG_ALLOW_GUESTS: "0"
+      MTG_ALLOW_REGISTRATION: "0"
+    init: true
+    mem_limit: 700m
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  mtg-data:

@@ -22,7 +22,7 @@ export interface Field {key:string;label:string;type?:'text'|'number'|'select'|'
 interface Dialog {sequence?:any[];title:string;kind:'template'|'form'|'detail';template?:TemplateRef<any>;data?:any;fields?:Field[];submit?:(v:any)=>any;submitLabel?:string}
 @Injectable({providedIn:'root'})
 export class Studio {
- version=signal(VERSION);auth=signal(false); user=signal(""); owner=signal(false); expanded=signal(false); practiceCommanders=signal<string[]>([]); ready=signal(false); busy=signal(0); notice=signal(''); error=signal(false);
+ version=signal(VERSION);profile=signal("standard");guests=signal(true);registration=signal(true);auth=signal(false); user=signal(""); owner=signal(false); expanded=signal(false); practiceCommanders=signal<string[]>([]); ready=signal(false); busy=signal(0); notice=signal(''); error=signal(false);
  page=signal('dashboard'); folders=signal<any[]>([]); researchSeed=signal<any>(null); typicalSeed=signal<any[]>([]); catalogCards=signal<Record<string,any>>({}); historyBack=signal<any[]>([]); historyForward=signal<any[]>([]); deck=signal<any>(null); deckList=signal<any[]>([]); catalog=signal(0);
  dialogs=signal<Dialog[]>([]); menu=signal<{x:number;y:number;title:string;items:MenuItem[]}|null>(null);
  preview=signal<{card:any;x:number;y:number}|null>(null);
@@ -32,21 +32,21 @@ export class Studio {
   try{
    const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'X-MTG-Request':'1',...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:JSON.stringify(data??{})})});
    const result=await res.json().catch(()=>({detail:'Risposta del server non valida.'}));
-   if(!res.ok){if(res.status===401&&path!=='/login'&&path!=='/register'){this.auth.set(false);this.dialogs.set([]);this.menu.set(null)}throw Error(result.detail||'Operazione non riuscita')}
+   if(!res.ok){if(res.status===401&&path!=='/login'&&path!=='/register'){this.auth.set(false);this.owner.set(false);this.dialogs.set([]);this.menu.set(null);if(!this.guests())this.navigate('login',false)}throw Error(result.detail||'Operazione non riuscita')}
    return result;
   }finally{if(!background)this.busy.update(n=>Math.max(0,n-1))}
  }
  async run(fn:()=>any){try{return await fn()}catch(e:any){this.toast(e?.message||String(e),true);return undefined}}
  toast(message:string,error=false){this.notice.set(message);this.error.set(error);clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>this.notice.set(''),6000)}
- private session(s:any){if(s.version)this.version.set(s.version);this.auth.set(s.authenticated);this.user.set(s.username||'');this.owner.set(!!s.owner)}
- async init(){await this.run(async()=>{this.session(await this.api('/session'));await this.loadDecks()});this.ready.set(true)}
+ private session(s:any){if(s.version)this.version.set(s.version);this.profile.set(s.profile||"standard");this.guests.set(s.guests!==false);this.registration.set(s.registration!==false);this.auth.set(s.authenticated);this.user.set(s.username||'');this.owner.set(!!s.owner)}
+ async init(){await this.run(async()=>{this.session(await this.api('/session'));if(this.auth()||this.guests())await this.loadDecks();else this.navigate('login',false)});this.ready.set(true)}
  async login(username:string,password:string,register=false){this.session(await this.api(register?'/register':'/login','POST',{username,password}));this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate('dashboard',false);await this.loadDecks()}
- async logout(){await this.run(async()=>{this.session(await this.api('/logout','POST'));this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate('dashboard',false);await this.loadDecks()})}
+ async logout(){await this.run(async()=>{this.session(await this.api('/logout','POST'));this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate(this.guests()?'dashboard':'login',false);if(this.guests())await this.loadDecks();else this.deckList.set([])})}
  private snapshot(){return {page:this.page(),deck:this.deck(),research:this.researchSeed(),typical:this.typicalSeed(),practice:this.practiceCommanders()}}
  private detailSequence:any[]=[];
  setDetailSequence(rows:any[],e:any){this.detailSequence=detailRows(rows)}
  sequenceFor(e:any){return this.detailSequence.some(x=>detailKey(x)===detailKey(e))?this.detailSequence:[e]}
- navigate(page:string,record=true){this.detailSequence=[];if(record&&page!==this.page()){this.historyBack.update(a=>[...a,this.snapshot()].slice(-30));this.historyForward.set([])}this.expanded.set(false);this.menu.set(null);this.preview.set(null);this.dialogs.set([]);this.page.set(page);window.scrollTo(0,0)}
+ navigate(page:string,record=true){if(!this.guests()&&!this.auth())page='login';this.detailSequence=[];if(record&&page!==this.page()){this.historyBack.update(a=>[...a,this.snapshot()].slice(-30));this.historyForward.set([])}this.expanded.set(false);this.menu.set(null);this.preview.set(null);this.dialogs.set([]);this.page.set(page);window.scrollTo(0,0)}
  back(){this.restore(this.historyBack,this.historyForward)}
  forward(){this.restore(this.historyForward,this.historyBack)}
  private restore(from:any,to:any){const a=from();if(!a.length)return;const x=a[a.length-1];to.update((v:any[])=>[...v,this.snapshot()]);from.set(a.slice(0,-1));this.deck.set(x.deck);this.researchSeed.set(x.research);this.typicalSeed.set(x.typical);this.practiceCommanders.set(x.practice);this.navigate(x.page,false)}
@@ -63,7 +63,7 @@ export class Studio {
  }
  schedulePrices(){clearTimeout(this.priceTimer);this.priceTimer=setTimeout(()=>void this.flushPrices(),350)}
  private async flushPrices(){
-  if(this.priceBusy||document.visibilityState==='hidden')return;
+  if(this.priceBusy||document.visibilityState==='hidden'||(!this.guests()&&!this.auth()))return;
   const now=Date.now()/1000,ids=new Set<string>();
   for(const el of this.visiblePrices){const cards=this.watchedPrices.get(el)?.()||[];for(const raw of cards){const c=this.currentCard(raw);if(!c?.id||c.unresolved||c.is_token||c._partner_pair||String(c.type||'').includes('Token'))continue;
    if((this.priceRetry.get(c.id)||0)>now)continue;

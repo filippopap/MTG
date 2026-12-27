@@ -8,7 +8,8 @@ from shared.card_display import market_metadata, minimum_print_prices, apply_min
 from shared.card_preview import preview_metadata
 
 APP = "MTG Deck Studio"
-ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "MTGDeckStudio"
+from core.runtime import data_dir
+ROOT = data_dir()
 API = "https://api.scryfall.com"
 ZONES = ("Mazzo", "Sideboard", "Comandante", "Companion", "Maybeboard")
 ZONE_LABELS = {"Mazzo":"Main","Sideboard":"Sideboard","Comandante":"Commander","Companion":"Companion","Maybeboard":"Maybeboard"}
@@ -124,9 +125,16 @@ class DB:
                 if c not in color_identity:clauses.append("instr(colors,?)=0");args.append(c)
         where=" AND ".join(clauses) or "1"
         if predicate:
-            rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name",args)
-            cards=[card for r in rows if predicate(card:=json.loads(r["data"]))]
-            return cards[offset:offset+100],offset+100 if len(cards)>offset+100 else None
+            # Stop after the requested page instead of decoding every matching card.
+            cards=[];skipped=0
+            with self.connect() as conn:
+                for r in conn.execute(f"SELECT data FROM cards WHERE {where} ORDER BY name",args):
+                    card=json.loads(r["data"])
+                    if not predicate(card):continue
+                    if skipped<offset:skipped+=1;continue
+                    cards.append(card)
+                    if len(cards)==101:break
+            return cards[:100],offset+100 if len(cards)>100 else None
         rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name LIMIT 101 OFFSET ?",(*args,offset))
         return [json.loads(r["data"]) for r in rows[:100]],offset+100 if len(rows)>100 else None
     def add_many(self,deck,entries):
@@ -142,14 +150,15 @@ class DB:
             c.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(deck,card,target,qty))
 
 class Scryfall:
-    def __init__(self):self.lock=threading.Lock();self.last=0;self.price_cache={};self.price_db=None
+    def __init__(self,interval=.12,cache_limit=0):self.lock=threading.Lock();self.last=0;self.price_cache={};self.price_db=None;self.interval=interval;self.cache_limit=cache_limit;self.blocked_until=0;self.price_guard=threading.RLock()
     def request(self,url,body=None):
         headers={"User-Agent":"MTGDeckStudio/1.0 (desktop deck manager)","Accept":"application/json;q=0.9,*/*;q=0.8"}
         if body is not None:headers["Content-Type"]="application/json"
         req=urllib.request.Request(url,data=json.dumps(body).encode() if body is not None else None,headers=headers)
         if urllib.parse.urlsplit(url).hostname=="api.scryfall.com":
             with self.lock:
-                time.sleep(max(0,.12-(time.monotonic()-self.last)))
+                if time.monotonic()<self.blocked_until:raise RuntimeError("Scryfall: richieste sospese dopo limite API. Riprova più tardi.")
+                time.sleep(max(0,self.interval-(time.monotonic()-self.last)))
                 self.last=time.monotonic()
                 return self._get(req)
         return self._get(req)
@@ -158,9 +167,15 @@ class Scryfall:
             with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
         except urllib.error.HTTPError as e:
             if e.code==404:return {"data":[]}
+            if e.code==429:
+                try:delay=max(60,int(e.headers.get("Retry-After","60")))
+                except (TypeError,ValueError,AttributeError):delay=60
+                self.blocked_until=time.monotonic()+delay
             raise RuntimeError(f"Scryfall: errore HTTP {e.code}. Riprova più tardi.") from e
         except urllib.error.URLError as e:raise RuntimeError(f"Connessione a Scryfall non riuscita: {e.reason}") from e
     def fetch_minimum_prices(self, ids, refresh=False):
+        with self.price_guard:return self._fetch_minimum_prices(ids,refresh)
+    def _fetch_minimum_prices(self, ids, refresh=False):
         ids=list(dict.fromkeys(ids))
         now=time.time();failed=set()
         # A normal search can reuse verified quotes persisted by previous sessions.
@@ -191,7 +206,11 @@ class Scryfall:
                 # A failed/incomplete scan is not a verified minimum. Keep cached
                 # minima if available; otherwise expose an unknown catalog price.
                 failed.update(batch)
-        return {oid:self.price_cache[oid] for oid in ids if oid in self.price_cache},failed
+        result={oid:self.price_cache[oid] for oid in ids if oid in self.price_cache}
+        if self.cache_limit and len(self.price_cache)>self.cache_limit:
+            # Keep recent entries; persistent SQLite remains the source of truth.
+            for oid in sorted(self.price_cache,key=lambda k:self.price_cache[k][0])[:len(self.price_cache)-self.cache_limit]:self.price_cache.pop(oid,None)
+        return result,failed
     def _priced_cards(self, raw, refresh=False):
         cards=[compact(c) for c in raw]
         ids=list(dict.fromkeys(c["oracle_id"] for c in raw if c.get("oracle_id")))
@@ -222,10 +241,28 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.12 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.14 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)
+    def bulk_into(self,db,progress,batch_size=250):
+        """Stream both bulk datasets, keeping only minima and a small write batch."""
+        progress("Lettura del catalogo Scryfall…")
+        meta=self.request(API+"/bulk-data")
+        item=next(x for x in meta["data"] if x["type"]=="oracle_cards")
+        prints=next(x for x in meta["data"] if x["type"]=="default_cards")
+        progress("Confronto prezzi ristampe in streaming…")
+        minima=minimum_print_prices(self._bulk_print_rows(prints["download_uri"]))
+        progress("Indicizzazione a blocchi del catalogo Oracle…")
+        batch=[];count=0
+        for raw in self._bulk_print_rows(item["download_uri"]):
+            batch.append(apply_minimum_prices(compact(raw),minima.get(raw.get("oracle_id"),{})))
+            if len(batch)>=batch_size:
+                db.upsert(batch);count+=len(batch);batch.clear()
+                progress(f"Carte elaborate: {count:,}")
+        if batch:db.upsert(batch);count+=len(batch)
+        if not count:raise RuntimeError("Catalogo Oracle vuoto.")
+        return count,item["updated_at"]
     def bulk(self,progress):
         progress("Lettura del catalogo Scryfall…")
         meta=self.request(API+"/bulk-data")

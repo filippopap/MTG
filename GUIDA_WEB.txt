@@ -410,3 +410,7 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.11: Nessuno come suddivisione, direzione accanto all’ordinamento, slash nei costi mana a più facce e prezzo minimo positivo Cardmarket per Oracle ID. Aggiornare il catalogo o i dati carte per dati già presenti.
 
 4.12: prezzi automatici in background per le carte nel viewport; validità 7 giorni per quote positive, nuovo tentativo dopo un’ora per quote assenti o errori. Nessun aggiornamento integrale necessario.
+
+4.13: nuova modalità Raspberry Pi Server (privata per impostazione predefinita). Consultare RASPBERRY_PI_SERVER.txt. Le opzioni web normali sono invariate.
+
+4.14: quattro profili, Server Lite e Performance privati, installatore Windows e guida SERVER_WINDOWS.txt. Il precedente --raspberry-pi e un alias di Server Lite.

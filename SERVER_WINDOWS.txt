@@ -1,0 +1,114 @@
+MTG DECK STUDIO 4.14 — GUIDA SERVER WINDOWS / LINUX
+=================================================
+
+1. QUATTRO PROFILI
+- Desktop: interfaccia nativa Tk, come prima.
+- Web Standard: 8 thread HTTP, 3 worker per pool anteprime, ospiti e
+  registrazione come nelle versioni precedenti.
+- Server Lite: privato, 4 thread HTTP, 1 worker per pool anteprime,
+  24 sessioni, 32 connessioni, cache prezzi 4096 ID, bulk in blocchi da 250.
+- Server Performance: privato, 12 thread HTTP, 4 worker per pool anteprime,
+  256 sessioni, 128 connessioni, cache prezzi 16384 ID, bulk da 1000.
+I profili server mantengono le funzionalita dell'app, il prezzo minimo e
+l'aggiornamento automatico mirato dei prezzi. Il limite di 700 MB della
+modalita Raspberry e applicato solo tramite systemd/Compose: Windows
+non impone un limite RAM rigido. I profili sono impostazioni, non benchmark.
+Per qualsiasi piattaforma:
+  python studio_launcher.py --profile desktop
+  python studio_launcher.py --profile web-standard --lan
+  python studio_launcher.py --profile server-lite --local-http
+  python studio_launcher.py --profile server-performance --local-http
+Il vecchio --raspberry-pi rimane un alias di --profile server-lite.
+Per accesso remoto HTTPS: usare --https-proxy --allowed-host DOMINIO;
+non inoltrare porte dal router. I profili server sono privati di default.
+
+2. WINDOWS — PRIMO AVVIO
+Estrai l'intero ZIP in una cartella permanente (es. C:\MTGDeckStudio).
+Non lasciare il codice in Download se intendi spostarlo/cancellarlo.
+Serve Python 3.10+ per Windows con Tkinter, installabile da python.org.
+L'installer crea un ambiente Python dedicato: non richiede Node.js.
+Avvia InstallaServerWindows.bat (o AvviaStudio.bat per i quattro profili).
+Scegli Lite se il PC e datato, altrimenti Performance; porta 8000 di default.
+La password web viene chiesta solo se il database non ha gia web_auth.json.
+La cartella dati predefinita e %LOCALAPPDATA%\MTGDeckStudio, identica
+a quella Desktop e Web. MTG_DATA_DIR consente una cartella alternativa:
+impostalo prima di aprire i launcher e usa sempre la stessa cartella.
+Non occorre importare la collezione o scaricare nuovamente il catalogo.
+Prima dell'installazione di una nuova versione viene creato un backup.
+Chiudi eventuali finestre AvviaWeb.bat in esecuzione per liberare la porta.
+
+Avvio in background tramite Utilita di pianificazione:
+  1 = al login, semplice, nessuna password Windows aggiuntiva.
+  2 = all'avvio del computer anche SENZA login. Richiede la password
+      effettiva dell'account Windows corrente, non PIN/Windows Hello.
+      Windows Task Scheduler gestisce le credenziali, l'app non le scrive
+      su disco o in argomenti del processo. Se l'account non consente
+      questo tipo di accesso, usa 1 o configura l'attivita manualmente.
+      Se necessario esegui il .bat come amministratore DEL MEDESIMO
+      account Windows; il task e comunque registrato con RunLevel Limited.
+      Non inserire credenziali di un altro account amministratore.
+Entrambi i modi usano l'utente corrente: MAI SYSTEM o un task elevato.
+Le attivita si riavviano al fallimento, senza limite di durata per il server.
+La manutenzione gira ogni giorno alle 03:00 (con recupero avvio mancato
+quando possibile). In modo 1 serve che l'utente sia connesso.
+Il PC deve restare acceso e non in sospensione/ibernazione. Non cambiamo
+automaticamente risparmio energetico, chiusura coperchio o firewall.
+
+3. ACCESSO LOCALE O REMOTO
+Al primo avvio, apri http://127.0.0.1:8000 (o porta scelta).
+Server privato, HTTP solo su loopback, nessuna registrazione o ospiti.
+Non e raggiungibile da altri dispositivi senza proxy.
+Per accesso remoto, installa Tailscale seguendo:
+ https://tailscale.com/download/windows
+Accedi alla tua tailnet, poi ConfiguraAccessoRemotoWindows.bat.
+Conferma l'URL proposto: lo script configura Serve (NON Funnel) in HTTPS,
+aggiorna il nome consentito e riavvia il server. Da quel momento usa
+l'URL https://nome-pc.nome-tailnet.ts.net anche dal portatile.
+L'app continua a richiedere la password web. L'HTTP diretto non e
+l'indirizzo di login quando l'accesso HTTPS e configurato.
+Per continuare a raggiungerlo senza login Windows, nel client Tailscale
+seleziona Preferences > Run unattended. Abilita MFA e limita l'accesso
+alla tailnet ai tuoi dispositivi. Nessun port forwarding, nessun Funnel.
+Documentazione: https://tailscale.com/docs/how-to/run-unattended
+ https://tailscale.com/docs/reference/tailscale-cli/serve
+Se esistono servizi Serve diversi, lo script si ferma per non sostituirli.
+Non usare modifiche globali a Serve per disabilitare altri servizi.
+
+4. COMANDI WINDOWS
+AvviaServerWindows.bat               avvio task
+ArrestaServerWindows.bat             arresto task (dati conservati)
+StatoServerWindows.bat               profilo, URL, stato, percorso log
+CambiaProfiloServerWindows.bat       scelta profilo e riavvio
+BackupServerWindows.bat              backup e pulizia cache immediati
+DisinstallaServerWindows.bat         rimuove i soli task, non i dati
+Avvia.bat / AvviaWeb.bat             desktop e web standard come prima
+
+I log rotanti (2 MB, 3 copie) si trovano in server-logs nella directory
+dei dati, server-config.json contiene profilo/porta/hostname, non password.
+I backup SQLite sono in backups, ultimi 7; copia periodicamente fuori
+dal PC. Pulizia anteprime: soglia 512 MB Lite, 2048 MB Performance.
+Per cambiare versione, estrai il nuovo ZIP in cartella stabile e riesegui
+InstallaServerWindows.bat: aggiorna i riferimenti dei task; conserva dati
+e configurazione. Prima di rimuovere/spostare il codice, arresta il server.
+Per ripristino database e credenziali, guida RASPBERRY_PI_SERVER.txt e
+python server_admin.py --help (chiudere desktop e server prima del restore).
+Se cambi porta dopo aver configurato Serve, occorre aggiornare il proxy;
+lo script normale evita di modificare la porta in questa situazione.
+
+5. LINUX / RASPBERRY PI / DOCKER
+La procedura nativa Linux con systemd in raspberry/install.sh resta valida;
+usa Server Lite e mantiene i limiti RAM per il Pi. Non richiede GUI.
+Su Linux piu potente puoi avviare Server Performance con studio_launcher.py;
+per servizio systemd personalizzato, usa override ExecStart col profilo
+server-performance e valuta MemoryHigh/MemoryMax secondo l'hardware.
+Per Compose imposta MTG_SERVER_PROFILE=server-performance nel file .env
+(se non impostato resta server-lite). Modifica mem_limit se opportuno.
+Guida dettagliata RASPBERRY_PI_SERVER.txt. Il codice non dipende da Windows:
+server_host.py e studio_launcher.py sono multipiattaforma.
+EDH Power Level e opzionale: InstallaEDHPowerServerWindows.bat installa
+Playwright e Chromium nel venv del server Windows, poi riavvia. Sul Pi usa
+raspberry/install-edhpower.sh. Richiede RAM e disponibilita del servizio.
+
+Limitazioni: l'installazione Windows, task al boot e Tailscale necessitano
+un collaudo sul vero Windows. Non sono una promessa di accesso pubblico o
+di diritto di ripubblicazione dei contenuti.

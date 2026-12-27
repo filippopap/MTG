@@ -1,0 +1,21 @@
+[Unit]
+Description=Backup and preview cache maintenance for MTG Deck Studio
+
+[Service]
+Type=oneshot
+User=mtgstudio
+Group=mtgstudio
+WorkingDirectory=/opt/mtg-deck-studio/current
+EnvironmentFile=/etc/mtg-deck-studio/server.env
+ExecStart=/opt/mtg-deck-studio/venv/bin/python /opt/mtg-deck-studio/current/server_admin.py --data-dir /var/lib/mtg-deck-studio backup --keep 7
+ExecStart=/opt/mtg-deck-studio/venv/bin/python /opt/mtg-deck-studio/current/server_admin.py --data-dir /var/lib/mtg-deck-studio prune-cache --max-mb 512
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=mtg-deck-studio
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/mtg-deck-studio
+Nice=10
+IOSchedulingClass=idle

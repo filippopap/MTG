@@ -2,7 +2,7 @@
 from __future__ import annotations
 import argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
 from collections import defaultdict, deque
-import atexit
+import atexit,sys,shutil
 from io import BytesIO
 from pathlib import Path
 from flask import Flask, Request, request, g, jsonify, send_file, send_from_directory
@@ -32,6 +32,7 @@ from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
 from services.rule0 import render_rule0
 from core.version import VERSION
+from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
 ASSETS=Path(__file__).resolve().parents[1]/"web_dist"
 COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
@@ -97,11 +98,11 @@ class GameAction(BaseModel):
     spec:int=0
     options:dict=Field(default_factory=dict)
 
-def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
-    api=api or Scryfall()
+def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True):
+    api=api or Scryfall(interval=profile.request_interval,cache_limit=profile.price_cache_limit)
     if isinstance(api,Scryfall):api.price_db=db
     legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
-    preview=PreviewService(db.path.parent/"preview_cache",api)
+    preview=PreviewService(db.path.parent/"preview_cache",api,workers=profile.preview_workers)
     spellbook=Spellbook(db.path.parent/"spellbook_cache")
     power_scores=PowerScores(db)
     app=Flask(__name__,static_folder=None)
@@ -125,7 +126,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def session_key(request):return g.session_key
     def new_session(account=None):
         token=secrets.token_urlsafe(32);key=hashlib.sha256(token.encode()).hexdigest()
-        if len(sessions)>=256:
+        if len(sessions)>=profile.sessions:
             old=min(sessions,key=lambda k:(sessions[k][1] is not None,sessions[k][0]))
             sessions.pop(old,None);games.pop(old,None);guest_prefs.pop(old,None)
         sessions[key]=(time.monotonic()+TTL,account)
@@ -149,6 +150,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
                 g.new_token=None
                 if key in sessions:g.session_key=key;g.account=sessions[key][1]
                 else:new_session()
+            if request.path=="/api/register" and not allow_registration:return jsonify(detail="Registrazione disabilitata."),403
+            if not allow_guests and not g.account and request.path not in ("/api/session","/api/login","/api/register"):
+                return jsonify(detail="Accedi al server privato."),401
     @app.after_request
     def headers(response):
         path=request.path
@@ -160,6 +164,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' https://*.scryfall.io data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         if (path.startswith("/api/") and not path.endswith("/image")) or path=="/":response.headers["Cache-Control"]="no-store"
         if secure:response.headers["Strict-Transport-Security"]="max-age=31536000"
+        if path=="/healthz":response.headers["Cache-Control"]="no-store"
+        if path.startswith(("/main-","/styles-","/polyfills-")) and response.status_code==200:response.headers["Cache-Control"]="public, max-age=31536000, immutable"
         if getattr(g,"new_token",None):response.set_cookie(COOKIE,g.new_token,max_age=TTL,httponly=True,secure=secure,samesite="strict",path="/")
         return response
     @app.errorhandler(WerkzeugHTTPException)
@@ -168,6 +174,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
     def invalid(exc):return jsonify(detail=str(exc)),400
     @app.errorhandler(RuntimeError)
     def upstream(exc):return jsonify(detail=str(exc)),502
+    @app.get("/healthz")
+    def health():
+        try:db.rows("SELECT 1")
+        except Exception:return jsonify(status="unavailable"),503
+        return jsonify(status="ok")
     @app.get("/")
     def index():
         if not (ASSETS/"index.html").exists():return "Frontend non compilato: esegui npm ci e npm run build in frontend.",503
@@ -179,7 +190,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         return send_from_directory(ASSETS,asset)
     @register(app,"GET","/api/session")
     def session(request:Request):
-        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","version":VERSION}
+        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","version":VERSION,"profile":profile.name,"guests":allow_guests,"registration":allow_registration}
     def rate_limit():
         now=time.monotonic();ip=request.remote_addr or "unknown"
         with auth_lock:
@@ -278,8 +289,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings)
         return {**d,"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
-    catalog_lock=threading.Lock()
+    catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
+    @register(app,"GET","/api/server/status")
+    def server_status():
+        if scope()!="owner":raise HTTPException(403,"Solo amministratore.")
+        rss=process_memory_mb()
+        return {"profile":profile.name,"version":VERSION,"threads":profile.threads,"preview_workers":profile.preview_workers,"memory_mb":rss,"free_disk_mb":round(shutil.disk_usage(db.path.parent).free/1024**2),"database_mb":round(db.path.stat().st_size/1024**2,1),"catalog_running":catalog_job["running"],"private":not allow_guests}
     @register(app,"GET","/api/catalog/status")
     def catalog_status():
         return {**catalog_job,"count":db.catalog_count()} if g.account else {"running":False,"message":"Catalogo online Scryfall","error":None,"count":None}
@@ -288,15 +304,20 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         if scope()!="owner":raise HTTPException(403,"Solo amministratore.")
         with catalog_lock:
             if not catalog_job["running"]:
+                if profile.bulk_batch and not heavy_lock.acquire(blocking=False):raise HTTPException(409,"Server impegnato in un calcolo pesante. Riprova.")
                 catalog_job.update(running=True,message="Preparazione download…",error=None)
                 def progress(message):catalog_job["message"]=message
                 def run():
                     try:
-                        cards,date=api.bulk(progress);db.upsert(cards,progress)
+                        if profile.bulk_batch:_,date=api.bulk_into(db,progress,profile.bulk_batch)
+                        else:
+                            cards,date=api.bulk(progress);db.upsert(cards,progress)
                         db.write("INSERT OR REPLACE INTO meta VALUES('bulk_updated',?)",(date,))
                         catalog_job["message"]="Catalogo aggiornato"
                     except Exception as exc:catalog_job.update(message="Aggiornamento non riuscito",error=str(exc))
-                    finally:catalog_job["running"]=False
+                    finally:
+                        catalog_job["running"]=False
+                        if profile.bulk_batch:heavy_lock.release()
                 threading.Thread(target=run,daemon=True).start()
         return catalog_status()
     @register(app,"GET","/api/decks")
@@ -342,7 +363,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
         if d["format"]!="Commander" or data.fingerprint!=fingerprint(entries):raise ValueError("Mazzo cambiato o formato non valido.")
         if data.action!="analyze" or not data.consent:raise ValueError("È necessario confermare l'invio della lista per il calcolo diretto.")
         if scope()!="owner":raise HTTPException(403,"Calcolo esterno riservato al proprietario del server.")
-        power_scores.calculate(did,entries,data.provider)
+        if profile.bulk_batch:
+            if not heavy_lock.acquire(blocking=False):raise HTTPException(409,"Server impegnato in un aggiornamento o calcolo pesante.")
+            try:power_scores.calculate(did,entries,data.provider)
+            finally:heavy_lock.release()
+        else:power_scores.calculate(did,entries,data.provider)
         return deck_analysis(did,entries,d["format"],spellbook.cached(entries))
     @register(app,"GET","/api/decks/{did}/rule0")
     def rule0(did:int,download:bool=False,revision:str=""):
@@ -713,19 +738,35 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None):
             return game_state(g)
     return app
 
-def main():
+def main(argv=None):
     parser=argparse.ArgumentParser(description="MTG Deck Studio Web")
     parser.add_argument("--lan",action="store_true",help="accesso dalla rete locale (HTTP)")
     parser.add_argument("--https-proxy",action="store_true",help="solo localhost, cookie HTTPS, dietro proxy/tunnel")
+    parser.add_argument("--raspberry-pi",action="store_true",help="alias di --profile server-lite")
+    parser.add_argument("--profile",choices=tuple(WEB_PROFILES),default=None,help="profilo di esecuzione web/server")
+    parser.add_argument("--local-http",action="store_true",help="server privato solo su localhost via HTTP, senza tunnel")
+    parser.add_argument("--listen-host",choices=("127.0.0.1","0.0.0.0"),help="override esplicito, per container con porta host solo localhost")
     parser.add_argument("--port",type=int,default=8000)
+    parser.add_argument("--data-dir",type=Path,default=data_dir())
     parser.add_argument("--reset-password",action="store_true")
+    parser.add_argument("--init-only",action="store_true",help="inizializza le credenziali ed esci")
+    parser.add_argument("--allow-guests",action="store_true",default=os.environ.get("MTG_ALLOW_GUESTS")=="1",help="abilita modalità ospite sul server Pi")
+    parser.add_argument("--allow-registration",action="store_true",default=os.environ.get("MTG_ALLOW_REGISTRATION")=="1",help="abilita registrazione sul server Pi")
     parser.add_argument("--allowed-host",action="append",default=[])
-    args=parser.parse_args()
-    if args.lan and args.https_proxy:parser.error("--lan e --https-proxy sono alternativi.")
-    if args.https_proxy and not args.allowed_host:parser.error("In modalità HTTPS indica almeno --allowed-host DOMINIO.")
-    ROOT.mkdir(parents=True,exist_ok=True)
-    file=ROOT/"web_auth.json"
+    args=parser.parse_args(argv)
+    if sum((args.lan,args.https_proxy,args.local_http))>1:parser.error("--lan, --https-proxy e --local-http sono alternativi.")
+    if args.raspberry_pi and args.profile not in (None,"raspberry-pi","server-lite"):parser.error("--raspberry-pi equivale a server-lite.")
+    if args.local_http and args.listen_host=="0.0.0.0":parser.error("--local-http richiede localhost.")
+    if not 1<=args.port<=65535:parser.error("Porta non valida.")
+    profile=RASPBERRY_PI if args.raspberry_pi else WEB_PROFILES[args.profile or "web-standard"]
+    secure=args.https_proxy or (profile.private and not args.lan and not args.local_http)
+    hosts=configured_hosts(args.allowed_host,pi=(profile.private and not args.lan) or args.local_http)
+    if args.https_proxy and not hosts:parser.error("In modalità HTTPS indica almeno --allowed-host DOMINIO.")
+    root=args.data_dir.expanduser().resolve();root.mkdir(parents=True,exist_ok=True)
+    file=root/"web_auth.json"
     if args.reset_password or not file.exists():
+        if not sys.stdin.isatty():
+            parser.error("Credenziali assenti: esegui prima --init-only interattivamente.")
         print("Configura la password di accesso Web (almeno 12 caratteri).")
         while True:
             p=getpass.getpass("Password: ")
@@ -733,20 +774,24 @@ def main():
             if p!=getpass.getpass("Ripeti password: "):print("Non coincidono.");continue
             break
         tmp=file.with_suffix(".tmp")
-        with open(tmp,"w",encoding="utf-8") as f:json.dump(credential(p),f)
+        fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+        with os.fdopen(fd,"w",encoding="utf-8") as f:json.dump(credential(p),f)
         if os.name!="nt":os.chmod(tmp,0o600)
         tmp.replace(file)
+    if args.init_only:
+        print("Credenziali pronte.");return
     config=json.loads(file.read_text())
-    host="0.0.0.0" if args.lan else "127.0.0.1"
-    print(f"Accesso sul PC: http://127.0.0.1:{args.port}")
-    print("Nome utente proprietario:",config.get("username","admin"),"· Accesso ospite disponibile.")
+    host=args.listen_host or ("0.0.0.0" if args.lan else "127.0.0.1")
+    if secure and host=="0.0.0.0":print("ATTENZIONE: usa solo in container con pubblicazione della porta host su 127.0.0.1.")
+    print(f"MTG Deck Studio {VERSION} · profilo {profile.name} · {host}:{args.port}")
+    print("Nome utente proprietario:",config.get("username","admin"),"· Accesso ospite:",not profile.private or args.allow_guests)
     if args.lan:
         try:
             addresses=sorted({x[4][0] for x in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET) if not x[4][0].startswith("127.")})
             for ip in addresses:print(f"Rete locale: http://{ip}:{args.port}")
         except OSError:pass
         print("Solo LAN fidata: HTTP non cifrato. Non aprire la porta sul router.")
-    if args.https_proxy:print("Modalità HTTPS: usa il dominio del reverse proxy/tunnel; nessuna porta pubblica diretta.")
+    if secure:print("HTTPS: usa il dominio esatto del tunnel/proxy; nessuna porta pubblica diretta.")
     from waitress import serve
-    serve(create_app(DB(ROOT/"studio.sqlite3"),config,secure=args.https_proxy,allowed_hosts=args.allowed_host or None),host=host,port=args.port,threads=8,max_request_body_size=MAX_BODY)
+    serve(create_app(DB(root/"studio.sqlite3"),config,secure=secure,allowed_hosts=hosts or None,profile=profile,allow_guests=not profile.private or args.allow_guests,allow_registration=not profile.private or args.allow_registration),host=host,port=args.port,threads=profile.threads,connection_limit=profile.connections,channel_timeout=90,max_request_body_size=MAX_BODY,expose_tracebacks=False)
 if __name__=="__main__":main()

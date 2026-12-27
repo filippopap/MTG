@@ -5,6 +5,7 @@ import concurrent.futures
 import hashlib
 import json
 import math
+import os
 from shared.image_render import render_photo
 import re
 import time
@@ -144,9 +145,9 @@ class ManaIcons:
 
 class PreviewService:
     """Network/disk operations only. No Tk calls in worker threads."""
-    def __init__(self,root,api):
+    def __init__(self,root,api,workers=3):
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
-        self.api=api;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.art_pool=concurrent.futures.ThreadPoolExecutor(max_workers=3);self.jobs={};self.art_jobs={};self.meta_locks={};self.lock=threading.Lock()
+        self.api=api;self.touch_cache=workers==1;self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=workers);self.art_pool=concurrent.futures.ThreadPoolExecutor(max_workers=workers);self.jobs={};self.art_jobs={};self.meta_locks={};self.lock=threading.Lock()
     def cachepath(self,kind,key,suffix):return self.root/(kind+"_"+hashlib.sha256(key.encode()).hexdigest()+suffix)
     def read_json(self,path):
         try:return json.loads(path.read_text(encoding="utf-8"))
@@ -162,6 +163,12 @@ class PreviewService:
         if len(self.jobs)>256:
             self.jobs={k:v for k,v in self.jobs.items() if not v[0].done() or time.monotonic()-v[1]<120}
         f=self.pool.submit(self.load,dict(card));self.jobs[key]=(f,time.monotonic());return f
+    def touch(self,path):
+        # Approximate last use at most hourly on the Pi; maintenance skips recent files.
+        if self.touch_cache:
+            try:
+                if time.time()-path.stat().st_mtime>3600:os.utime(path,None)
+            except OSError:pass
     def image(self,url):
         parsed=urllib.parse.urlsplit(url)
         if parsed.scheme!="https" or not parsed.hostname or not parsed.hostname.endswith(".scryfall.io"):raise ValueError("URL immagine non valido.")
@@ -171,7 +178,7 @@ class PreviewService:
             with urllib.request.urlopen(req,timeout=18) as r:data=r.read(8_000_001)
             if len(data)>8_000_000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("Immagine PNG non disponibile.")
             tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_bytes(data);tmp.replace(path)
-        return str(path)
+        self.touch(path);return str(path)
     def metadata(self,card):
         if "images" in card and "rulings_uri" in card:return card
         key=card["id"];path=self.cachepath("meta",key,".json")
@@ -204,6 +211,8 @@ class PreviewService:
         """Only images; no ruling requests while rendering the table."""
         key=card.get("id")
         if not key:return None
+        if len(self.art_jobs)>256:
+            self.art_jobs={k:v for k,v in self.art_jobs.items() if not v.done()}
         f=self.art_jobs.get(key)
         if f is not None and f.done():
             try:failed=not any(f.result())
@@ -223,7 +232,7 @@ class PreviewService:
                     with urllib.request.urlopen(req,timeout=12) as res:data=res.read(4_000_001)
                     if len(data)>4_000_000 or not data.startswith(b"\xff\xd8"):raise ValueError("Artwork non disponibile")
                     tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_bytes(data);tmp.replace(path)
-                return [str(path)]
+                self.touch(path);return [str(path)]
         except Exception:pass
         return self.load_art(card)
     def request_commander_art(self,card):

@@ -1,0 +1,213 @@
+MTG DECK STUDIO 4.14 — RASPBERRY PI SERVER / LINUX
+=========================================
+
+DESTINAZIONE
+------------
+Raspberry Pi 3 Model B+, ARM64, 1 GB di RAM. Consigliato Raspberry Pi
+OS Lite 64-bit, microSD di buona qualità o SSD USB e alimentazione stabile.
+Non serve un ambiente grafico, Node.js, npm o un browser installato sul Pi
+per il funzionamento normale. Il pacchetto contiene già il frontend web.
+Python Tk viene installato come dipendenza condivisa col desktop, senza
+avviare finestre. È consigliata una connessione Ethernet.
+
+Il Raspberry ospita Flask/Waitress, SQLite e le cache; il PC e lo smartphone
+eseguono il frontend Angular nel loro browser. Desktop Windows e modalità
+Web standard rimangono disponibili. Non è prevista sincronizzazione
+bidirezionale automatica fra database su computer diversi. Il database del
+Pi è indipendente; le app desktop/web sullo stesso PC continuano invece a
+condividere il database come prima.
+
+1. PREPARAZIONE
+---------------
+- Usa Raspberry Pi Imager per installare Raspberry Pi OS Lite 64-bit.
+  ATTENZIONE: installare il sistema operativo cancella il supporto scelto.
+  Salva prima i dati. Configura nome host, utente personale, SSH preferibilmente
+  con chiave pubblica, e connessione di rete. Aggiorna il sistema.
+- Copia lo ZIP sul Raspberry via SCP o SFTP usando il tuo utente.
+  Esempio dal PC, sostituendo utente e nome host effettivi:
+    scp MTG_Deck_Studio_v4.14.zip utente@raspberrypi.local:~/
+- Accedi:
+    ssh utente@raspberrypi.local
+    sudo apt install -y unzip
+    unzip MTG_Deck_Studio_v4.14.zip
+    cd MTGDeckStudio
+
+2. INSTALLAZIONE NATIVA (RACCOMANDATA)
+--------------------------------------
+    sudo bash raspberry/install.sh
+
+Installa Python, venv e dipendenze; crea un utente di servizio senza login,
+chiede una password web di almeno 12 caratteri (admin), registra systemd e
+avvia il servizio. La password non passa negli argomenti del processo.
+I pacchetti Python ARM64 precompilati evitano compilazioni costose: se
+manca una ruota compatibile l'installazione si interrompe invece di saturare
+la RAM. Richiede Internet per installare le dipendenze.
+Non apre porte nel router, non installa automaticamente servizi VPN.
+Non serve ricreare l'intero catalogo al primo avvio: ricerca/import online
+e aggiornamenti prezzi a schermo funzionano anche con catalogo parziale.
+Per un catalogo offline completo, usa "Aggiorna catalogo" come proprietario.
+
+Directory:
+    /opt/mtg-deck-studio/current                codice (link alla release)
+    /opt/mtg-deck-studio/venv                   dipendenze Python
+    /var/lib/mtg-deck-studio/studio.sqlite3     database
+    /var/lib/mtg-deck-studio/web_auth.json      credenziali hash + salt
+    /var/lib/mtg-deck-studio/backups/           backup privati
+    /var/lib/mtg-deck-studio/preview_cache/     dati ricostruibili
+    /etc/mtg-deck-studio/server.env             configurazione/chiavi server
+
+Se l'installazione si ferma, controlla il messaggio e i log prima di
+ripetere. Il codice non sovrascrive i dati esistenti: mantiene versioni
+precedenti del codice e fa un backup del database prima dello switch.
+
+3. ACCESSO DAL TELEFONO O DA FUORI CASA
+--------------------------------------
+Opzione consigliata: Tailscale Serve, NON Funnel.
+Installa Tailscale sul Pi seguendo la procedura ufficiale per Linux
+(https://tailscale.com/download/linux), e sui dispositivi personali.
+Poi esegui:
+    sudo bash /opt/mtg-deck-studio/current/raspberry/enable-remote.sh
+
+Segui l'autenticazione Tailscale e l'eventuale richiesta HTTPS/MagicDNS.
+Il comando controlla che non vi sia Funnel pubblico configurato, registra
+il nome DNS esatto tra gli host ammessi e attiva Serve solo nella tailnet.
+Mostra un URL HTTPS del tipo https://nome-pi.nome-tailnet.ts.net.
+Aprilo sul Galaxy, PC o altro dispositivo connesso alla stessa tailnet.
+Usa l'account admin e la password dell'app; Tailscale non sostituisce
+l'autenticazione del programma. Limita nella tailnet gli utenti/dispositivi
+autorizzati e proteggi l'account Tailscale con MFA.
+Se il nome DNS cambia, riesegui lo script.
+Non configurare port forwarding del router o Funnel. Altri proxy/tunnel
+privati sono possibili solo con configurazione HTTPS e host esatto: non
+esporre direttamente Waitress su Internet.
+
+Verifica dal Pi:
+    curl http://127.0.0.1:8000/healthz
+    sudo tailscale serve status
+Il server ascolta su localhost, e i cookie web sono Secure, HttpOnly,
+SameSite Strict. In HTTP locale la pagina di login non funziona
+normalmente con cookie Secure: usa l'URL HTTPS del tunnel.
+Ospiti e registrazioni sono spenti nel profilo Pi. Se vuoi esplicitamente
+consentirli nella tailnet privata puoi modificare server.env e impostare
+MTG_ALLOW_GUESTS=1 e/o MTG_ALLOW_REGISTRATION=1, poi riavviare.
+Gli account già registrati nel database continuano a funzionare.
+Le integrazioni esterne richiedono le relative condizioni d'uso e consenso:
+un accesso privato non equivale a una licenza di pubblicazione.
+
+4. MIGRARE IL DATABASE DAL PC
+-----------------------------
+Chiudi il desktop e il server Windows, quindi, dal Prompt dei comandi
+nella cartella MTGDeckStudio (usa py -3 oppure python):
+    py -3 server_admin.py backup --out "%USERPROFILE%\Desktop"
+Questo crea uno ZIP privato con SQLite consistente e web_auth.json, se
+presente. Non inviarlo a terzi. Se usi un MTG_DATA_DIR diverso, specificalo
+prima di backup. Copialo sul Pi (scp/SFTP).
+Sul Pi, sostituisci /percorso/backup.zip con il file effettivo:
+    sudo systemctl stop mtg-deck-studio
+    sudo install -o mtgstudio -g mtgstudio -m 0600 /percorso/backup.zip /var/lib/mtg-deck-studio/import.zip
+    sudo -u mtgstudio /opt/mtg-deck-studio/venv/bin/python /opt/mtg-deck-studio/current/server_admin.py --data-dir /var/lib/mtg-deck-studio restore /var/lib/mtg-deck-studio/import.zip --replace --confirm-stopped
+    sudo systemctl start mtg-deck-studio
+Il ripristino verifica il database e conserva un backup del database
+precedente. Mantiene per default la password che hai appena scelto sul Pi;
+aggiungi --restore-auth solo se vuoi anche ripristinare deliberatamente
+le credenziali admin contenute nel backup. Il comando accetta anche il
+file studio.sqlite3 copiato con tutti i processi sorgente chiusi.
+La collezione, i mazzi, le preferenze e i dati salvati sono inclusi.
+Cache ricostruibili e sessioni attive non sono incluse (si effettua di
+nuovo il login). Non copiare un database SQLite live con un semplice cp.
+
+5. GESTIONE
+------------
+    systemctl status mtg-deck-studio
+    journalctl -u mtg-deck-studio -n 100 --no-pager
+    sudo systemctl restart mtg-deck-studio
+    sudo systemctl stop mtg-deck-studio
+    sudo systemctl start mtg-deck-studio
+    systemctl list-timers mtg-deck-studio-maintenance.timer
+    sudo systemctl start mtg-deck-studio-maintenance.service
+
+Il servizio parte al riavvio (systemd), si riavvia in caso di errore,
+ha un utente dedicato senza privilegi, filesystem di sistema protetto e
+dati scrivibili limitati alla directory persistente. Le credenziali e
+chiavi API non vengono incluse nel frontend.
+Ogni notte il timer esegue un backup SQLite online (ultimi 7 backup) e
+rimuove le anteprime più vecchie oltre un obiettivo di 512 MB; preserva
+file usati nell'ultima ora. Il limite cache è morbido. Copia periodicamente
+i backup su un altro supporto privato: la stessa SD non protegge dai guasti.
+Per cambiare password admin:
+    sudo systemctl stop mtg-deck-studio
+    sudo -u mtgstudio /opt/mtg-deck-studio/venv/bin/python /opt/mtg-deck-studio/current/web_server.py --raspberry-pi --data-dir /var/lib/mtg-deck-studio --reset-password --init-only
+    sudo systemctl start mtg-deck-studio
+
+Per aggiornare alla prossima release, estrai lo ZIP nuovo e ripeti
+sudo bash raspberry/install.sh. Il codice cambia, i dati e server.env no.
+Per tornare al codice precedente, ferma il servizio e cambia il link
+/opt/mtg-deck-studio/current alla directory desiderata in releases/
+solo se compatibile con il database (fai prima un backup).
+Nel web l'admin trova "Stato server" con versione, memoria del processo,
+spazio disco, dimensione database, worker e stato catalogo.
+
+6. OTTIMIZZAZIONI E LIMITI
+-------------------------
+- Waitress 4 thread HTTP invece di 8; massimo 32 connessioni e 24 sessioni.
+- Pool anteprime ridotti a 1 worker ciascuno, SQLite WAL, query offline
+  con filtro decodificate fino alla sola pagina richiesta.
+- Cache prezzi con massimo 4096 Oracle ID in memoria, database persistente
+  e regola dei 7 giorni ancora attiva. Scryfall API: intervallo minimo
+  di 0,25 s fra richieste avviate; su HTTP 429 sospensione temporanea.
+- Catalogo bulk Oracle e ristampe in streaming JSON; minimi prezzo
+  aggregati e upsert in blocchi da 250. L'import può durare minuti;
+  gli aggiornamenti completati a blocchi rimangono in caso di arresto,
+  mentre la data di sincronizzazione viene scritta solo al successo.
+- Calcoli power esterni e aggiornamento catalogo completo non vengono
+  eseguiti insieme sul profilo ridotto.
+- Limiti systemd: MemoryHigh=450M e MemoryMax=700M (protezione della RAM,
+  non un consumo misurato). Il carico reale dipende da catalogo, mazzi e
+  dispositivi. È pensato per uso personale/piccolo gruppo, non hosting
+  pubblico multiutente. Se compare un errore memoria, controlla i log;
+  non aumentare indiscriminatamente il limite.
+- Funzioni web attuali mantenute, incluse ricerca, collezione, mazzi tipici,
+  EDHREC, compare, tavolo test, Rule 0 e analisi. Servizi esterni devono
+  essere disponibili. MTG_EDHREC_ENABLED=0 in server.env disabilita
+  richieste live EDHREC, conservando cache e fallback ove disponibili.
+- ScryCheck e Otterly: chiavi opzionali nel file server.env, non nel codice.
+  EDH Power Level richiede Chromium/Playwright: componente NON installato
+  di default. Se desideri provarlo:
+    sudo bash /opt/mtg-deck-studio/current/raspberry/install-edhpower.sh
+  Sul Pi 3 con 1 GB il browser headless può risultare troppo pesante;
+  fai preferibilmente quel calcolo sul desktop. Non viene sostituito
+  con stime inventate. Su ARM64 disponibilità delle dipendenze e launch
+  effettivo dipendono dal sistema. Le integrazioni esistenti restano nel codice.
+
+7. ALTERNATIVA DOCKER (LINUX ARM64 / X86_64)
+------------------------------------------
+Installare Docker e Compose separatamente. La modalità nativa sul Pi 3
+è preferibile per minore overhead.
+    docker compose build
+    docker compose run --rm studio --init-only
+    docker compose up -d
+La porta host è pubblicata solo su 127.0.0.1:8000. Il volume mtg-data
+conserva il database. Nella directory del progetto crea un file .env
+(contenente soltanto configurazione necessaria, non condividere chiavi):
+    MTG_ALLOWED_HOSTS=localhost,127.0.0.1,nome-pi.nome-tailnet.ts.net
+Per Tailscale configura direttamente sul sistema host:
+    sudo tailscale serve --bg 8000
+    docker compose up -d
+Non usare lo script enable-remote.sh nativo con Docker.
+Le credenziali vengono inizializzate interattivamente, come nel servizio
+nativo. I backup e la pulizia cache NON hanno timer dentro il container:
+eseguire periodicamente (o pianificare sul sistema host):
+    docker compose exec studio /opt/venv/bin/python server_admin.py --data-dir /data backup --keep 7
+    docker compose exec studio /opt/venv/bin/python server_admin.py --data-dir /data prune-cache --max-mb 512
+Copiare i backup fuori dal volume. Non usare docker compose down -v se
+vuoi conservare i dati. Per aggiornare: docker compose build e up -d.
+
+DOCUMENTAZIONE UFFICIALE
+------------------------
+Raspberry Pi OS Lite e ARM64:
+https://www.raspberrypi.com/documentation/computers/os.html
+Tailscale Serve:
+https://tailscale.com/docs/features/tailscale-serve
+https://tailscale.com/docs/reference/tailscale-cli/serve
+Scryfall API limits:
+https://scryfall.com/docs/faqs/i-m-having-trouble-accessing-the-scryfall-api-or-i-m-blocked-17

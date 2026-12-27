@@ -1,0 +1,30 @@
+[Unit]
+Description=MTG Deck Studio Server Lite (Linux)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mtgstudio
+Group=mtgstudio
+WorkingDirectory=/opt/mtg-deck-studio/current
+EnvironmentFile=/etc/mtg-deck-studio/server.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/mtg-deck-studio/venv/bin/python /opt/mtg-deck-studio/current/web_server.py --profile server-lite --data-dir /var/lib/mtg-deck-studio --port 8000
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=mtg-deck-studio
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/mtg-deck-studio
+MemoryHigh=450M
+MemoryMax=700M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

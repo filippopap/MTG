@@ -1,5 +1,21 @@
-MTG DECK STUDIO — versione 4.12
+MTG DECK STUDIO — versione 4.14
 ============================
+
+NOVITÀ 4.14
+- Quattro profili: Desktop, Web Standard, Server Lite e Server Performance.
+- AvviaStudio.bat e studio_launcher.py per Windows/Linux; server privato portabile.
+- Installazione guidata Windows, venv dedicato, task pianificati con avvio al login o al boot con password Windows; nessun processo elevato.
+- Accesso remoto Tailscale Serve, backup giornalieri, pulizia cache, log rotanti, cambio profilo; riuso diretto database desktop.
+- Linux/Raspberry Pi/Docker rimangono supportati; --raspberry-pi e alias di server-lite.
+- Guida SERVER_WINDOWS.txt; collaudo Windows fisico necessario.
+
+NOVITÀ 4.13
+- Modalità Raspberry Pi Server: profilo leggero, server privato con accesso HTTPS via Tailscale Serve e avvio automatico systemd.
+- Installazione e aggiornamento guidati su Raspberry Pi OS Lite 64-bit, senza Node.js sul Raspberry: frontend Angular già compilato.
+- Catalogo Scryfall in streaming a blocchi; cache prezzi condivisa e limitata, meno thread e connessioni, backup SQLite e pulizia cache programmati.
+- Stato server nella web app; dati in una directory persistente separata; importazione del database desktop tramite backup.
+- Docker Compose opzionale per Linux, con porta pubblicata solo su localhost. Le modalità Windows desktop e web standard restano disponibili.
+- Consultare RASPBERRY_PI_SERVER.txt per installazione, accesso remoto, backup, recupero, limiti del Pi 3 B+ e funzionalità esterne opzionali.
 
 NOVITÀ 4.12
 - Aggiornamento automatico e mirato dei prezzi Cardmarket per le carte visibili: tutte e quattro le viste, collezione, ricerca, mazzo tipico e dettagli. Non serve aggiornare tutto il catalogo.

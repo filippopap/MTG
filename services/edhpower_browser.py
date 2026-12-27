@@ -19,14 +19,14 @@ def validate_response(raw,expected):
     return all(canonical(v["card"]) in known for zone in ("main","commanders") for v in expected[zone])
 def analyze(url,payload):
     try:from playwright.sync_api import sync_playwright
-    except ImportError as exc:raise ValueError("Installa il componente EDH Power Level con InstallaEDHPower.bat.") from exc
+    except ImportError as exc:raise ValueError("Installa il componente EDH Power Level: InstallaEDHPower.bat (desktop) o InstallaEDHPowerServerWindows.bat (server Windows) oppure raspberry/install-edhpower.sh sul Raspberry Pi.") from exc
     from services.power_scores import number
     with sync_playwright() as pw:
         opts={"headless":True}
         if os.environ.get("EDHPOWER_CHROMIUM_PATH"):opts["executable_path"]=os.environ["EDHPOWER_CHROMIUM_PATH"]
         if os.environ.get("HTTPS_PROXY"):opts["proxy"]={"server":os.environ["HTTPS_PROXY"]}
         try:browser=pw.chromium.launch(**opts)
-        except Exception as exc:raise ValueError("Chromium non disponibile. Esegui InstallaEDHPower.bat.") from exc
+        except Exception as exc:raise ValueError("Chromium non disponibile. Consulta la guida di installazione EDH Power Level per il tuo sistema.") from exc
         try:
             page=browser.new_page()
             page.route("**/*",lambda route:route.continue_() if route.request.resource_type not in ("image","font","media") and (route.request.url.startswith(SITE+"/") or route.request.url.startswith(API+"/") or route.request.url==API) else route.abort())

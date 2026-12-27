@@ -1,0 +1,8 @@
+**/node_modules
+**/__pycache__
+**/.angular
+.git
+*.zip
+*.sqlite*
+web_auth.json
+.env
