@@ -10,7 +10,7 @@ PUBLIC_ZONES=(FIELD,COMMAND,GRAVE,EXILE)
 class PracticeMatch:
     def __init__(self,name,fmt,entries):
         self.specs=[(name,fmt,list(entries))]
-        self.generation=0
+        self.generation=0;self.sources=[]
         self.reset()
     def _seat(self,index,spec):
         name,fmt,entries=spec
@@ -25,7 +25,7 @@ class PracticeMatch:
     def reset(self):
         self.generation+=1
         self.players=[self._seat(i,spec) for i,spec in enumerate(self.specs[:1])]
-        self.specs=self.specs[:1]
+        self.specs=self.specs[:1];self.sources=self.sources[:1]
         self.active_index=0;self.configured=False;self.opening=True
         self.first_turns=set();self.damage={};self.damage_names={};self.first_draw={}
     @property

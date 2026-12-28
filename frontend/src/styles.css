@@ -40,7 +40,7 @@ studio-art{position:relative}
 .expanded .lane-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}
 .expanded .lane-cards{--card-width:min(160px,max(28px,calc((100cqh - 12px)*.716)));height:100%}
 .expanded .piles{container-type:size}
-.expanded .pile-button{max-width:min(100%,max(22px,calc((100cqh - 48px)*.716)))}
+.expanded .pile-button{max-width:min(100%,max(22px,calc((100cqh - 32px)*.716)))}
 .expanded .life-strip .expand-toggle{padding:3px 8px;min-height:30px;font-size:12px}
 .gc-inline{color:#ffdc76;margin-left:4px}
 .deck-heading-main{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
@@ -244,3 +244,10 @@ studio-practice[hidden]{display:none!important}
 .expanded .selected-card-panel{flex:none;padding:4px;margin:3px 0}
 .expanded .selected-thumbnail{width:24px}.expanded .selected-card-panel .btn{min-height:26px;padding:3px 5px;font-size:10px}
 .copy-badge{position:absolute;right:4px;bottom:4px;background:#215b64ed;color:#d9ffff;border:1px solid #a1dcda;font-size:10px;padding:2px 4px;border-radius:4px;pointer-events:none}
+/* v4.21 — no action dots below piles, compact multi-select toolbar */
+.multi-hand-tools{display:inline-flex;align-items:center;gap:4px;padding:3px 5px;border:1px solid #568c88;border-radius:5px;background:#1a3e40;flex-wrap:wrap}
+.multi-hand-tools strong{color:var(--accent);font-size:11px;white-space:nowrap}
+.multi-hand-tools .btn{min-height:28px;padding:4px 6px;font-size:11px}
+.saved-game-list{display:flex;flex-direction:column;gap:8px}
+.saved-game-row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;padding:12px;background:#233242;border:1px solid var(--line);border-radius:6px}
+.saved-game-row .grow{min-width:170px}.saved-game-row strong{display:block;color:var(--accent);overflow-wrap:anywhere}

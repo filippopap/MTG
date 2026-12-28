@@ -1,6 +1,6 @@
 """Account-aware web companion sharing the desktop SQLite catalog and owner data."""
 from __future__ import annotations
-import argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
+import re, argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
 from collections import defaultdict, deque
 import atexit,sys,shutil
 from io import BytesIO
@@ -24,6 +24,7 @@ from shared.card_display import marketplace_links
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
 from practice.match import PracticeMatch, MAX_GHOSTS, PUBLIC_ZONES
+from practice.persistence import SaveStore
 from practice.options import load_automation, load_options, save_options
 from practice.tokens import token_specs, fetch_related, may_have_related
 from practice.metadata import hydrate_loyalty,resolve_token_art,apply_token_art
@@ -36,7 +37,7 @@ from core.version import VERSION
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
 ASSETS=Path(__file__).resolve().parents[1]/"web_dist"
-COOKIE="mtg_session"; TTL=12*3600; MAX_BODY=6*1024*1024
+COOKIE="mtg_session"; PRACTICE_COOKIE="mtg_practice_guest"; TTL=12*3600; MAX_BODY=6*1024*1024
 def credential(password):
     salt=secrets.token_hex(16)
     return {"salt":salt,"hash":hash_password(password,salt)}
@@ -112,13 +113,19 @@ class GhostSetup(BaseModel):
     decks:list[int]=Field(default_factory=list,max_length=MAX_GHOSTS)
     slots:list[GhostSlot]|None=Field(None,max_length=MAX_GHOSTS)
 
+class PracticeSaveForm(BaseModel):
+    name:str=Field(min_length=1,max_length=100)
+    selected:list[int]=Field(default_factory=list,max_length=100)
+    faces:dict[int,int]=Field(default_factory=dict,max_length=1000)
+    draft:list[GhostSlot]=Field(default_factory=list,max_length=MAX_GHOSTS)
+
 def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True):
     api=api or Scryfall(interval=profile.request_interval,cache_limit=profile.price_cache_limit)
     if isinstance(api,Scryfall):api.price_db=db
     legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api,workers=profile.preview_workers)
     spellbook=Spellbook(db.path.parent/"spellbook_cache")
-    power_scores=PowerScores(db)
+    power_scores=PowerScores(db);saved_games=SaveStore(db)
     app=Flask(__name__,static_folder=None)
     app.config["MAX_CONTENT_LENGTH"]=MAX_BODY
     if allowed_hosts:app.config["TRUSTED_HOSTS"]=allowed_hosts
@@ -146,6 +153,12 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         sessions[key]=(time.monotonic()+TTL,account)
         g.session_key=key;g.account=account;g.new_token=token
     def scope():return "owner" if g.account and g.account in (owner_name,linked_owner) else "user:"+g.account if g.account else "common"
+    def save_owner():
+        if g.account:return "account:"+g.account
+        token=request.cookies.get(PRACTICE_COOKIE,"")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
+            token=secrets.token_urlsafe(32);g.new_practice_token=token
+        return "guest:"+hashlib.sha256(token.encode()).hexdigest()
     def prefs():return Preferences(db,scope(),guest_prefs.setdefault(g.session_key,{}) if not g.account else {})
     def store():return legacy_store if scope()=="owner" else AccountCollection(db,scope())
     def require_account():
@@ -181,6 +194,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if path=="/healthz":response.headers["Cache-Control"]="no-store"
         if path.startswith(("/main-","/styles-","/polyfills-")) and response.status_code==200:response.headers["Cache-Control"]="public, max-age=31536000, immutable"
         if getattr(g,"new_token",None):response.set_cookie(COOKIE,g.new_token,max_age=TTL,httponly=True,secure=secure,samesite="strict",path="/")
+        if getattr(g,"new_practice_token",None):response.set_cookie(PRACTICE_COOKIE,g.new_practice_token,max_age=365*24*3600,httponly=True,secure=secure,samesite="strict",path="/")
         return response
     @app.errorhandler(WerkzeugHTTPException)
     def http_error(exc):return jsonify(detail=exc.description),exc.code
@@ -654,15 +668,15 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return {"deck":entries_payload(did),**result}
     @register(app,"POST","/api/decks/{did}/practice")
     def practice(did:int,request:Request):
-        d=deck(did);return start_game(d,db.deck_entries(did))
+        d=deck(did);return start_game(d,db.deck_entries(did),{"deck":did})
     @register(app,"POST","/api/practice/typical")
     def practice_typical(data:TypicalPractice):
-        d=load_typical(edhrec,db,api,[card(cid) for cid in data.commanders]);return start_game(d,d["entries"])
-    def start_game(d,e):
+        d=load_typical(edhrec,db,api,[card(cid) for cid in data.commanders]);return start_game(d,d["entries"],{"commanders":data.commanders})
+    def start_game(d,e,source):
         if sum(q for _,z,q in e if z in ("Mazzo","Comandante"))>1000:raise ValueError("Troppe carte per la prova.")
         e,missing=hydrate_loyalty(db,api,e)
         with lock:
-            game=PracticeMatch(d["name"],d.get("format","Commander"),e);game.active.loyalty_missing=missing;games[session_key(request)]=(d.get("id"),game)
+            game=PracticeMatch(d["name"],d.get("format","Commander"),e);game.active.loyalty_missing=missing;game.sources=[source];games[session_key(request)]=(d.get("id"),game)
             return game_state(game)
     @register(app,"POST","/api/practice/ghosts")
     def configure_ghosts(data:GhostSetup,request:Request):
@@ -685,12 +699,50 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             specs.append((d["name"],d.get("format","Commander"),e))
         with lock:
             if not games.get(key) or games[key][1] is not game or game.generation!=generation:raise ValueError("Il tavolo è cambiato. Ripeti la configurazione.")
-            game.configure(specs)
+            game.configure(specs);game.sources=[*game.sources[:1],*[slot.model_dump(exclude_none=True) for slot in slots]]
             return game_state(game)
     def game_state(g):
         def public(i,p):
             return {"id":f"p{i}","label":g.label(i),"deck_name":p.deck_name,"life":p.player_life,"hand":len(p.zones[HAND]),"library":len(p.zones[LIBRARY]),"grave":len(p.zones["Cimitero"]),"exile":len(p.zones["Esilio"]),"commander_damage":g.received_commander_damage(i),"zones":{z:[{**dataclasses.asdict(x),"controller_index":i if z==FIELD else None} for x in p.zones[z]] for z in PUBLIC_ZONES}}
         return {"battlefields":{str(i):[{"uid":p.uid,"owner":o,"x":x,"y":y,"offset":n} for o,p,x,y,n in g.battlefield_view(i)] for i in range(len(g.players))},"configured":g.configured,"opening":g.opening,"active_label":g.active_label,"active_index":g.active_index,"players":len(g.players),"opponents":[public(i,p) for i,p in g.public_players()],"next_label":g.label((g.active_index+1)%len(g.players)),"active_commander_damage":g.received_commander_damage(g.active_index),"deck_name":g.deck_name,"deck_format":g.deck_format,"last_roll":g.last_roll,"loyalty_missing":getattr(g,"loyalty_missing",[]),"turn":g.turn,"phase":g.phase,"mulligans":g.mulligans,"bottom_due":g.bottom_due,"player_life":g.player_life,"ghost_life":g.ghost_life,"mana":g.mana,"library":len(g.zones[LIBRARY]),"land_plays":g.land_plays,"zones":{z:[{**dataclasses.asdict(p),"controller_index":g.active_index if z==FIELD else None,"token_choices":g.token_choices.get(p.uid,token_specs(p.card) if p.card.get("oracle") else [])} for p in items] for z,items in g.zones.items() if z!=LIBRARY},"log":g.log[-300:],"options":load_options(prefs()),"lanes":FIELD_LANES}
+    # Persist only explicit saves: do not expose hidden cards or RNG through the API.
+    @register(app,"GET","/api/practice/saves")
+    def list_practice_saves():
+        return {"saves":saved_games.list(save_owner()),"guest":not bool(g.account)}
+    def save_practice(data,sid=None):
+        owner=save_owner()
+        with lock:
+            current=games.get(session_key(request))
+            if not current:raise HTTPException(404,"Avvia un test mazzo.")
+            _,match=current
+            visible={p.uid:p for z,items in match.active.zones.items() if z!=LIBRARY for p in items}
+            selected=list(dict.fromkeys(uid for uid in data.selected if uid in visible))
+            faces={uid:face for uid,face in data.faces.items() if uid in visible and 0<=face<max(1,len(visible[uid].card.get("images") or []))}
+            draft=[slot.model_dump(exclude_none=True) for slot in data.draft] if not match.configured else []
+            info=saved_games.save(owner,data.name,match,{"selected":selected,"faces":faces,"draft":draft},load_options(prefs()),sid)
+            if info is None:raise HTTPException(404,"Salvataggio non trovato.")
+            return info
+    @register(app,"POST","/api/practice/saves",status=201)
+    def create_practice_save(data:PracticeSaveForm):return save_practice(data)
+    @register(app,"PUT","/api/practice/saves/{sid}")
+    def update_practice_save(sid:str,data:PracticeSaveForm):return save_practice(data,sid)
+    @register(app,"POST","/api/practice/saves/{sid}/resume")
+    def resume_practice_save(sid:str):
+        with lock:
+            result=saved_games.load(save_owner(),sid)
+            if result is None:raise HTTPException(404,"Salvataggio non trovato.")
+            info,match,view,options=result
+            # The save is an independent snapshot, even if the original deck
+            # has subsequently been edited or removed from the catalog.
+            save_options(prefs(),options)
+            sources=[{**src,"name":match.specs[i][0],"format":match.specs[i][1]} for i,src in enumerate(match.sources) if i<len(match.specs)]
+            state=game_state(match)
+            games[session_key(request)]=(sources[0].get("deck") if sources else None,match)
+            return {"save":info,"game":state,"sources":sources,"view":view}
+    @register(app,"DELETE","/api/practice/saves/{sid}")
+    def delete_practice_save(sid:str):
+        if not saved_games.delete(save_owner(),sid):raise HTTPException(404,"Salvataggio non trovato.")
+        return {"deleted":True}
     @register(app,"GET","/api/practice/zone")
     def practice_zone(request:Request,zone:str=Query(...,max_length=30)):
         with lock:

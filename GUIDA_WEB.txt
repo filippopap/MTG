@@ -426,3 +426,12 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.19: cambio di controllo tramite menu o drag & drop, zone di destinazione del proprietario originale, nomi facoltativi sovrapposti all’immagine e indicatore del proprietario.
 
 4.20: pressione prolungata (circa 500 ms e rilascio) per dettagli e ruling; menu contestuale tramite click destro o ⋯. Partita mantenuta durante la navigazione interna. Selezione multipla in mano, blocco random in cima/fondo, posizione precisa (1 = estremità), segnalini preimpostati e custom, crea pedina copia.
+
+4.21: apri Tavolo di prova > Salva partita, scegli nome e Salva. Per
+riprendere dopo la riapertura, effettua l'accesso con lo stesso account,
+poi Tavolo di prova > Partite salvate > Riprendi. L'ospite usa lo stesso
+browser e indirizzo server senza cancellare il cookie dei salvataggi.
+Il salvataggio è manuale e include la partita completa, non solo il mazzo.
+Prima di riprendere uno slot sopra una partita attiva, verifica di aver
+salvato le modifiche. I menu delle pile si aprono con tasto destro/long tap.
+Seleziona più carte con CTRL + click (o Opzioni > CTRL persistente).

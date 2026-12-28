@@ -57,7 +57,7 @@ class PracticeOptionsTests(unittest.TestCase):
             self.assertTrue(saved["show_mana"]);self.assertTrue(saved["show_actions"])
             # Updating automation (including legacy API clients) does not erase visual preferences.
             save_options(DB(path),{"auto_draw":True})
-            self.assertEqual(load_display(db),{"show_mana":True,"show_actions":True,"show_card_names":True})
+            self.assertEqual(load_display(db),{"show_mana":True,"show_actions":True,"show_card_names":True,"ctrl_persistent":False})
             save_options(db,{"show_mana":False,"show_actions":False})
             self.assertEqual(load_display(DB(path)),DEFAULT_DISPLAY)
             db.write("UPDATE meta SET value=? WHERE key=?",('{"show_mana":"true","show_actions":1}',DISPLAY_META_KEY))

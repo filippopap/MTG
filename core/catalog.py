@@ -41,6 +41,8 @@ class DB:
             CREATE TABLE IF NOT EXISTS web_deck_owner(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE,scope TEXT NOT NULL,editor_key TEXT);
             CREATE TABLE IF NOT EXISTS web_collection(owner TEXT,lot_id TEXT,card_id TEXT REFERENCES cards(id),qty INTEGER CHECK(qty>0),details TEXT,PRIMARY KEY(owner,lot_id));
             CREATE INDEX IF NOT EXISTS web_collection_card ON web_collection(owner,card_id);
+            CREATE TABLE IF NOT EXISTS practice_saves(id TEXT PRIMARY KEY,owner TEXT NOT NULL,name TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,summary TEXT NOT NULL,snapshot TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS practice_saves_owner ON practice_saves(owner,updated);
             """)
             # A pre-4.11 quote concerns only one printing. Keep it as exact-print
             # metadata but exclude it from the new Oracle-wide catalog valuations.
@@ -241,7 +243,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.20 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.21 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)

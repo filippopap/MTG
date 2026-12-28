@@ -1,5 +1,28 @@
-MTG DECK STUDIO — versione 4.20
+MTG DECK STUDIO — versione 4.21
 ============================
+
+NOVITÀ 4.21
+- Web: Salva partita e Partite salvate (fino a 30 slot per account/browser).
+  Salva manualmente, aggiorna uno slot o crea una copia; Riprendi ripristina
+  il match anche dopo la chiusura del browser o il riavvio del server.
+  La partita contiene tutte le zone (ordine dei grimori e mani), Ghost,
+  turni, punti vita, segnalini, TAP, controllo/proprietà, gruppi/assegnazioni,
+  pedine, registro e stato del generatore casuale. Il DB SQLite conserva
+  il salvataggio indipendentemente da eventuali modifiche ai mazzi.
+- Account: i salvataggi sono privati e accessibili dopo nuovo login.
+  Ospiti: cookie privato persistente di un anno, stesso browser e stesso
+  indirizzo server; cancellare i cookie impedisce di ritrovare tali slot.
+  Non è un autosalvataggio: usa Salva partita prima di chiudere.
+- Selezione multipla in mano solo CTRL + click di default; click semplice
+  seleziona la nuova carta e deseleziona le altre. Opzioni / CTRL persistente
+  consente di alternare selezione senza il tasto CTRL, utile su touchscreen.
+- Azioni per più carte nella toolbar subito dopo Scarta random, prima delle
+  dimensioni del campo; rimosse le ellissi sotto grimorio/cimitero/esilio.
+  Menu delle tre pile con click destro o pressione prolungata; click breve
+  mantiene pesca/consultazione. Long press sulle singole carte: ruling.
+- Anche il desktop usa la preferenza CTRL persistente; salvataggi web nel
+  database dati esistente, inclusi nei backup del server. Nessuna modifica
+  alla configurazione dell'hosting.
 
 NOVITÀ 4.20
 - Web: tieni premuta una carta per circa mezzo secondo e rilascia per aprire

@@ -7,7 +7,7 @@ export class ContextDirective implements OnDestroy {
  @Input({transform:booleanAttribute}) studioContext=true;
  @Input({transform:booleanAttribute}) studioHold=false;
  @HostBinding("attr.data-card-hold") get holdMarker(){return this.studioHold?"":null}
- @Output() holdAction=new EventEmitter<void>();
+ @Output() holdAction=new EventEmitter<{clientX:number;clientY:number}>();
  @Output() contextAction=new EventEmitter<{clientX:number;clientY:number}>();
  private timer:any;private start?:{x:number;y:number;id:number};private armed=false;private lastTouch=0;
  private cleanupClick?:()=>void;
@@ -26,7 +26,7 @@ export class ContextDirective implements OnDestroy {
   const cleanup=()=>{clearTimeout(deadline);document.removeEventListener('click',block,true);document.removeEventListener('pointerdown',cleanup,true);this.cleanupClick=undefined};
   const block=(ev:MouseEvent)=>{ev.preventDefault();ev.stopImmediatePropagation();cleanup()};
   this.cleanupClick=cleanup;document.addEventListener('click',block,true);document.addEventListener('pointerdown',cleanup,true);deadline=setTimeout(cleanup,700);
-  if(this.studioHold)this.holdAction.emit();else this.contextAction.emit({clientX:e.clientX,clientY:e.clientY});
+  if(this.studioHold)this.holdAction.emit({clientX:e.clientX,clientY:e.clientY});else this.contextAction.emit({clientX:e.clientX,clientY:e.clientY});
  }
  @HostListener('pointercancel') @HostListener('pointerleave') @HostListener('dragstart') end(){this.cancel()}
  @HostListener('contextmenu',['$event']) menu(e:MouseEvent){

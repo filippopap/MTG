@@ -24,7 +24,7 @@ def save_automation(db,settings):
 
 # Visibility is independent from automation, but both clients use the same
 # SQLite settings and the same migration defaults.
-DEFAULT_DISPLAY={"show_mana":False,"show_actions":False,"show_card_names":True}
+DEFAULT_DISPLAY={"show_mana":False,"show_actions":False,"show_card_names":True,"ctrl_persistent":False}
 DISPLAY_META_KEY="practice_display"
 
 def normalize_display(value):

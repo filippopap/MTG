@@ -202,8 +202,8 @@ class CardLane(ttk.Frame):
             self.board.hide_hover();self.pressed=None;self.press_xy=None;self.dragging=False
             self.board.do(self.board.game.counter,*control);return "break"
         self.board.hide_hover();uid=self.hit(e.x,e.y);self.press_xy=(e.x_root,e.y_root);self.pressed=uid;self.dragging=False
-        if uid is not None:self.start_hold(uid);self.board.select_uid(uid,toggle=bool(e.state&0x0005))
-        elif not e.state&0x0005:self.board.selected_ids=[];self.board.draw_lanes();self.board.update_opening()
+        if uid is not None:self.start_hold(uid);self.board.select_uid(uid,toggle=bool(e.state&0x0004) or (self.zone==HAND and self.board.ctrl_persistent.get()))
+        elif not e.state&0x0004:self.board.selected_ids=[];self.board.draw_lanes();self.board.update_opening()
     def drag(self,e):
         if self.press_xy and abs(e.x_root-self.press_xy[0])+abs(e.y_root-self.press_xy[1])>9:self.hold_uid=None
         if self.pressed is None or self.press_xy is None:return
@@ -372,7 +372,7 @@ class VisualTestWindow(TextTestWindow):
     def build(self,name,fmt):
         self.art=ArtCache(self,self.app.preview_service,self.art_updated,self.art_progress)
         self.field_width=tk.IntVar(value=load_field_width(self.app.db));self.card_size=tk.IntVar(value=DEFAULT_CARD);self.auto_fit=tk.BooleanVar(value=True);self.fit_job=None;self.ruling_window=None
-        prefs=load_display(self.app.db);self.show_mana=tk.BooleanVar(value=prefs["show_mana"]);self.show_actions=tk.BooleanVar(value=prefs["show_actions"]);self.show_card_names=tk.BooleanVar(value=prefs["show_card_names"])
+        prefs=load_display(self.app.db);self.show_mana=tk.BooleanVar(value=prefs["show_mana"]);self.show_actions=tk.BooleanVar(value=prefs["show_actions"]);self.show_card_names=tk.BooleanVar(value=prefs["show_card_names"]);self.ctrl_persistent=tk.BooleanVar(value=prefs["ctrl_persistent"])
         header=self.frame(self,10);header.pack(fill="x",padx=8,pady=(8,3))
         top=self.frame(header);top.pack(fill="x")
         ttk.Label(top,text="Tavolo di prova",style="Hero.TLabel").pack(side="left")
@@ -497,7 +497,7 @@ class VisualTestWindow(TextTestWindow):
         first=tk.BooleanVar(win,value=self.draw_first.get());draw=tk.BooleanVar(win,value=self.auto_draw.get())
         free=tk.BooleanVar(win,value=self.free_mulligan.get());fit=tk.BooleanVar(win,value=self.auto_fit.get())
         size=tk.IntVar(win,value=self.current_size());field_width=tk.IntVar(win,value=self.field_width.get())
-        show_mana=tk.BooleanVar(win,value=self.show_mana.get());show_actions=tk.BooleanVar(win,value=self.show_actions.get());show_names=tk.BooleanVar(win,value=self.show_card_names.get())
+        show_mana=tk.BooleanVar(win,value=self.show_mana.get());show_actions=tk.BooleanVar(win,value=self.show_actions.get());show_names=tk.BooleanVar(win,value=self.show_card_names.get());ctrl_persistent=tk.BooleanVar(win,value=self.ctrl_persistent.get())
         automation=ttk.LabelFrame(f,text="Automazioni di gioco",padding=12);automation.pack(fill="x",pady=(0,12))
         check=ttk.Checkbutton(automation,text="Pesca automaticamente quando clicco Tieni mano",variable=first);check.pack(anchor="w")
         if self.game.turn:check.state(["disabled"])
@@ -512,6 +512,7 @@ class VisualTestWindow(TextTestWindow):
         ttk.Checkbutton(display,text="Mostra barra mana manuale",variable=show_mana).pack(anchor="w",pady=(5,0))
         ttk.Checkbutton(display,text="Mostra barra azioni carta (Gioca, TAP/STAP, Sposta…)",variable=show_actions).pack(anchor="w",pady=(5,0))
         ttk.Checkbutton(display,text="Mostra nomi sovrapposti alle carte sul campo",variable=show_names).pack(anchor="w",pady=(5,0))
+        ttk.Checkbutton(display,text="CTRL persistente (selezione multipla in mano)",variable=ctrl_persistent).pack(anchor="w",pady=(5,0))
         ttk.Label(display,text="Le azioni restano disponibili con il tasto destro sulle carte.",style="Muted.TLabel",wraplength=460).pack(anchor="w",pady=(4,0))
         row=self.frame(display);row.pack(fill="x",pady=(8,0))
         ttk.Label(row,text="Altezza carte altre zone (px)").pack(side="left",padx=(0,8))
@@ -526,12 +527,12 @@ class VisualTestWindow(TextTestWindow):
                 height=size.get()
                 if not MIN_ZOOM<=height<=MAX_ZOOM:raise ValueError
             except (ValueError,tk.TclError):messagebox.showinfo("Dimensioni","Altezza 100–340 px; campo 40–340 px oppure 0.",parent=win);return
-            prefs={"draw_first":first.get(),"auto_draw":draw.get(),"free_mulligan":free.get(),"show_mana":show_mana.get(),"show_actions":show_actions.get(),"show_card_names":show_names.get()}
+            prefs={"draw_first":first.get(),"auto_draw":draw.get(),"free_mulligan":free.get(),"show_mana":show_mana.get(),"show_actions":show_actions.get(),"show_card_names":show_names.get(),"ctrl_persistent":ctrl_persistent.get()}
             try:save_options(self.app.db,prefs);save_field_width(self.app.db,width);self.field_width.set(width)
             except Exception as e:
                 messagebox.showerror("Opzioni",f"Impossibile salvare le preferenze: {e}",parent=win);return
             self.draw_first.set(prefs["draw_first"]);self.auto_draw.set(prefs["auto_draw"]);self.free_mulligan.set(prefs["free_mulligan"])
-            self.auto_fit.set(fit.get());self.show_mana.set(show_mana.get());self.show_actions.set(show_actions.get());self.show_card_names.set(show_names.get());self.names_button.configure(text="Nomi: "+("Sì" if show_names.get() else "No"));win.destroy()
+            self.auto_fit.set(fit.get());self.show_mana.set(show_mana.get());self.show_actions.set(show_actions.get());self.show_card_names.set(show_names.get());self.ctrl_persistent.set(ctrl_persistent.get());self.names_button.configure(text="Nomi: "+("Sì" if show_names.get() else "No"));win.destroy()
             self.sync_toolbars();self.update_idletasks()
             if self.auto_fit.get():self.fit_now()
             else:self.apply_zoom(height)
@@ -540,7 +541,7 @@ class VisualTestWindow(TextTestWindow):
             if not self.game.turn:first.set(DEFAULT_AUTOMATION["draw_first"])
             draw.set(DEFAULT_AUTOMATION["auto_draw"])
             if not self.game.turn and not self.game.mulligans:free.set(DEFAULT_AUTOMATION["free_mulligan"])
-            fit.set(True);size.set(DEFAULT_CARD);field_width.set(0);show_mana.set(DEFAULT_DISPLAY["show_mana"]);show_actions.set(DEFAULT_DISPLAY["show_actions"]);show_names.set(DEFAULT_DISPLAY["show_card_names"])
+            fit.set(True);size.set(DEFAULT_CARD);field_width.set(0);show_mana.set(DEFAULT_DISPLAY["show_mana"]);show_actions.set(DEFAULT_DISPLAY["show_actions"]);show_names.set(DEFAULT_DISPLAY["show_card_names"]);ctrl_persistent.set(DEFAULT_DISPLAY["ctrl_persistent"])
         buttons=self.frame(f);buttons.pack(fill="x")
         self.btn(buttons,"Ripristina predefinite",defaults).pack(side="left")
         self.btn(buttons,"Applica e salva",apply,True).pack(side="right")
@@ -596,7 +597,7 @@ class VisualTestWindow(TextTestWindow):
             else:
                 z,_=self.game.locate(uid)
                 self.selected_ids=[i for i in self.selected_ids if self.game.locate(i)[0]==z]+[uid]
-        elif force or uid not in self.selected_ids:self.selected_ids=[uid]
+        else:self.selected_ids=[uid]
         self.draw_lanes();self.update_opening()
     def open_ruling(self,uid):
         self.hide_hover()

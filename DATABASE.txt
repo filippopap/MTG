@@ -236,3 +236,11 @@ deck_folders(id, name, scope, editor_key): scope owner / user:<username> / commo
 deck_folder_map(deck_id, folder_id): una cartella per mazzo, associazione opzionale; eliminando una cartella si rimuove solo la mappa, non il mazzo.
 Non modificare manualmente scope/editor_key di cartelle o mappe senza controllare web_deck_owner.
 Preferenze: meta dashboard:view (desktop), web_view:dashboard (web con prefisso account, ove applicabile).
+
+4.21 — practice_saves
+---------------------
+Tabella creata automaticamente al primo avvio, nessuna migrazione manuale:
+id, owner, name, created, updated, summary, snapshot (JSON versionato).
+Contiene anche zone private e ordine dei grimori: non esportare o condividere
+il DB con persone non autorizzate. I backup completi SQLite includono
+questi salvataggi; non cancellare la cartella dati durante gli aggiornamenti.
