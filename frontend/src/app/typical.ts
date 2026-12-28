@@ -36,6 +36,6 @@ export class Typical implements OnInit{
  async refreshPrices(){const d=this.data;await this.ui.refreshCards(d.entries);if(this.data===d)this.load()}
  layoutField(k:string,v:string){this.ui.run(async()=>{await this.ui.api("/typical/layout","PUT",{...this.data.layout,[k]:v,columns:this.data.columns});this.load()})}
  load(force=false){const commanders=this.ids,key=commanders.join();if(!key||this.loadingKey===key&&!force)return;const seq=++this.seq;this.loadingKey=key;this.ui.run(async()=>{try{this.ui.toast('Caricamento mazzo tipico…');const r=await this.ui.api('/typical'+params({commanders,force}));if(seq===this.seq)this.data=r}finally{if(seq===this.seq)this.loadingKey=''}})}
- test(){this.ui.practiceCommanders.set(this.ids);this.ui.deck.set(null);this.ui.navigate("practice")}
+ test(){this.ui.requestPractice({commanders:this.ids})}
  save(){const d=this.data;this.ui.form(this.ui.auth()?'Salva nei miei mazzi':'Salva nei mazzi comuni',[{key:'name',label:'Nome del mazzo'}],{name:d.name},async v=>{await this.ui.api('/typical/save','POST',{name:v.name,entries:d.entries.map(e=>({card_id:e.card.id,zone:e.zone,quantity:e.quantity}))});this.ui.close();this.ui.toast('Mazzo salvato nella Dashboard')})}
 }

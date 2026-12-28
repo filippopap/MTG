@@ -17,12 +17,12 @@ export function detailRows(rows:any[]){return rows.flatMap(e=>e.partners?.length
 export function price(c:any,foil=false){const n=foil?c?.price_foil_eur:c?.price_eur;return n==null||n===''?'—':Number(n).toLocaleString('it-IT',{style:'currency',currency:'EUR'})}
 export function params(values:Record<string,any>){const q=new URLSearchParams();for(const [k,v] of Object.entries(values)){if(v==null)continue;for(const x of Array.isArray(v)?v:[v])q.append(k,String(x))}return '?'+q.toString()}
 export function matches(e:any,q:string){return (e.card?.name+' '+(e.card?.type||'')).toLowerCase().includes(q.toLowerCase())}
-export interface MenuItem {label:string;run:()=>any;disabled?:boolean;danger?:boolean}
+export interface MenuItem {label:string;run?:()=>any;children?:MenuItem[];disabled?:boolean;danger?:boolean}
 export interface Field {key:string;label:string;type?:'text'|'number'|'select'|'checkbox'|'textarea';values?:string[];min?:number;max?:number}
 interface Dialog {sequence?:any[];title:string;kind:'template'|'form'|'detail';template?:TemplateRef<any>;data?:any;fields?:Field[];submit?:(v:any)=>any;submitLabel?:string}
 @Injectable({providedIn:'root'})
 export class Studio {
- version=signal(VERSION);profile=signal("standard");guests=signal(true);registration=signal(true);auth=signal(false); user=signal(""); owner=signal(false); expanded=signal(false); practiceCommanders=signal<string[]>([]); ready=signal(false); busy=signal(0); notice=signal(''); error=signal(false);
+ version=signal(VERSION);profile=signal("standard");guests=signal(true);registration=signal(true);auth=signal(false); user=signal(""); owner=signal(false); expanded=signal(false); practiceCommanders=signal<string[]>([]); practiceMounted=signal(false); practiceRequest=signal<{deck?:number;commanders?:string[]}|null>(null); ready=signal(false); busy=signal(0); notice=signal(''); error=signal(false);
  page=signal('dashboard'); folders=signal<any[]>([]); researchSeed=signal<any>(null); typicalSeed=signal<any[]>([]); catalogCards=signal<Record<string,any>>({}); historyBack=signal<any[]>([]); historyForward=signal<any[]>([]); deck=signal<any>(null); deckList=signal<any[]>([]); catalog=signal(0);
  dialogs=signal<Dialog[]>([]); menu=signal<{x:number;y:number;title:string;items:MenuItem[]}|null>(null);
  preview=signal<{card:any;x:number;y:number}|null>(null);
@@ -32,7 +32,7 @@ export class Studio {
   try{
    const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'X-MTG-Request':'1',...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:JSON.stringify(data??{})})});
    const result=await res.json().catch(()=>({detail:'Risposta del server non valida.'}));
-   if(!res.ok){if(res.status===401&&path!=='/login'&&path!=='/register'){this.auth.set(false);this.owner.set(false);this.dialogs.set([]);this.menu.set(null);if(!this.guests())this.navigate('login',false)}throw Error(result.detail||'Operazione non riuscita')}
+   if(!res.ok){if(res.status===401&&path!=='/login'&&path!=='/register'){this.auth.set(false);this.owner.set(false);this.practiceMounted.set(false);this.practiceRequest.set(null);this.dialogs.set([]);this.menu.set(null);if(!this.guests())this.navigate('login',false)}throw Error(result.detail||'Operazione non riuscita')}
    return result;
   }finally{if(!background)this.busy.update(n=>Math.max(0,n-1))}
  }
@@ -40,13 +40,14 @@ export class Studio {
  toast(message:string,error=false){this.notice.set(message);this.error.set(error);clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>this.notice.set(''),6000)}
  private session(s:any){if(s.version)this.version.set(s.version);this.profile.set(s.profile||"standard");this.guests.set(s.guests!==false);this.registration.set(s.registration!==false);this.auth.set(s.authenticated);this.user.set(s.username||'');this.owner.set(!!s.owner)}
  async init(){await this.run(async()=>{this.session(await this.api('/session'));if(this.auth()||this.guests())await this.loadDecks();else this.navigate('login',false)});this.ready.set(true)}
- async login(username:string,password:string,register=false){this.session(await this.api(register?'/register':'/login','POST',{username,password}));this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate('dashboard',false);await this.loadDecks()}
- async logout(){await this.run(async()=>{this.session(await this.api('/logout','POST'));this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate(this.guests()?'dashboard':'login',false);if(this.guests())await this.loadDecks();else this.deckList.set([])})}
+ async login(username:string,password:string,register=false){this.session(await this.api(register?'/register':'/login','POST',{username,password}));this.practiceMounted.set(false);this.practiceRequest.set(null);this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate('dashboard',false);await this.loadDecks()}
+ async logout(){await this.run(async()=>{this.session(await this.api('/logout','POST'));this.practiceMounted.set(false);this.practiceRequest.set(null);this.deck.set(null);this.catalogCards.set({});this.historyBack.set([]);this.historyForward.set([]);this.researchSeed.set(null);this.typicalSeed.set([]);this.navigate(this.guests()?'dashboard':'login',false);if(this.guests())await this.loadDecks();else this.deckList.set([])})}
  private snapshot(){return {page:this.page(),deck:this.deck(),research:this.researchSeed(),typical:this.typicalSeed(),practice:this.practiceCommanders()}}
  private detailSequence:any[]=[];
  setDetailSequence(rows:any[],e:any){this.detailSequence=detailRows(rows)}
  sequenceFor(e:any){return this.detailSequence.some(x=>detailKey(x)===detailKey(e))?this.detailSequence:[e]}
- navigate(page:string,record=true){if(!this.guests()&&!this.auth())page='login';this.detailSequence=[];if(record&&page!==this.page()){this.historyBack.update(a=>[...a,this.snapshot()].slice(-30));this.historyForward.set([])}this.expanded.set(false);this.menu.set(null);this.preview.set(null);this.dialogs.set([]);this.page.set(page);window.scrollTo(0,0)}
+ navigate(page:string,record=true){if(!this.guests()&&!this.auth())page='login';this.detailSequence=[];if(record&&page!==this.page()){this.historyBack.update(a=>[...a,this.snapshot()].slice(-30));this.historyForward.set([])}this.expanded.set(false);this.menu.set(null);this.preview.set(null);this.dialogs.set([]);if(page==='practice')this.practiceMounted.set(true);this.page.set(page);window.scrollTo(0,0)}
+ requestPractice(request:{deck?:number;commanders?:string[]}){this.practiceRequest.set(request);this.navigate("practice")}
  back(){this.restore(this.historyBack,this.historyForward)}
  forward(){this.restore(this.historyForward,this.historyBack)}
  private restore(from:any,to:any){const a=from();if(!a.length)return;const x=a[a.length-1];to.update((v:any[])=>[...v,this.snapshot()]);from.set(a.slice(0,-1));this.deck.set(x.deck);this.researchSeed.set(x.research);this.typicalSeed.set(x.typical);this.practiceCommanders.set(x.practice);this.navigate(x.page,false)}
@@ -55,7 +56,7 @@ export class Studio {
  cardLinks(e:any):MenuItem[]{const c=e.card||e;return [...(c?.id&&!c.unresolved&&!c.is_token?[{label:"Ricerca carta",run:()=>this.openResearch(c)},{label:"Aggiorna dati carta",run:()=>this.refreshCards([e])}]:[]),...(e.partners?.length&&e.partners.every(canCommand)?[{label:"Mazzo tipico (Partner)",run:()=>this.openTypical(e.partners)}]:canCommand(c)?[{label:"Mazzo tipico",run:()=>this.openTypical([c])}]:[])]}
  pricePatches=signal<Record<string,any>>({});
  private watchedPrices=new Map<Element,()=>any[]>();private visiblePrices=new Set<Element>();private priceObserver?:IntersectionObserver;private priceTimer:any;private priceInterval:any;private priceBusy=false;private priceRetry=new Map<string,number>();
- currentCard(c:any){if(!c?.id||c._partner_pair)return c;const n=this.catalogCards()[c.id];const base=n&&(!c.printing_id||c.printing_id===n.printing_id)?n:c;const p=this.pricePatches()[c.id];return p&&(Number(p.market_checked_at||0)>=Number(base.market_checked_at||0)||base.price_scope!=='oracle_min_positive')?{...base,...p}:base}
+ currentCard(c:any){if(!c?.id||c._partner_pair||c.is_token)return c;const n=this.catalogCards()[c.id];const base=n&&(!c.printing_id||c.printing_id===n.printing_id)?n:c;const p=this.pricePatches()[c.id];return p&&(Number(p.market_checked_at||0)>=Number(base.market_checked_at||0)||base.price_scope!=='oracle_min_positive')?{...base,...p}:base}
  watchPrice(el:Element,cards:()=>any[]){
   if(!this.priceObserver){this.priceObserver=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)this.visiblePrices.add(e.target);else this.visiblePrices.delete(e.target)}this.schedulePrices()});this.priceInterval=setInterval(()=>this.schedulePrices(),15000)}
   this.watchedPrices.set(el,cards);this.priceObserver.observe(el);
@@ -94,7 +95,7 @@ export class Studio {
  detail(e:any,rows?:any[]){if(!e.card||e.card.unresolved){this.toast('Dati carta non disponibili',true);return}this.menu.set(null);this.preview.set(null);this.dialogs.update(d=>[...d,{title:e.card.name,kind:'detail',data:e,sequence:rows?detailRows(rows):this.sequenceFor(e)}])}
  close(){this.dialogs.update(d=>d.slice(0,-1));this.menu.set(null)}
  context(ev:any,title:string,items:MenuItem[]){this.preview.set(null);this.menu.set({x:ev.clientX||20,y:ev.clientY||20,title,items})}
- async choose(item:MenuItem){this.menu.set(null);if(!item.disabled)await this.run(item.run)}
+ async choose(item:MenuItem){if(item.disabled)return;const m=this.menu();if(item.children?.length&&m){this.menu.set({...m,title:item.label,items:[{label:"‹ Indietro",run:()=>this.menu.set(m)},...item.children]});return}this.menu.set(null);if(item.run)await this.run(item.run)}
  async deckForm(existing?:any){this.form(existing?'Rinomina / formato':'Nuovo mazzo',[{key:'name',label:'Nome'},{key:'format',label:'Formato',type:'select',values:FORMATS}],{name:existing?.name||'',format:existing?.format||'Commander'},async v=>{const d=await this.api('/decks'+(existing?'/'+existing.id:''),existing?'PUT':'POST',v);this.close();await this.openDeck(d.id);await this.loadDecks()})}
  async duplicate(d:any){const r=await this.api('/decks/'+d.id+'/duplicate','POST');await this.openDeck(r.id);await this.loadDecks()}
  deleteDeck(d:any){this.form('Elimina '+d.name,[],{},async()=>{await this.api('/decks/'+d.id,'DELETE');this.navigate('dashboard');await this.loadDecks()},'Elimina definitivamente')}

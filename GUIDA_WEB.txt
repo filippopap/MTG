@@ -424,3 +424,5 @@ python tests/test_angular_browser.py (CHROMIUM_PATH se necessario).
 4.18: TAP a dimensioni invariate, zoom campo indipendente, separazione carta specifica, azioni cieche sulle zone private Ghost, mazzi tipici per Ghost, scorciatoie e sfondi completi.
 
 4.19: cambio di controllo tramite menu o drag & drop, zone di destinazione del proprietario originale, nomi facoltativi sovrapposti all’immagine e indicatore del proprietario.
+
+4.20: pressione prolungata (circa 500 ms e rilascio) per dettagli e ruling; menu contestuale tramite click destro o ⋯. Partita mantenuta durante la navigazione interna. Selezione multipla in mano, blocco random in cima/fondo, posizione precisa (1 = estremità), segnalini preimpostati e custom, crea pedina copia.

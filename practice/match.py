@@ -157,6 +157,59 @@ class PracticeMatch:
                 else:owner.zones[target].append(p)
                 owner.note(f"{p.name}: torna nella tua zona {target}")
         self.reconcile_attachments()
+    def library_position(self,uid,position=1,bottom=False):
+        """One-based position in original owner's final library (1 = edge)."""
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        _,seat,z,p=self.public_location(uid)
+        owner=self.players[p.owner_index] if p.owner_index is not None else seat
+        library=owner.zones[LIBRARY]
+        size=len(library)+(0 if p in library else 1)
+        if type(position) is not int or not 1<=position<=size:
+            raise ValueError(f"Indica una posizione da 1 a {size}.")
+        if z!=LIBRARY:self._move_preserving_owner(seat,uid,LIBRARY,bottom=bottom)
+        if p.token:return
+        library.remove(p)
+        library.insert(len(library)+1-position if bottom else position-1,p)
+        self.active.note(f"{p.name}: posizione {position} dal {'fondo' if bottom else 'top'} del grimorio")
+    def random_hand_to_library(self,uids,bottom=False):
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        ids=list(uids)
+        if not ids or len(ids)!=len(set(ids)) or len(ids)>100:
+            raise ValueError("Seleziona da 1 a 100 carte distinte dalla mano.")
+        found=[self.active.locate(uid) for uid in ids]
+        if any(z!=HAND for z,p in found):raise ValueError("Seleziona solo carte della mano attiva.")
+        cards=[p for z,p in found]
+        self.active.rng.shuffle(cards)
+        # No per-card log entries: do not reveal the randomized relative order.
+        hand=self.zones[HAND];library=self.zones[LIBRARY]
+        for p in cards:hand.remove(p)
+        if bottom:library.extend(cards)
+        else:library[:0]=cards
+        self.active.note(f"{len(cards)} carte in ordine casuale {'in fondo' if bottom else 'in cima'} al grimorio")
+    def copy_token(self,uid,quantity=1):
+        """Manual copy of printed characteristics; not counters, damage or status."""
+        self.require_started()
+        if self.opening:raise ValueError("Completa prima le mani iniziali.")
+        _,seat,z,p=self.public_location(uid)
+        if type(quantity) is not int or not 1<=quantity<=100 or len(self.zones[FIELD])+quantity>1000:
+            raise ValueError("Quantità o limite pedine non valido.")
+        from copy import deepcopy
+        from practice.rehearsal import Piece,default_field_lane
+        from practice.metadata import printed_loyalty
+        data=deepcopy(p.card)
+        data["is_token"]=True;data["copy_of"]=p.card.get("copy_of") or p.card.get("id") or p.name
+        created=[]
+        for _ in range(quantity):
+            self.active.uid+=1
+            q=Piece(self.active.uid,deepcopy(data),token=True,owner_index=self.active_index,field_lane=default_field_lane(data))
+            q.grid_x,q.grid_y=free_cell(self.zones[FIELD])
+            loyalty=printed_loyalty(data)
+            if loyalty is not None:q.counters["Loyalty"]=loyalty
+            self.zones[FIELD].append(q);created.append(q)
+        self.active.note(f"Create {quantity} pedine copia di {p.name}")
+        return created
     def move(self,uid,target,*args,**kwargs):
         self._move_preserving_owner(self.active,uid,target,*args,**kwargs)
     def change_control(self,uid,target,grid=None):

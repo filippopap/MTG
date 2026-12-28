@@ -100,7 +100,7 @@ class CardLane(ttk.Frame):
         self.canvas.bind("<MouseWheel>",self.wheel)
         self.canvas.bind("<Button-4>",lambda e:self.canvas.xview_scroll(-2,"units"))
         self.canvas.bind("<Button-5>",lambda e:self.canvas.xview_scroll(2,"units"))
-        self.press_xy=None;self.pressed=None;self.dragging=False
+        self.press_xy=None;self.pressed=None;self.dragging=False;self.hold_uid=None;self.hold_started=0
     def wheel(self,e):
         delta=-1 if e.delta>0 else 1
         self.board.hide_hover()
@@ -181,24 +181,41 @@ class CardLane(ttk.Frame):
             for tag in c.gettags(i):
                 if tag in self.counter_buttons:return self.counter_buttons[tag]
         return None
+    def start_hold(self,uid):
+        import time
+        self.hold_uid=uid;self.hold_started=time.monotonic()
+    def finish_hold(self):
+        import time
+        uid=self.hold_uid;self.hold_uid=None
+        if uid is None or self.dragging or time.monotonic()-self.hold_started<.5:return False
+        try:
+            owner,_,_,_=self.board.game.public_location(uid)
+            if owner==self.board.game.active_index:self.board.open_ruling(uid)
+            else:self.board.public_ruling(uid)
+        except ValueError:pass
+        return True
     def press(self,e):
+        self.hold_uid=None
         self.board.drag_anchor=(0,0)
         control=self.counter_hit(e.x,e.y)
         if control:
             self.board.hide_hover();self.pressed=None;self.press_xy=None;self.dragging=False
             self.board.do(self.board.game.counter,*control);return "break"
         self.board.hide_hover();uid=self.hit(e.x,e.y);self.press_xy=(e.x_root,e.y_root);self.pressed=uid;self.dragging=False
-        if uid is not None:self.board.select_uid(uid,toggle=bool(e.state&0x0005))
+        if uid is not None:self.start_hold(uid);self.board.select_uid(uid,toggle=bool(e.state&0x0005))
         elif not e.state&0x0005:self.board.selected_ids=[];self.board.draw_lanes();self.board.update_opening()
     def drag(self,e):
+        if self.press_xy and abs(e.x_root-self.press_xy[0])+abs(e.y_root-self.press_xy[1])>9:self.hold_uid=None
         if self.pressed is None or self.press_xy is None:return
         if not self.dragging and abs(e.x_root-self.press_xy[0])+abs(e.y_root-self.press_xy[1])>9:
             self.dragging=True;self.canvas.configure(cursor="fleur");self.board.start_drag(self.pressed)
         if self.dragging:self.board.drag_motion(e.x_root,e.y_root)
     def release(self,e):
+        if self.finish_hold():self.pressed=None;self.press_xy=None;return "break"
         if self.dragging:self.board.drop(e.x_root,e.y_root,self)
         self.dragging=False;self.pressed=None;self.press_xy=None;self.canvas.configure(cursor="")
     def double(self,e):
+        self.hold_uid=None
         control=self.counter_hit(e.x,e.y)
         if control:self.board.do(self.board.game.counter,*control);return "break"
         uid=self.hit(e.x,e.y)
@@ -279,7 +296,7 @@ class BattlefieldGrid(CardLane):
         if control:self.change_counter(control);self.pressed=None;self.press_xy=None;return "break"
         uid=self.hit(e.x,e.y)
         if uid is not None and self.records[uid][0]!=self.board.game.active_index:
-            self.pressed=None;self.press_xy=None;return "break"
+            self.start_hold(uid);self.pressed=None;self.press_xy=(e.x_root,e.y_root);return "break"
         super().press(e)
         if uid is not None:
             _,p,x,y,offset=self.records[uid]
@@ -318,8 +335,8 @@ class Pile(tk.Canvas):
             for d in (5,2,0):self.create_rectangle(x-cw//2+d,y-ch//2+d,x+cw//2+d,y+ch//2+d,fill="#25394b",outline="#7894a2")
             if self.zone==LIBRARY:
                 self.create_rectangle(x-cw//2+6,y-ch//2+6,x+cw//2-6,y+ch//2-6,outline="#5e8b99",width=2)
-                r=min(cw,ch)//4
-                self.create_polygon(x,y-r,x+r,y,x,y+r,x-r,y,fill="#497b85",outline="#a1d9d3")
+                self.create_oval(x-cw*.33,y-ch*.38,x+cw*.33,y+ch*.38,fill="#29434b",outline="#98b9ad",width=2)
+                self.create_text(x,y,text="✦",fill="#e1c88e",font=("Segoe UI",max(12,cw//3),"bold"))
             else:
                 p=items[-1];img=self.board.art.get(p,self.card_height,self.board.faces.get(p.uid,0))
                 if img:self.create_image(x,y,image=img)
@@ -858,6 +875,31 @@ class VisualTestWindow(TextTestWindow):
         if x is None:return
         y=simpledialog.askinteger("Posizione","Y (px)",initialvalue=p.grid_y,minvalue=0,maxvalue=8190,parent=self)
         if y is not None:self.do(self.game.place_grid,uid,snap(x),snap(y))
+    def counter_choices(self,menu,p,opponent=False):
+        sub=tk.Menu(menu,tearoff=False)
+        def add(name,n):
+            if opponent:self.do(self.game.public_effect,p.uid,"counter",None,n,name)
+            else:self.do(self.game.counter,p.uid,name,n)
+        for name in dict.fromkeys(["+1/+1","-1/-1","Loyalty","Charge","Shield","Stun","Poison","Oil","Flying","Trample","Deathtouch",*p.counters]):
+            sub.add_command(label="+1 · "+name,command=lambda name=name:add(name,1))
+        def custom():
+            name=simpledialog.askstring("Segnalini","Tipo di segnalino",initialvalue=next(iter(p.counters),"+1/+1"),parent=self)
+            if name:
+                n=simpledialog.askinteger("Segnalini","Variazione (+ / −)",minvalue=-999,maxvalue=999,parent=self)
+                if n is not None:add(name,n)
+        sub.add_command(label="Custom…",command=custom)
+        menu.add_cascade(label="Aggiungi segnalini",menu=sub)
+    def copy_dialog(self,p):
+        n=simpledialog.askinteger("Crea pedina copia",p.name+" · quantità",initialvalue=1,minvalue=1,maxvalue=100,parent=self)
+        if n is not None:self.do(self.game.copy_token,p.uid,n)
+    def library_position_dialog(self,p,bottom):
+        owner=self.game.players[p.owner_index if p.owner_index is not None else self.game.active_index]
+        maximum=len(owner.zones[LIBRARY])+(p not in owner.zones[LIBRARY])
+        n=simpledialog.askinteger("Sposta nel grimorio","Posizione "+("dal fondo" if bottom else "dalla cima")+" (1 = estremità)",initialvalue=1,minvalue=1,maxvalue=maximum,parent=self)
+        if n is not None:self.do(self.game.library_position,p.uid,n,bottom)
+    def library_position_menu(self,menu,p):
+        menu.add_command(label="Posizione dalla cima…",command=lambda:self.library_position_dialog(p,False))
+        menu.add_command(label="Posizione dal fondo…",command=lambda:self.library_position_dialog(p,True))
     def public_menu(self,uid,x,y):
         try:owner,seat,z,p=self.game.public_location(uid)
         except ValueError:return
@@ -872,16 +914,13 @@ class VisualTestWindow(TextTestWindow):
         if z==FIELD:
             self.add_control_menu(menu,p,owner);self.add_attachment_menu(menu,p)
             menu.add_command(label="STAP" if p.tapped else "TAP",command=lambda:effect("tap"))
-            def counter():
-                label=simpledialog.askstring("Segnalini","Tipo di segnalino",initialvalue=next(iter(p.counters),"+1/+1"),parent=self)
-                if not label:return
-                n=simpledialog.askinteger("Segnalini","Quantità da aggiungere (negativa per rimuovere)",minvalue=-999,maxvalue=999,parent=self)
-                if n is not None:self.do(self.game.public_effect,uid,"counter",None,n,label)
-            menu.add_command(label="Segnalini…",command=counter)
+            self.counter_choices(menu,p,True)
             menu.add_command(label="Raggruppa con…",command=lambda:self.group_dialog(uid))
             self.add_separation_menu(menu,p)
         for label,target,bottom in (("Distruggi / cimitero",GRAVE,False),("Esilia",EXILE,False),("Torna in mano",HAND,False),("Cima grimorio",LIBRARY,False),("Fondo grimorio",LIBRARY,True),("Zona di comando",COMMAND,False),("Sul campo",FIELD,False)):
             if target!=z and (target!=COMMAND or p.commander):menu.add_command(label=label,command=lambda t=target,b=bottom:effect("move",t,b))
+        sub=tk.Menu(menu,tearoff=False);self.library_position_menu(sub,p);menu.add_cascade(label="Posizione nel grimorio",menu=sub)
+        menu.add_command(label="Crea pedina copia…",command=lambda:self.copy_dialog(p))
         try:menu.tk_popup(x,y)
         finally:menu.grab_release()
     def public_ruling(self,uid):
@@ -1145,16 +1184,21 @@ class VisualTestWindow(TextTestWindow):
             if eligible_commander(p.card):menu.add_command(label="Mazzo tipico",command=lambda:self.app.jump_typical([p.card]))
             menu.add_command(label="Aggiorna dati carta",command=lambda:self.app.refresh_online([p.card],lambda:(self.art.paths.pop(p.card["id"],None),self.render())))
         self.add_token_menu(menu,p)
+        menu.add_command(label="Crea pedina copia…",command=lambda:self.copy_dialog(p))
         if z in (HAND,COMMAND):menu.add_command(label="Gioca / risolvi",command=self.play)
         if z==HAND:menu.add_command(label="Scarta carta random dalla mano",command=lambda:self.do(self.game.discard_random))
         if z==FIELD:
             self.add_control_menu(menu,p,self.game.active_index);self.add_attachment_menu(menu,p)
             menu.add_command(label="Raggruppa con…",command=lambda:self.group_dialog(uid));self.add_separation_menu(menu,p);menu.add_command(label="Sposta nella griglia…",command=lambda:self.grid_dialog(uid))
-            menu.add_command(label="TAP / STAP",command=self.tap);menu.add_command(label="Segnalini",command=self.counter);menu.add_command(label="Attacca avversario",command=self.attack,state="normal" if self.game.public_players() else "disabled")
+            menu.add_command(label="TAP / STAP",command=self.tap);self.counter_choices(menu,p);menu.add_command(label="Attacca avversario",command=self.attack,state="normal" if self.game.public_players() else "disabled")
         menu.add_command(label="Altra faccia",command=self.flip_selected)
         sub=tk.Menu(menu,tearoff=False)
         for label,target,bottom in ((HAND,HAND,False),(FIELD,FIELD,False),(GRAVE,GRAVE,False),(EXILE,EXILE,False),(COMMAND,COMMAND,False),("Cima grimorio",LIBRARY,False),("Fondo grimorio",LIBRARY,True)):
             sub.add_command(label=label,command=lambda t=target,b=bottom:self.move_selected(t,b))
+        self.library_position_menu(sub,p)
+        if z==HAND and len(self.selected_ids)>1:
+            for bottom,label in ((False,"Cima · ordine casuale"),(True,"Fondo · ordine casuale")):
+                sub.add_command(label=label,command=lambda b=bottom:self.do(self.game.random_hand_to_library,list(self.selected_ids),b))
         menu.add_cascade(label="Sposta in…",menu=sub)
         try:menu.tk_popup(x,y)
         finally:menu.grab_release()

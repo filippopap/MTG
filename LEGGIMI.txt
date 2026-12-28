@@ -1,5 +1,21 @@
-MTG DECK STUDIO — versione 4.19
+MTG DECK STUDIO — versione 4.20
 ============================
+
+NOVITÀ 4.20
+- Web: tieni premuta una carta per circa mezzo secondo e rilascia per aprire
+  dettagli e ruling; click destro e pulsante ⋯ continuano ad aprire le azioni.
+- Navigare verso altre sezioni conserva la partita e la configurazione Ghost.
+  Una nuova prova esplicita richiede conferma se esiste una partita; non è
+  un salvataggio permanente su disco e il server può perdere lo stato al riavvio.
+- Segnalini: menu con preimpostati (+1) e Custom per nome e quantità.
+- Crea pedina copia: caratteristiche stampate/art, senza TAP, segnalini,
+  gruppo e status di comandante del bersaglio; operazione manuale.
+- Seleziona più carte dalla mano (anche Ctrl/cmd/click), poi cima o fondo in
+  ordine casuale: viene mescolato solo il blocco selezionato. Posizione nel
+  grimorio: 1 indica la prima o ultima carta, contando dalla rispettiva estremità.
+- Pila del grimorio e riquadro di selezione migliorati. Desktop: anche i nuovi
+  menu del tavolo e pressione prolungata nelle canvas, liste e griglie condivise.
+- Nessuna modifica hosting.
 
 NOVITÀ 4.19
 - Prendi il controllo dal menu di un permanente pubblico avversario oppure

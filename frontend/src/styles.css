@@ -225,3 +225,22 @@ studio-art{position:relative}
 .ownership-badge{position:absolute;right:2px;bottom:2px;max-width:95%;z-index:2;color:#fff;border:1px solid #ffffff72;padding:2px 4px;border-radius:3px;font-size:10px;font-weight:650;line-height:1.15;pointer-events:none}
 .ghost-free-canvas .ownership-badge{font-size:8px;padding:1px 2px}
 .free-piece.foreign-owned,.ghost-card.foreign-owned{outline:2px solid #dbb878;outline-offset:0}
+/* v4.20: compact selected-card controls, preserve board space */
+studio-practice[hidden]{display:none!important}
+.submenu-arrow{float:right;color:var(--accent);font-size:19px;line-height:1}
+.selected-card-panel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#202e3d;border:1px solid #4d7677;border-radius:6px;padding:7px 10px;margin:6px 0}
+.selected-thumbnail{width:37px;flex:none}.selected-card-info{display:flex;flex-direction:column;flex:1;min-width:110px}.selected-card-info small{color:var(--muted);font-size:11px}
+.selection-chip{position:absolute;bottom:5px;right:5px;border:1px solid #80daca;border-radius:5px;background:#152f33eb;color:#ccfff4;font-weight:700;z-index:3;padding:3px 7px;line-height:1.3}
+.hand .lane-head{align-items:center;gap:8px}.hand .lane-head .btn{min-height:26px;padding:3px 8px;font-size:11px}.hand .lane-head .btn[aria-pressed=true]{background:#356e63;color:white}
+.library-stack{position:relative;background:transparent;border:0;box-shadow:none;padding:0 10% 12% 0;isolation:isolate}
+.library-stack::before,.library-stack::after,.library-card-face{position:absolute;content:"";inset:0 10% 9% 0;border-radius:6px;border:2px solid #8099a9;background:#15242f;box-shadow:0 1px 5px #000b}
+.library-stack::before{transform:translate(10%,10%);z-index:-2}.library-stack::after{transform:translate(5%,5%);z-index:-1;background:#263b47}
+.library-card-face{display:grid;place-items:center;background:radial-gradient(ellipse at center,#476964 0%,#283e43 40%,#14242e 75%);border:3px double #b2c5bd;overflow:hidden}
+.library-card-face::before{content:"";position:absolute;inset:8%;border:1px solid #8eaca4;border-radius:48%;box-shadow:inset 0 0 12px #0009}
+.library-emblem{display:grid;place-items:center;color:#e1c88e;font-size:clamp(17px,3vw,44px);text-shadow:0 2px 6px #0009}
+.library-card-lines{position:absolute;bottom:12%;width:35%;height:3px;border-top:1px solid #b2c5bd;border-bottom:1px solid #b2c5bd}
+[data-card-hold]{-webkit-touch-callout:none;user-select:none}
+.practice-toolbar .btn[aria-pressed=true]{border-color:#79d5c1;background:#356e63;color:#e9fff9}
+.expanded .selected-card-panel{flex:none;padding:4px;margin:3px 0}
+.expanded .selected-thumbnail{width:24px}.expanded .selected-card-panel .btn{min-height:26px;padding:3px 5px;font-size:10px}
+.copy-badge{position:absolute;right:4px;bottom:4px;background:#215b64ed;color:#d9ffff;border:1px solid #a1dcda;font-size:10px;padding:2px 4px;border-radius:4px;pointer-events:none}

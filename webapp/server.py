@@ -101,6 +101,7 @@ class GameAction(BaseModel):
     kind:str=Field("Creature — Token",max_length=150)
     pt:str=Field("1/1",max_length=30)
     bottom:bool=False
+    position:int=Field(1,ge=1,le=10000)
     spec:int=0
     options:dict=Field(default_factory=dict)
 
@@ -740,6 +741,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             elif a=="play":g.play(data.uid,data.lane,grid=grid,auto_stack=data.auto_stack)
             elif a=="tap":g.toggle_tap(data.uid)
             elif a=="move":g.move(data.uid,data.target,bottom=data.bottom,field_lane=data.lane,grid=grid)
+            elif a=="library_position":g.library_position(data.uid,data.position,data.bottom)
+            elif a=="random_hand_library":g.random_hand_to_library(data.selected,data.bottom)
+            elif a=="copy_token":g.copy_token(data.uid,n)
             elif a=="take_control":g.take_control(data.uid,grid)
             elif a=="return_control":g.return_control(data.uid)
             elif a=="change_control":g.change_control(data.uid,data.target,grid)

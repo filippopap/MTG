@@ -454,12 +454,42 @@ class HoverPreview:
     """Delayed hover window anchored beside a row. Remains open over popup."""
     def __init__(self,owner,service,icons):
         self.owner=owner;self.service=service;self.icons=icons;self.popup=None;self.panel=None;self.target=None;self.job=None;self.leave_job=None
+        self.holding=None;self.detail_window=None
         owner.bind("<Destroy>",self.on_destroy,add="+")
     def bind(self,tree,lookup):
         tree.bind("<Motion>",lambda e:self.motion(tree,lookup,e),add="+")
         tree.bind("<Leave>",lambda e:self.schedule_hide(),add="+")
         tree.bind("<ButtonPress-1>",lambda e:self.hide(),add="+")
         tree.bind("<MouseWheel>",lambda e:self.hide(),add="+")
+        self.bind_hold(tree,lookup)
+    def bind_hold(self,tree,lookup):
+        tree.bind("<ButtonPress-1>",lambda e:self.hold_press(tree,lookup,e),add="+")
+        tree.bind("<B1-Motion>",self.hold_move,add="+")
+        tree.bind("<ButtonRelease-1>",lambda e:self.hold_up(tree,e),add="+")
+        tree.bind("<Leave>",lambda e:setattr(self,"holding",None),add="+")
+    def hold_row(self,tree,event):
+        if hasattr(tree,"card_at"):return tree.card_at(event.x,event.y)
+        if tree.identify_region(event.x,event.y) in ("tree","cell"):return tree.identify_row(event.y)
+        return ""
+    def hold_press(self,tree,lookup,event):
+        import time
+        row=self.hold_row(tree,event)
+        self.holding=(tree,row,lookup,event.x_root,event.y_root,time.monotonic()) if row else None
+    def hold_move(self,event):
+        if self.holding and abs(event.x_root-self.holding[3])+abs(event.y_root-self.holding[4])>12:self.holding=None
+    def hold_up(self,tree,event):
+        import time
+        start=self.holding;self.holding=None
+        if not start or start[0] is not tree or time.monotonic()-start[5]<.5 or self.hold_row(tree,event)!=start[1]:return
+        card=start[2](start[1])
+        if not card or card.get("unresolved"):return
+        self.hide()
+        if self.detail_window and self.detail_window.winfo_exists():self.detail_window.destroy()
+        win=self.detail_window=tk.Toplevel(tree.winfo_toplevel());win.title(card.get("name","Carta")+" · Dettagli e ruling");win.geometry("850x530");win.minsize(630,400)
+        win.transient(tree.winfo_toplevel())
+        panel=PreviewPanel(win,self.service,self.icons,large=True);panel.pack(fill="both",expand=True,padx=10,pady=10);panel.show(card)
+        win.bind("<Escape>",lambda e:win.destroy())
+        return "break"
     def motion(self,tree,lookup,event):
         row=tree.card_at(event.x,event.y) if hasattr(tree,"card_at") else tree.identify_row(event.y)
         if not row or (not hasattr(tree,"card_at") and tree.identify_region(event.x,event.y) not in ("tree","cell")):
