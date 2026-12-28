@@ -1,5 +1,9 @@
-MTG DECK STUDIO — versione 4.22
+MTG DECK STUDIO — versione 4.23
 ============================
+
+NOVITÀ 4.23
+- Tavolo di prova: spazio riservato e altezza fissa per il riquadro di selezione,
+  anche multipla, senza spostare il campo quando compare o scompare.
 
 NOVITÀ 4.22
 - Tavolo di prova: carta selezionata nella barra comandi, tra Scarta random e Campo.

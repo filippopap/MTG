@@ -48,7 +48,7 @@ def main():
                 guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
-                expect(desktop.locator(".app-version")).to_have_text("v4.22.0")
+                expect(desktop.locator(".app-version")).to_have_text("v4.23.0")
                 desktop.get_by_role("button",name="+ Cartella",exact=True).click()
                 desktop.get_by_role("dialog").get_by_label("Nome",exact=True).fill("Commander folder")
                 desktop.get_by_role("dialog").get_by_role("button",name="Salva",exact=True).click()
@@ -196,13 +196,17 @@ def main():
                 hand=desktop.locator(".hand .piece-art")
                 hand.nth(0).click();hand.nth(1).click()
                 expect(desktop.locator(".hand .piece.selected")).to_have_count(1)
-                panel=desktop.locator(".practice-toolbar > .selected-card-panel")
+                panel=desktop.locator(".practice-toolbar > .selection-slot > .selected-card-panel")
                 expect(panel).to_be_visible()
-                assert panel.evaluate("el=>el.previousElementSibling.textContent.trim()==='Scarta random' && el.nextElementSibling.classList.contains('zoom-tools')")
+                toolbar=desktop.locator(".practice-toolbar")
+                selected_height=toolbar.bounding_box()["height"]
+                assert abs(panel.bounding_box()["height"]-toolbar.locator(":scope > .btn").first.bounding_box()["height"])<=1
+                assert panel.evaluate("el=>el.parentElement.previousElementSibling.textContent.trim()==='Scarta random' && el.parentElement.nextElementSibling.classList.contains('zoom-tools')")
                 expect(desktop.locator(".board + .selected-card-panel")).to_have_count(0)
                 desktop.locator(".free-canvas").click(position={"x":5,"y":5})
                 expect(desktop.locator(".hand .piece.selected")).to_have_count(0)
                 expect(panel).to_have_count(0)
+                assert abs(toolbar.bounding_box()["height"]-selected_height)<=1
                 hand.nth(1).click()
                 desktop.locator(".pile").last.locator(".empty-pile").click()
                 expect(desktop.locator(".hand .piece.selected")).to_have_count(0)
@@ -210,7 +214,8 @@ def main():
                 hand.nth(1).click()
                 hand.nth(0).click(modifiers=["Control"])
                 expect(desktop.locator(".multi-hand-tools")).to_contain_text("2 selezionate")
-                assert desktop.locator(".multi-hand-tools").evaluate("el=>el.nextElementSibling.classList.contains('zoom-tools')")
+                assert abs(toolbar.bounding_box()["height"]-selected_height)<=1
+                assert desktop.locator(".multi-hand-tools").evaluate("el=>el.parentElement.nextElementSibling.classList.contains('zoom-tools')")
                 expect(desktop.locator(".piles .action-dots")).to_have_count(0)
                 before=hand.count()
                 desktop.get_by_role("button",name="Cima random").click()
@@ -349,6 +354,16 @@ def main():
                 mobile.get_by_role("button",name="Estendi schermo",exact=True).tap();expect(mobile.locator(".studio-main.expanded")).to_be_visible();expect(mobile.locator(".studio-nav")).to_have_count(0)
                 assert mobile.evaluate("document.querySelector('.board').getBoundingClientRect().bottom <= innerHeight+2"),"Expanded board exceeds screen"
                 assert mobile.locator(".pile").evaluate_all("els=>els.every(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1 && getComputedStyle(el).overflowY==='hidden')")
+                toolbar=mobile.locator(".practice-toolbar")
+                expanded_height=toolbar.bounding_box()["height"]
+                mobile.locator(".hand .piece-art").first.tap()
+                selected=mobile.locator(".selection-slot .selected-card-panel")
+                expect(selected).to_have_count(1)
+                assert abs(selected.bounding_box()["height"]-toolbar.locator(":scope > .btn").first.bounding_box()["height"])<=1
+                assert abs(toolbar.bounding_box()["height"]-expanded_height)<=1
+                selected.get_by_role("button",name="Deseleziona carta").tap()
+                expect(selected).to_have_count(0)
+                assert abs(toolbar.bounding_box()["height"]-expanded_height)<=1
                 mobile.get_by_role("button",name="Esci da esteso",exact=True).tap()
                 assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),"Layout exceeds mobile viewport"
                 mobile.screenshot(path=str(root/"mobile.png"),full_page=True)

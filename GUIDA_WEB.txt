@@ -439,3 +439,6 @@ Seleziona più carte con CTRL + click (o Opzioni > CTRL persistente).
 4.22: il riquadro della carta selezionata è nella barra dei comandi,
 prima dei controlli Campo. Le pile sono compatte e senza scrollbar;
 un click sullo spazio vuoto deseleziona le carte.
+
+4.23: il riquadro di selezione usa uno spazio riservato della stessa
+altezza dei comandi; il campo non cambia posizione alla selezione.

@@ -1,2 +1,2 @@
 """Single application release version (also included in exported labels)."""
-VERSION = "4.22.0"
+VERSION = "4.23.0"
