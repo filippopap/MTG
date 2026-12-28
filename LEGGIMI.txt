@@ -1,5 +1,10 @@
-MTG DECK STUDIO — versione 4.21
+MTG DECK STUDIO — versione 4.22
 ============================
+
+NOVITÀ 4.22
+- Tavolo di prova: carta selezionata nella barra comandi, tra Scarta random e Campo.
+- Biblioteca, cimitero ed esilio più compatti, senza scrollbar.
+- Click sullo spazio vuoto: annulla la selezione.
 
 NOVITÀ 4.21
 - Web: Salva partita e Partite salvate (fino a 30 slot per account/browser).

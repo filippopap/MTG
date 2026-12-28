@@ -435,3 +435,7 @@ Il salvataggio è manuale e include la partita completa, non solo il mazzo.
 Prima di riprendere uno slot sopra una partita attiva, verifica di aver
 salvato le modifiche. I menu delle pile si aprono con tasto destro/long tap.
 Seleziona più carte con CTRL + click (o Opzioni > CTRL persistente).
+
+4.22: il riquadro della carta selezionata è nella barra dei comandi,
+prima dei controlli Campo. Le pile sono compatte e senza scrollbar;
+un click sullo spazio vuoto deseleziona le carte.
