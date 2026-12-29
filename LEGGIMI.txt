@@ -1,7 +1,18 @@
-MTG DECK STUDIO — versione 4.25
+MTG DECK STUDIO — versione 4.26
 ============================
 
-NOVITÀ 4.25
+NOVITÀ 4.26
+- Tre liste: I miei mazzi (personali), Mazzi pubblici (personali e
+  pubblicati senza duplicarli), Mazzi Community (creati da ospiti).
+- Community: tutti possono modificare, nessuno può eliminare, storico
+  completo e paginato. La moderazione dei nomi resta tramite rinomina.
+- Pubblici: lettura e copia privata per gli altri utenti; solo il
+  proprietario modifica il contenuto. Pubblicazione definitiva.
+- Editor web: Sposta in… apre le destinazioni come sottomenù contestuale.
+- I vecchi mazzi ospite migrano automaticamente alla lista Community;
+  lo storico esistente è conservato, le voci già eliminate non recuperabili.
+
+NOVITÀ 4.25 (permessi sostituiti dalla 4.26)
 - Mazzi pubblici collaborativi: ogni utente registrato può modificare
   nome, formato e lista; lo storico registra il nome utente effettivo.
   Proprietà, cambio di visibilità e cartelle restano separati dai permessi

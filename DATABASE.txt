@@ -252,3 +252,12 @@ scope common è pubblico per compatibilità con i vecchi mazzi ospite.
 web_deck_history: id, deck_id, actor, action, description, created UTC.
 Trigger web_deck_history_limit: conserva solo le 20 righe più recenti
 per ciascun mazzo. La cancellazione del mazzo elimina anche lo storico.
+
+4.26 — distinzione Community/pubblici (compatibile con DB precedenti)
+scope='common' in web_deck_owner identifica la Community; non è una
+pubblicazione personale. Le registrazioni web_deck_public con scope
+personale rappresentano mazzi pubblicati, sempre anche personali.
+La migrazione sostituisce il trigger web_deck_history_limit con
+web_deck_history_limit_personal: limite 20 solo per mazzi non Community,
+nessun limite numerico per Community. Lo storico esistente non è
+modificato; le voci già scadute nelle versioni precedenti non recuperabili.

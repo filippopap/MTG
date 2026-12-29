@@ -82,3 +82,7 @@ servizio di ricerca e i componenti vista/dettagli già esistenti.
 
 4.24: visibilità indipendente dalla proprietà (web_deck_public), storico
 limitato a 20 operazioni (web_deck_history), moderazione amministratore.
+
+4.26: scope common = Community collaborativa, non cancellabile;
+web_deck_public = pubblicazione definitiva di un mazzo personale.
+Storico Community illimitato e paginato, pubblico personale 20 voci.

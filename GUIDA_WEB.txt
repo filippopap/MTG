@@ -470,7 +470,7 @@ nella stessa cartella dati del servizio (MTG_DATA_DIR se personalizzata).
 La nuova password si applica al riavvio; mazzi e collezioni non cambiano.
 
 
-4.25 — Collaborazione e password
+4.25 — Collaborazione e password (permessi sostituiti dalla 4.26)
 Un account registrato può modificare qualsiasi mazzo pubblico, anche
 quelli originariamente creati dagli ospiti. Ogni modifica di contenuto è
 registrata nello storico con l'account effettivo. Solo il proprietario
@@ -493,3 +493,21 @@ nel DB: un account Google non acquisisce automaticamente privilegi admin.
 Client secret solo nella configurazione server, mai frontend o ZIP.
 Documentazione: https://developers.google.com/identity/openid-connect/openid-connect
 https://developers.google.com/identity/protocols/oauth2/web-server
+
+4.26 — I miei mazzi, Mazzi pubblici e Mazzi Community
+I miei mazzi comprende tutti i mazzi personali dell'utente, anche quelli
+pubblicati. Pubblica anche è disponibile solo per il proprietario di
+un mazzo privato; pubblicare non crea copie e non è reversibile.
+Mazzi pubblici sono visibili e testabili da tutti, ma solo il proprietario
+può modificarli. Accedi per duplicarli come copia privata indipendente.
+Mazzi Community comprende i mazzi creati senza login, inclusi quelli
+chiamati pubblici nelle versioni precedenti. Chiunque, anche senza login,
+può modificarli; non possono essere eliminati neanche dall'admin.
+Le cartelle Community conservano i precedenti permessi di organizzazione.
+La moderazione Community resta possibile tramite rinomina e modifica.
+Lo storico Community mantiene tutte le operazioni registrate senza
+limite di 20, consultabili 50 alla volta; le modifiche già eliminate
+dalle vecchie versioni non sono recuperabili. I mazzi pubblici personali
+mantengono le ultime 20 modifiche.
+In Editor, menu carta > Sposta in… > zona di destinazione. La scelta
+esegue lo spostamento senza aprire una finestra di dialogo.

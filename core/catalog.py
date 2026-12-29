@@ -43,7 +43,9 @@ class DB:
             CREATE TABLE IF NOT EXISTS web_deck_public(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS web_deck_history(id INTEGER PRIMARY KEY,deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,actor TEXT NOT NULL,action TEXT NOT NULL,description TEXT NOT NULL,created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
             CREATE INDEX IF NOT EXISTS web_deck_history_deck ON web_deck_history(deck_id,id DESC);
-            CREATE TRIGGER IF NOT EXISTS web_deck_history_limit AFTER INSERT ON web_deck_history BEGIN
+            DROP TRIGGER IF EXISTS web_deck_history_limit;
+            CREATE TRIGGER IF NOT EXISTS web_deck_history_limit_personal AFTER INSERT ON web_deck_history
+            WHEN NOT EXISTS(SELECT 1 FROM web_deck_owner WHERE deck_id=NEW.deck_id AND scope='common') BEGIN
                 DELETE FROM web_deck_history WHERE deck_id=NEW.deck_id AND id NOT IN (SELECT id FROM web_deck_history WHERE deck_id=NEW.deck_id ORDER BY id DESC LIMIT 20);
             END;
             CREATE TABLE IF NOT EXISTS web_collection(owner TEXT,lot_id TEXT,card_id TEXT REFERENCES cards(id),qty INTEGER CHECK(qty>0),details TEXT,PRIMARY KEY(owner,lot_id));
@@ -268,7 +270,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.25 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.26 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)
