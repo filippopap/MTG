@@ -50,7 +50,7 @@ NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
 - Il proprietario accede con nome utente admin e password già configurata.
   Da Accedi > Crea account si registrano altri utenti con collezioni,
   mazzi e preferenze separate. L'account admin conserva i dati desktop.
-- Mazzi comuni: visibili e testabili da tutti. L'ospite che crea il mazzo
+- Mazzi pubblici: visibili e testabili da tutti. L'ospite che crea il mazzo
   può modificarlo nella stessa sessione (12 ore o fino a logout/riavvio);
   gli altri possono duplicarlo. Dopo la scadenza, duplica per modificarlo.
 - Editor: filtro locale AND/OR, parentesi, negazione, t:, o:, mv:, c:,
@@ -78,3 +78,6 @@ rendering compatto senza download delle immagini fino all’anteprima.
 servizio di ricerca e i componenti vista/dettagli già esistenti.
 
 4.8: core/deck_folders.py condivide gestione cartelle e controlli scope desktop/Flask; core/collection_data.py esporta ManaBox; shared/card_display.py + card_preview.py aggiornano/invalida catalogo/cache. Frontend Studio gestisce cronologia, seed ricerca/mazzi tipici e aggiornamenti comuni delle carte.
+
+4.24: visibilità indipendente dalla proprietà (web_deck_public), storico
+limitato a 20 operazioni (web_deck_history), moderazione amministratore.

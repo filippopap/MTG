@@ -994,6 +994,6 @@ class Studio(tk.Tk):
         self.run_job("Aggiornamento catalogo…",work,done,fail)
 
 def main():
-    db=DB(ROOT/"studio.sqlite3")
+    db=DB(ROOT/"studio.sqlite3",audit_desktop=True)
     Studio(db,Scryfall()).mainloop()
 if __name__=="__main__":main()

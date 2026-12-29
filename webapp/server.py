@@ -64,7 +64,8 @@ class TypicalPractice(BaseModel):commanders:list[str]=Field(min_length=1,max_len
 class FolderForm(BaseModel):name:str=Field(min_length=1,max_length=100)
 class FolderMove(BaseModel):folder_id:int|None=None
 class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
-class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander"
+class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
+class VisibilityForm(BaseModel):public:bool
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
 class MoveForm(BaseModel):card_id:str;source:str;target:str
 class ImportForm(BaseModel):text:str=Field(max_length=5_000_000);online:bool=True;commit:bool=False;replace:bool=False
@@ -153,6 +154,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         sessions[key]=(time.monotonic()+TTL,account)
         g.session_key=key;g.account=account;g.new_token=token
     def scope():return "owner" if g.account and g.account in (owner_name,linked_owner) else "user:"+g.account if g.account else "common"
+    def administrator():return bool(g.account and g.account==owner_name)
     def save_owner():
         if g.account:return "account:"+g.account
         token=request.cookies.get(PRACTICE_COOKIE,"")
@@ -165,6 +167,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if not g.account:raise HTTPException(403,"Accedi per modificare la collezione.")
     def claim(con,did):
         if scope()!="owner":con.execute("INSERT INTO web_deck_owner VALUES(?,?,?)",(did,scope(),g.session_key if not g.account else None))
+    def publish(con,did,value):
+        if value:con.execute("INSERT OR IGNORE INTO web_deck_public VALUES(?)",(did,))
+        else:con.execute("DELETE FROM web_deck_public WHERE deck_id=?",(did,))
+    def record(con,did,action,description,force=False):
+        if force or con.execute("SELECT 1 FROM web_deck_public WHERE deck_id=? UNION SELECT 1 FROM web_deck_owner WHERE deck_id=? AND scope='common'",(did,did)).fetchone():
+            actor=g.account or ("Ospite "+g.session_key[-6:])
+            con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(did,actor,action,description))
     @app.before_request
     def guard():
         if request.path.startswith("/api/"):
@@ -218,7 +227,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return send_from_directory(ASSETS,asset)
     @register(app,"GET","/api/session")
     def session(request:Request):
-        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","version":VERSION,"profile":profile.name,"guests":allow_guests,"registration":allow_registration}
+        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","administrator":administrator(),"version":VERSION,"profile":profile.name,"guests":allow_guests,"registration":allow_registration}
     def rate_limit():
         now=time.monotonic();ip=request.remote_addr or "unknown"
         with auth_lock:
@@ -250,13 +259,33 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"POST","/api/logout")
     def logout(request:Request):return rotate(None)
     def deck(did,write=False):
-        rows=db.rows("SELECT d.*,COALESCE(w.scope,'owner') scope,w.editor_key FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE d.id=?",(did,))
+        rows=db.rows("SELECT d.*,COALESCE(w.scope,'owner') scope,w.editor_key,p.deck_id IS NOT NULL published FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id WHERE d.id=?",(did,))
         if not rows:raise HTTPException(404,"Mazzo non trovato.")
-        d=dict(rows[0]);owner=d.pop("scope");key=d.pop("editor_key")
-        if owner not in (scope(),"common"):raise HTTPException(404,"Mazzo non trovato.")
-        editable=(owner==scope() and owner!="common") or (owner=="common" and key==g.session_key)
-        if write and not editable:raise HTTPException(403,"Mazzo comune in sola lettura. Duplicalo per modificarlo.")
-        return {**d,"community":owner=="common","editable":editable}
+        d=dict(rows[0]);owner=d.pop("scope");key=d.pop("editor_key");public=bool(d.pop("published")) or owner=="common"
+        personal=bool(g.account and owner==scope() and owner!="common")
+        editable=personal or (owner=="common" and key==g.session_key)
+        if not (personal or public):raise HTTPException(404,"Mazzo non trovato.")
+        if write and not editable:raise HTTPException(403,"Mazzo pubblico in sola lettura. Duplicalo per modificarlo.")
+        return {**d,"community":owner=="common","public":public,"personal":personal,"editable":editable,"can_publish":personal,"can_delete":editable or administrator()}
+    @register(app,"GET","/api/decks/{did}/history")
+    def deck_history(did:int):
+        d=deck(did)
+        if not d["public"] and not d["personal"]:raise HTTPException(404,"Mazzo non trovato.")
+        return {"history":[dict(r) for r in db.rows("SELECT actor,action,description,created FROM web_deck_history WHERE deck_id=? ORDER BY id DESC LIMIT 20",(did,))]}
+    @register(app,"PUT","/api/decks/{did}/visibility")
+    def visibility(did:int,data:VisibilityForm):
+        with lock:
+            d=deck(did,True)
+            if not d["can_publish"]:raise HTTPException(403,"Accedi con il proprietario per cambiare visibilità.")
+            if d["public"]!=data.public:
+                with db.connect() as con:
+                    publish(con,did,data.public)
+                    record(con,did,"Visibilità","Pubblicato" if data.public else "Reso privato",True)
+            return entries_payload(did)
+    @register(app,"GET","/api/admin/decks")
+    def admin_decks():
+        if not administrator():raise HTTPException(403,"Accesso riservato all'amministratore.")
+        return {"decks":[dict(r) for r in db.rows("SELECT d.id,d.name,d.format,CASE WHEN COALESCE(w.scope,'owner')='owner' THEN ? WHEN w.scope='common' THEN 'Ospite' ELSE substr(w.scope,6) END AS owner,CASE WHEN w.scope='common' OR p.deck_id IS NOT NULL THEN 1 ELSE 0 END AS public FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id ORDER BY d.name COLLATE NOCASE,d.id",(owner_name,))]}
     @register(app,"GET","/api/preferences")
     def get_pref(section:str):
         if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker","card_research","dashboard"):raise ValueError("Sezione non valida.")
@@ -352,7 +381,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"GET","/api/decks")
     def decks():
         rows=[]
-        for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') ORDER BY d.name COLLATE NOCASE",(scope(),)):
+        for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
             cmd=next((c for c,z,q in e if z=="Comandante"),None)
@@ -378,6 +407,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if not data.name.strip():raise ValueError("Nome obbligatorio.")
         with db.connect() as con:
             did=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(data.name.strip(),data.format)).lastrowid;claim(con,did)
+            if g.account and data.public:publish(con,did,True)
+            record(con,did,"Creazione","Mazzo creato.")
         return {"id":did}
     @register(app,"GET","/api/decks/{did}")
     def get_deck(did:int):return entries_payload(did)
@@ -413,14 +444,23 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return {"ids":list({c["id"] for c,z,n in db.deck_entries(did) if pred(c)})}
     @register(app,"PUT","/api/decks/{did}")
     def edit_deck(did:int,data:DeckForm):
-        deck(did,True);check_fmt(data.format)
-        if not data.name.strip():raise ValueError("Nome obbligatorio.")
-        db.write("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did));return entries_payload(did)
+        with lock:
+            d=deck(did,True);check_fmt(data.format)
+            if not data.name.strip():raise ValueError("Nome obbligatorio.")
+            with db.connect() as con:
+                if d["name"]!=data.name.strip() or d["format"]!=data.format:
+                    con.execute("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did))
+                    record(con,did,"Nome / formato",f'{d["name"]} ({d["format"]}) → {data.name.strip()} ({data.format})')
+                if data.public is not None and d["can_publish"] and data.public!=d["public"]:
+                    publish(con,did,data.public);record(con,did,"Visibilità","Pubblicato" if data.public else "Reso privato",True)
+            return entries_payload(did)
     @register(app,"DELETE","/api/decks/{did}")
     def delete_deck(did:int):
-        deck(did,True)
-        with db.connect() as c:
-            c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(did),));c.execute("DELETE FROM decks WHERE id=?",(did,))
+        with lock:
+            if not administrator():deck(did,True)
+            elif not db.rows("SELECT 1 FROM decks WHERE id=?",(did,)):raise HTTPException(404,"Mazzo non trovato.")
+            with db.connect() as c:
+                c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(did),));c.execute("DELETE FROM decks WHERE id=?",(did,))
         return {"ok":True}
     @register(app,"POST","/api/decks/{did}/duplicate")
     def duplicate(did:int):
@@ -429,6 +469,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             new=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(d["name"]+" (copia)",d["format"])).lastrowid
             claim(con,new)
             con.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,did))
+            record(con,new,"Creazione","Duplicato da "+d["name"])
         return {"id":new}
     @register(app,"PUT","/api/decks/{did}/entries")
     def set_entry(did:int,data:EntryForm):
@@ -442,6 +483,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 if data.quantity:con.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=excluded.qty",(did,c["id"],data.zone,data.quantity))
                 else:con.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(did,c["id"],data.zone))
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                if old!=data.quantity:record(con,did,"Quantità",f'{c["name"]} · {data.zone}: {old} → {data.quantity}')
             return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/move")
     def move(did:int,data:MoveForm):
@@ -455,16 +497,23 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if data.source!="Comandante" or data.target in ("Comandante","Companion"):
                 error=candidate_error(c,context_for(remaining,d["format"],data.target),qty)
                 if error:raise ValueError(error)
-            db.move(did,c["id"],data.source,data.target,qty);return entries_payload(did)
+            with db.connect() as con:
+                con.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(did,c["id"],data.source))
+                con.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(did,c["id"],data.target,qty))
+                con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                record(con,did,"Spostamento",f'{qty} × {c["name"]}: {data.source} → {data.target}')
+            return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/import")
     def import_deck(did:int,data:ImportForm):
         deck(did,True);found,missing,error=make_import(db,api,data.text,data.online,online_only=not g.account)
         if data.commit and not found:raise ValueError("Nessuna carta riconosciuta. Il mazzo non è stato modificato.")
         if data.commit:
             with lock,db.connect() as con:
+                deck(did,True)
                 if data.replace:con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
                 con.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(did,i,z,q) for i,z,q,_ in found])
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                record(con,did,"Importazione",("Sostituzione lista" if data.replace else "Aggiunta lista")+f" · {sum(q for _,_,q,_ in found)} carte · "+", ".join(f"{q} × {name} ({z})" for _,z,q,name in found)[:3000])
         return {"recognized":[{"name":n,"zone":z,"quantity":q} for _,z,q,n in found],"missing":missing,"error":error,"committed":data.commit}
     @register(app,"GET","/api/search")
     def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name"):
@@ -644,7 +693,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"POST","/api/typical/save")
     def typical_save(data:TypicalSave):
         entries=[(card(e.card_id),e.zone,e.quantity) for e in data.entries]
-        return {"id":save_typical(db,data.name,entries,claim)}
+        def claim_typical(con,did):
+            claim(con,did);record(con,did,"Creazione","Mazzo tipico salvato")
+        return {"id":save_typical(db,data.name,entries,claim_typical)}
     @register(app,"POST","/api/compare")
     def compare(data:CompareForm):
         def resolve(did,ids):

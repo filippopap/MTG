@@ -25,8 +25,9 @@ def compact(c):
                 aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c), **market_metadata(c))
 
 class DB:
-    def __init__(self, path):
+    def __init__(self, path, audit_desktop=False):
         self.path=path
+        self.audit_desktop=False
         path.parent.mkdir(parents=True,exist_ok=True)
         with self.connect() as c:
             c.execute("PRAGMA journal_mode=WAL")
@@ -39,6 +40,12 @@ class DB:
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
             CREATE TABLE IF NOT EXISTS web_users(username TEXT PRIMARY KEY,salt TEXT NOT NULL,hash TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS web_deck_owner(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE,scope TEXT NOT NULL,editor_key TEXT);
+            CREATE TABLE IF NOT EXISTS web_deck_public(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS web_deck_history(id INTEGER PRIMARY KEY,deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,actor TEXT NOT NULL,action TEXT NOT NULL,description TEXT NOT NULL,created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+            CREATE INDEX IF NOT EXISTS web_deck_history_deck ON web_deck_history(deck_id,id DESC);
+            CREATE TRIGGER IF NOT EXISTS web_deck_history_limit AFTER INSERT ON web_deck_history BEGIN
+                DELETE FROM web_deck_history WHERE deck_id=NEW.deck_id AND id NOT IN (SELECT id FROM web_deck_history WHERE deck_id=NEW.deck_id ORDER BY id DESC LIMIT 20);
+            END;
             CREATE TABLE IF NOT EXISTS web_collection(owner TEXT,lot_id TEXT,card_id TEXT REFERENCES cards(id),qty INTEGER CHECK(qty>0),details TEXT,PRIMARY KEY(owner,lot_id));
             CREATE INDEX IF NOT EXISTS web_collection_card ON web_collection(owner,card_id);
             CREATE TABLE IF NOT EXISTS practice_saves(id TEXT PRIMARY KEY,owner TEXT NOT NULL,name TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,summary TEXT NOT NULL,snapshot TEXT NOT NULL);
@@ -57,10 +64,28 @@ class DB:
                     AND coalesce(json_extract(data,'$.printing_id'),'')!=''
                     AND json_extract(data,'$.market_checked_at') IS NOT NULL""")
                 c.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('price_minimum_migration','1')")
+        self.audit_desktop=audit_desktop
     def connect(self):
         c=sqlite3.connect(self.path,timeout=60)
         c.row_factory=sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
+        if self.audit_desktop:
+            # Connection-local triggers: existing SQLite tools and web connections
+            # remain unaffected. The desktop has no individual login.
+            c.executescript("""
+            CREATE TEMP TRIGGER desktop_public_name AFTER UPDATE OF name,format ON main.decks
+            WHEN (OLD.name<>NEW.name OR OLD.format<>NEW.format) AND EXISTS(SELECT 1 FROM web_deck_public WHERE deck_id=NEW.id)
+            BEGIN INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(NEW.id,'Desktop (proprietario)','Nome / formato',OLD.name||' ('||OLD.format||') → '||NEW.name||' ('||NEW.format||')'); END;
+            CREATE TEMP TRIGGER desktop_public_add AFTER INSERT ON main.entries
+            WHEN EXISTS(SELECT 1 FROM web_deck_public WHERE deck_id=NEW.deck_id)
+            BEGIN INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(NEW.deck_id,'Desktop (proprietario)','Quantità',(SELECT name FROM cards WHERE id=NEW.card_id)||' · '||NEW.zone||': 0 → '||NEW.qty); END;
+            CREATE TEMP TRIGGER desktop_public_qty AFTER UPDATE OF qty ON main.entries
+            WHEN OLD.qty<>NEW.qty AND EXISTS(SELECT 1 FROM web_deck_public WHERE deck_id=NEW.deck_id)
+            BEGIN INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(NEW.deck_id,'Desktop (proprietario)','Quantità',(SELECT name FROM cards WHERE id=NEW.card_id)||' · '||NEW.zone||': '||OLD.qty||' → '||NEW.qty); END;
+            CREATE TEMP TRIGGER desktop_public_remove AFTER DELETE ON main.entries
+            WHEN EXISTS(SELECT 1 FROM web_deck_public WHERE deck_id=OLD.deck_id) AND EXISTS(SELECT 1 FROM decks WHERE id=OLD.deck_id)
+            BEGIN INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(OLD.deck_id,'Desktop (proprietario)','Quantità',(SELECT name FROM cards WHERE id=OLD.card_id)||' · '||OLD.zone||': '||OLD.qty||' → 0'); END;
+            """)
         return c
     def rows(self,sql,args=()):
         with self.connect() as c:return c.execute(sql,args).fetchall()
@@ -243,7 +268,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.23 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.24 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)

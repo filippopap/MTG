@@ -244,3 +244,11 @@ id, owner, name, created, updated, summary, snapshot (JSON versionato).
 Contiene anche zone private e ordine dei grimori: non esportare o condividere
 il DB con persone non autorizzate. I backup completi SQLite includono
 questi salvataggi; non cancellare la cartella dati durante gli aggiornamenti.
+
+4.24 — visibilità e storico
+web_deck_public: deck_id (FK decks ON DELETE CASCADE) per i mazzi
+pubblicati volontariamente. La proprietà resta in web_deck_owner;
+scope common è pubblico per compatibilità con i vecchi mazzi ospite.
+web_deck_history: id, deck_id, actor, action, description, created UTC.
+Trigger web_deck_history_limit: conserva solo le 20 righe più recenti
+per ciascun mazzo. La cancellazione del mazzo elimina anche lo storico.

@@ -287,3 +287,9 @@ studio-practice[hidden]{display:none!important}
 .expanded .practice-toolbar{--practice-control-height:28px}
 .expanded .practice-toolbar .selection-slot{flex:1 0 320px;max-width:none}
 @media(max-width:575px){.practice-toolbar{--practice-control-height:33px}.practice-toolbar .selection-slot{flex:1 0 100%}.expanded .practice-toolbar .selection-slot{flex:1 0 320px}}
+
+/* v4.24: touch pointer drag starts on the first contact, not a second tap. */
+@media(any-pointer:coarse){studio-practice [data-drag-uid][draggable="true"],studio-practice [data-drag-uid][draggable="true"] .piece-art,studio-practice [data-drag-uid][draggable="true"] .grid-card-title{touch-action:none;user-select:none;-webkit-touch-callout:none}}
+.touch-drag-preview{position:fixed!important;z-index:3000!important;pointer-events:none!important;opacity:.85;box-shadow:0 6px 18px #0009!important;overflow:hidden;border-radius:5px}
+.touch-drag-preview studio-art{height:100%;width:100%}.touch-drag-source{opacity:.45}
+.deck-history{display:grid;gap:6px}

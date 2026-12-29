@@ -1,5 +1,14 @@
-MTG DECK STUDIO — versione 4.23
+MTG DECK STUDIO — versione 4.24
 ============================
+
+NOVITÀ 4.24
+- Web touch: trascina una carta con il primo contatto e movimento, senza
+  doppio tap. Tocco breve seleziona, pressione prolungata mostra i dettagli.
+- Dashboard: mazzi privati per impostazione predefinita; pubblicazione
+  facoltativa senza creare copie. I vecchi mazzi comuni restano pubblici.
+- Storico: ultime 20 modifiche dei mazzi pubblici, autore e data.
+- Admin: login con account proprietario configurato (admin di default);
+  Gestione mazzi (admin) consente di eliminare anche i mazzi altrui.
 
 NOVITÀ 4.23
 - Tavolo di prova: spazio riservato e altezza fissa per il riquadro di selezione,
@@ -273,7 +282,7 @@ NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
 - Il proprietario accede con nome utente admin e password già configurata.
   Da Accedi > Crea account si registrano altri utenti con collezioni,
   mazzi e preferenze separate. L'account admin conserva i dati desktop.
-- Mazzi comuni: visibili e testabili da tutti. L'ospite che crea il mazzo
+- Mazzi pubblici: visibili e testabili da tutti. L'ospite che crea il mazzo
   può modificarlo nella stessa sessione (12 ore o fino a logout/riavvio);
   gli altri possono duplicarlo. Dopo la scadenza, duplica per modificarlo.
 - Editor: filtro locale AND/OR, parentesi, negazione, t:, o:, mv:, c:,

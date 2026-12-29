@@ -106,7 +106,7 @@ NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
 - Il proprietario accede con nome utente admin e password già configurata.
   Da Accedi > Crea account si registrano altri utenti con collezioni,
   mazzi e preferenze separate. L'account admin conserva i dati desktop.
-- Mazzi comuni: visibili e testabili da tutti. L'ospite che crea il mazzo
+- Mazzi pubblici: visibili e testabili da tutti. L'ospite che crea il mazzo
   può modificarlo nella stessa sessione (12 ore o fino a logout/riavvio);
   gli altri possono duplicarlo. Dopo la scadenza, duplica per modificarlo.
 - Editor: filtro locale AND/OR, parentesi, negazione, t:, o:, mv:, c:,
@@ -359,7 +359,7 @@ La versione 4.1 supporta account separati e accesso ospite, con
 autorizzazioni per mazzo e collezione. Il server resta adatto alla LAN
 o al reverse proxy HTTPS di un piccolo gruppo fidato. Prima di una
 pubblicazione aperta a Internet servono verifica di sicurezza,
-moderazione dei mazzi comuni, limitazione delle risorse, gestione
+moderazione dei mazzi pubblici, limitazione delle risorse, gestione
 recupero account, HTTPS, backup e monitoraggio. Non esporre Waitress
 direttamente a Internet.
 
@@ -442,3 +442,27 @@ un click sullo spazio vuoto deseleziona le carte.
 
 4.23: il riquadro di selezione usa uno spazio riservato della stessa
 altezza dei comandi; il campo non cambia posizione alla selezione.
+
+
+4.24 — Mazzi pubblici e amministrazione
+Dalla dashboard Nuovo mazzo, seleziona Mostra anche nei mazzi pubblici
+per pubblicare il mazzo senza duplicarlo. Dal menu del mazzo scegli
+Pubblica anche / Rendi privato. Gli altri utenti possono leggere, provare
+e duplicare; non possono modificare il mazzo originale. I mazzi ospite
+restano pubblici; in assenza di login non si possono creare mazzi privati.
+Storico modifiche: menu del mazzo pubblico; ultime 20 operazioni di
+contenuto/visibilità, autore e data, registrate da questa versione.
+Gli interventi desktop sul medesimo DB sono identificati come Desktop
+(proprietario), perché l'app desktop non richiede login. Le importazioni
+web sono registrate come singola operazione. Gli ospiti sono identificati
+da uno pseudonimo di sessione. Le modifiche precedenti non sono ricostruite.
+Admin: Accedi con username admin (salvo configurazione personalizzata)
+e la password impostata al primo avvio. In dashboard compare Gestione
+mazzi (admin), che mostra anche nomi, formati e proprietari dei mazzi
+privati e permette di eliminarli con conferma. Non dà accesso alla lista
+carte dei mazzi privati altrui.
+Password dimenticata: arresta il server, dalla cartella del programma
+esegui python web_server.py --reset-password --init-only e poi riavvia.
+Per server gestito Windows usa l'interprete dell'ambiente server-venv,
+nella stessa cartella dati del servizio (MTG_DATA_DIR se personalizzata).
+La nuova password si applica al riavvio; mazzi e collezioni non cambiano.

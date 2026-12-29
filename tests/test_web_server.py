@@ -77,7 +77,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.23.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.24.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
@@ -135,6 +135,53 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/logout",{}).status_code,200)
         self.assertFalse(self.client.get("/api/session").get_json()["authenticated"])
         self.assertEqual(self.client.get("/api/decks").status_code,200)
+    def test_public_visibility_history_and_admin_moderation(self):
+        self.assertEqual(self.req("GET","/api/admin/decks").status_code,403)
+        self.assertEqual(self.req("POST","/api/register",{"username":"alice","password":"long password 123"}).status_code,201)
+        private=self.req("POST","/api/decks",{"name":"Private","format":"Modern"}).get_json()["id"]
+        public=self.req("POST","/api/decks",{"name":"Public","format":"Modern","public":True}).get_json()["id"]
+        own={d["id"]:d for d in self.req("GET","/api/decks").get_json()["decks"]}
+        self.assertTrue(own[public]["personal"]);self.assertTrue(own[public]["public"]);self.assertFalse(own[private]["public"])
+        other=self.app.test_client();headers={"X-MTG-Request":"1"}
+        self.assertEqual(other.get(f"/api/decks/{private}").status_code,404)
+        self.assertEqual(other.get(f"/api/decks/{private}/history").status_code,404)
+        self.assertFalse(other.get(f"/api/decks/{public}").get_json()["editable"])
+        self.assertEqual(other.put(f"/api/decks/{public}/visibility",json={"public":False},headers=headers).status_code,403)
+        self.assertEqual(other.delete(f"/api/decks/{public}",json={},headers=headers).status_code,403)
+        for i in range(24):
+            self.assertEqual(self.req("PUT",f"/api/decks/{public}",{"name":f"Public {i}","format":"Modern"}).status_code,200)
+        hist=other.get(f"/api/decks/{public}/history").get_json()["history"]
+        self.assertEqual(len(hist),20);self.assertEqual(hist[0]["actor"],"alice");self.assertIn("Public 23",hist[0]["description"])
+        self.assertEqual(self.req("PUT",f"/api/decks/{public}/visibility",{"public":False}).status_code,200)
+        self.assertEqual(other.get(f"/api/decks/{public}").status_code,404)
+        self.assertEqual(other.get(f"/api/decks/{public}/history").status_code,404)
+        self.assertEqual(self.req("PUT",f"/api/decks/{public}/visibility",{"public":True}).status_code,200)
+        self.assertEqual(other.get(f"/api/decks/{public}").status_code,200)
+        self.assertEqual(self.req("GET","/api/admin/decks").status_code,403)
+        self.req("POST","/api/logout",{});self.login()
+        self.assertTrue(self.req("GET","/api/session").get_json()["administrator"])
+        moderation=self.req("GET","/api/admin/decks").get_json()["decks"]
+        self.assertEqual({d["id"] for d in moderation},{private,public})
+        self.assertEqual(self.req("GET",f"/api/decks/{private}").status_code,404)
+        self.assertEqual(self.req("DELETE",f"/api/decks/{private}",{}).status_code,200)
+        self.assertEqual(self.req("DELETE",f"/api/decks/{public}",{}).status_code,200)
+        self.assertEqual(self.req("GET","/api/admin/decks").get_json()["decks"],[])
+        self.assertEqual(self.db.rows("SELECT * FROM web_deck_history"),[])
+    def test_public_desktop_audit(self):
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Desktop","public":True}).get_json()["id"]
+        desktop=DB(self.db.path,audit_desktop=True)
+        desktop.write("UPDATE decks SET name=? WHERE id=?",("Desktop renamed",did))
+        desktop.add_many(did,[("g","Mazzo",1)])
+        desktop.write("UPDATE entries SET qty=2 WHERE deck_id=?",(did,))
+        desktop.write("DELETE FROM entries WHERE deck_id=?",(did,))
+        history=self.req("GET",f"/api/decks/{did}/history").get_json()["history"]
+        self.assertEqual(len(history),5)
+        self.assertEqual(history[0]["actor"],"Desktop (proprietario)")
+        self.assertIn("2 → 0",history[0]["description"])
+        desktop.add_many(did,[("g","Mazzo",1)])
+        desktop.write("DELETE FROM decks WHERE id=?",(did,))
+        self.assertEqual(self.db.rows("SELECT * FROM web_deck_history"),[])
     def test_guest_accounts_and_preferences(self):
         private=self.db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Private","Commander"))
         self.assertEqual(self.client.get("/api/decks").get_json()["decks"],[])

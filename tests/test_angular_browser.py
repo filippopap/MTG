@@ -48,7 +48,7 @@ def main():
                 guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
-                expect(desktop.locator(".app-version")).to_have_text("v4.23.0")
+                expect(desktop.locator(".app-version")).to_have_text("v4.24.0")
                 desktop.get_by_role("button",name="+ Cartella",exact=True).click()
                 desktop.get_by_role("dialog").get_by_label("Nome",exact=True).fill("Commander folder")
                 desktop.get_by_role("dialog").get_by_role("button",name="Salva",exact=True).click()
@@ -364,6 +364,20 @@ def main():
                 selected.get_by_role("button",name="Deseleziona carta").tap()
                 expect(selected).to_have_count(0)
                 assert abs(toolbar.bounding_box()["height"]-expanded_height)<=1
+                # A continuous single touch gesture moves a hand card onto the canvas.
+                card=mobile.locator(".hand .piece-art").first
+                before=mobile.locator(".hand .piece").count()
+                start=card.bounding_box()
+                field=mobile.locator(".free-canvas").bounding_box()
+                sx,sy=start["x"]+start["width"]/2,start["y"]+start["height"]/2
+                tx,ty=min(field["x"]+field["width"]*.7, mobile.viewport_size["width"]-15),field["y"]+25
+                cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":sx,"y":sy}]})
+                for step in range(1,9):
+                    cdp.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":sx+(tx-sx)*step/8,"y":sy+(ty-sy)*step/8}]})
+                    mobile.wait_for_timeout(15)
+                cdp.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+                expect(mobile.locator(".hand .piece")).to_have_count(before-1)
+                expect(mobile.locator(".battlefield .piece")).to_have_count(2)
                 mobile.get_by_role("button",name="Esci da esteso",exact=True).tap()
                 assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),"Layout exceeds mobile viewport"
                 mobile.screenshot(path=str(root/"mobile.png"),full_page=True)
