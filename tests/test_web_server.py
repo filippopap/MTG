@@ -77,7 +77,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.24.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.25.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
@@ -152,6 +152,21 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.req("PUT",f"/api/decks/{public}",{"name":f"Public {i}","format":"Modern"}).status_code,200)
         hist=other.get(f"/api/decks/{public}/history").get_json()["history"]
         self.assertEqual(len(hist),20);self.assertEqual(hist[0]["actor"],"alice");self.assertIn("Public 23",hist[0]["description"])
+        self.assertEqual(other.post("/api/register",json={"username":"bob","password":"long bob password"},headers=headers).status_code,201)
+        shared=other.get(f"/api/decks/{public}").get_json()
+        self.assertTrue(shared["editable"]);self.assertFalse(shared["can_delete"]);self.assertFalse(shared["can_publish"]);self.assertFalse(shared["can_manage_folder"])
+        self.assertEqual(other.put(f"/api/decks/{public}",json={"name":"Bob edit","format":"Modern"},headers=headers).status_code,200)
+        hist=other.get(f"/api/decks/{public}/history").get_json()["history"]
+        self.assertEqual(len(hist),20);self.assertEqual(hist[0]["actor"],"bob");self.assertIn("Bob edit",hist[0]["description"])
+        self.assertEqual(other.put(f"/api/decks/{public}/entries",json={"card_id":"g","zone":"Mazzo","quantity":2,"actor":"alice"},headers=headers).status_code,200)
+        hist=other.get(f"/api/decks/{public}/history").get_json()["history"]
+        self.assertEqual(hist[0]["actor"],"bob");self.assertEqual(hist[0]["action"],"Quantità");self.assertIn("0 → 2",hist[0]["description"])
+        self.assertEqual(self.req("GET",f"/api/decks/{public}").get_json()["entries"][0]["quantity"],2)
+        self.assertEqual(other.put(f"/api/decks/{public}/visibility",json={"public":False},headers=headers).status_code,403)
+        self.assertEqual(other.put(f"/api/decks/{public}",json={"name":"Forbidden","format":"Modern","public":False},headers=headers).status_code,403)
+        self.assertEqual(other.put(f"/api/decks/{public}/folder",json={"folder_id":None},headers=headers).status_code,403)
+        self.assertEqual(other.delete(f"/api/decks/{public}",json={},headers=headers).status_code,403)
+        self.assertEqual(other.put(f"/api/decks/{private}",json={"name":"Forbidden","format":"Modern"},headers=headers).status_code,404)
         self.assertEqual(self.req("PUT",f"/api/decks/{public}/visibility",{"public":False}).status_code,200)
         self.assertEqual(other.get(f"/api/decks/{public}").status_code,404)
         self.assertEqual(other.get(f"/api/decks/{public}/history").status_code,404)
@@ -167,6 +182,39 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("DELETE",f"/api/decks/{public}",{}).status_code,200)
         self.assertEqual(self.req("GET","/api/admin/decks").get_json()["decks"],[])
         self.assertEqual(self.db.rows("SELECT * FROM web_deck_history"),[])
+    def test_account_password_change_and_session_revocation(self):
+        headers={"X-MTG-Request":"1"}
+        old="long password 123";new="replacement password 456"
+        data={"current_password":old,"new_password":new}
+        self.assertEqual(self.req("PUT","/api/account/password",data).status_code,403)
+        self.assertEqual(self.req("POST","/api/register",{"username":"alice","password":old}).status_code,201)
+        other=self.app.test_client()
+        self.assertEqual(other.post("/api/login",json={"username":"alice","password":old},headers=headers).status_code,200)
+        self.assertEqual(self.req("PUT","/api/account/password",{"current_password":"wrong","new_password":new}).status_code,403)
+        self.assertEqual(self.req("PUT","/api/account/password",{"current_password":old,"new_password":"short"}).status_code,422)
+        self.assertEqual(self.req("PUT","/api/account/password",data).status_code,200)
+        self.assertEqual(self.req("GET","/api/session").get_json()["username"],"alice")
+        self.assertFalse(other.get("/api/session").get_json()["authenticated"])
+        self.assertEqual(other.post("/api/login",json={"username":"alice","password":old},headers=headers).status_code,401)
+        self.assertEqual(other.post("/api/login",json={"username":"alice","password":new},headers=headers).status_code,200)
+    def test_admin_password_persists(self):
+        import json
+        self.login()
+        old="correct horse battery";new="new administrator password"
+        other=self.app.test_client();headers={"X-MTG-Request":"1"}
+        self.assertEqual(other.post("/api/login",json={"username":"admin","password":old},headers=headers).status_code,200)
+        self.assertEqual(self.req("PUT","/api/account/password",{"current_password":old,"new_password":new}).status_code,200)
+        self.assertTrue(self.req("GET","/api/session").get_json()["administrator"])
+        self.assertFalse(other.get("/api/session").get_json()["authenticated"])
+        auth=self.db.path.parent/"web_auth.json"
+        config=json.loads(auth.read_text());self.assertNotIn(new,auth.read_text())
+        app=create_app(self.db,config,api=Mock())
+        try:
+            client=app.test_client()
+            self.assertEqual(client.post("/api/login",json={"username":"admin","password":old},headers=headers).status_code,401)
+            self.assertEqual(client.post("/api/login",json={"username":"admin","password":new},headers=headers).status_code,200)
+            self.assertTrue(client.get("/api/session").get_json()["administrator"])
+        finally:app.extensions["studio_preview"].shutdown()
     def test_public_desktop_audit(self):
         self.login()
         did=self.req("POST","/api/decks",{"name":"Desktop","public":True}).get_json()["id"]

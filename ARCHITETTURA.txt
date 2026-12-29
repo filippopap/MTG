@@ -52,7 +52,8 @@ NOVITÀ 4.1 — ACCOUNT, MAZZI COMUNI E TAVOLO ESTESO
   mazzi e preferenze separate. L'account admin conserva i dati desktop.
 - Mazzi pubblici: visibili e testabili da tutti. L'ospite che crea il mazzo
   può modificarlo nella stessa sessione (12 ore o fino a logout/riavvio);
-  gli altri possono duplicarlo. Dopo la scadenza, duplica per modificarlo.
+  gli altri ospiti possono duplicarlo. Dalla 4.25 ogni utente registrato
+  può modificare tutti i mazzi pubblici.
 - Editor: filtro locale AND/OR, parentesi, negazione, t:, o:, mv:, c:,
   id:, r:, f:, s:, keyword:, nome; niente is:. Menu Importa/esporta,
   riepilogo esteso e badge Game Changer sempre visibile se noto.

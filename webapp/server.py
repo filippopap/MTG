@@ -2,7 +2,7 @@
 from __future__ import annotations
 import re, argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
 from collections import defaultdict, deque
-import atexit,sys,shutil
+import atexit,sys,shutil,tempfile
 from io import BytesIO
 from pathlib import Path
 from flask import Flask, Request, request, g, jsonify, send_file, send_from_directory
@@ -55,6 +55,9 @@ class PowerForm(BaseModel):
 class Login(BaseModel):
     username:str=Field("admin",max_length=32)
     password:str=Field(max_length=256)
+class PasswordForm(BaseModel):
+    current_password:str=Field(max_length=256)
+    new_password:str=Field(min_length=12,max_length=256)
 class ViewForm(BaseModel):section:str;view:str
 class PracticeDisplay(BaseModel):
     zoom:int=Field(0,ge=0,le=220)
@@ -120,7 +123,7 @@ class PracticeSaveForm(BaseModel):
     faces:dict[int,int]=Field(default_factory=dict,max_length=1000)
     draft:list[GhostSlot]=Field(default_factory=list,max_length=MAX_GHOSTS)
 
-def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True):
+def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True,auth_file=None):
     api=api or Scryfall(interval=profile.request_interval,cache_limit=profile.price_cache_limit)
     if isinstance(api,Scryfall):api.price_db=db
     legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
@@ -132,7 +135,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     if allowed_hosts:app.config["TRUSTED_HOSTS"]=allowed_hosts
     atexit.register(preview.shutdown)
     app.extensions["studio_preview"]=preview
-    lock=threading.RLock();auth_lock=threading.Lock()
+    lock=threading.RLock();auth_lock=threading.Lock();credential_lock=threading.Lock()
+    auth_file=Path(auth_file) if auth_file is not None else db.path.parent/"web_auth.json"
     owner_name=config.get("username","admin");sessions={};guest_prefs={};attempts=defaultdict(deque);global_attempts=deque();games={}
     # Optional owner alias configured directly in SQLite by the PC owner.
     # An unregistered name can never gain owner privileges by registering later.
@@ -242,10 +246,43 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"POST","/api/login")
     def login(data:Login,request:Request):
         rate_limit();name=username(data.username)
-        rows=db.rows("SELECT salt,hash FROM web_users WHERE username=?",(name,))
-        cred=config if name==owner_name else dict(rows[0]) if rows else None
-        if not password_ok(data.password,cred or config) or not cred:raise HTTPException(401,"Nome utente o password errati.")
-        return rotate(name)
+        with credential_lock:
+            rows=db.rows("SELECT salt,hash FROM web_users WHERE username=?",(name,))
+            cred=config if name==owner_name else dict(rows[0]) if rows else None
+            if not password_ok(data.password,cred or config) or not cred:raise HTTPException(401,"Nome utente o password errati.")
+            return rotate(name)
+    @register(app,"PUT","/api/account/password")
+    def change_password(data:PasswordForm):
+        if not g.account:raise HTTPException(403,"Accedi per modificare la password.")
+        rate_limit()
+        if data.current_password==data.new_password:raise ValueError("Scegli una password diversa da quella attuale.")
+        with credential_lock:
+            name=g.account
+            rows=db.rows("SELECT salt,hash FROM web_users WHERE username=?",(name,))
+            previous=config if name==owner_name else dict(rows[0]) if rows else None
+            if not previous or not password_ok(data.current_password,previous):raise HTTPException(403,"Password attuale errata.")
+            fresh=credential(data.new_password)
+            with lock,auth_lock:
+                if sessions.get(g.session_key,(0,None))[1]!=name:raise HTTPException(403,"Sessione scaduta. Accedi nuovamente.")
+                if name==owner_name:
+                    updated={**config,**fresh}
+                    fd,tmp=tempfile.mkstemp(prefix=".web-auth-",suffix=".tmp",dir=auth_file.parent)
+                    try:
+                        with os.fdopen(fd,"w",encoding="utf-8") as f:
+                            json.dump(updated,f);f.flush();os.fsync(f.fileno())
+                        os.replace(tmp,auth_file)
+                    finally:
+                        if os.path.exists(tmp):os.unlink(tmp)
+                    config.update(fresh)
+                else:
+                    db.write("UPDATE web_users SET salt=?,hash=? WHERE username=?",(fresh["salt"],fresh["hash"],name))
+                # Revoke all older sessions while preserving this browser's active game.
+                active=games.get(g.session_key)
+                for key,(_,account) in list(sessions.items()):
+                    if account==name:sessions.pop(key,None);games.pop(key,None);guest_prefs.pop(key,None)
+                new_session(name)
+                if active is not None:games[g.session_key]=active
+        return {"ok":True}
     @register(app,"POST","/api/register",status=201)
     def signup(data:Login):
         import sqlite3
@@ -263,10 +300,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if not rows:raise HTTPException(404,"Mazzo non trovato.")
         d=dict(rows[0]);owner=d.pop("scope");key=d.pop("editor_key");public=bool(d.pop("published")) or owner=="common"
         personal=bool(g.account and owner==scope() and owner!="common")
-        editable=personal or (owner=="common" and key==g.session_key)
+        creator=owner=="common" and key==g.session_key
+        editable=personal or creator or bool(public and g.account)
         if not (personal or public):raise HTTPException(404,"Mazzo non trovato.")
-        if write and not editable:raise HTTPException(403,"Mazzo pubblico in sola lettura. Duplicalo per modificarlo.")
-        return {**d,"community":owner=="common","public":public,"personal":personal,"editable":editable,"can_publish":personal,"can_delete":editable or administrator()}
+        if write and not editable:raise HTTPException(403,"Accedi per modificare il mazzo pubblico.")
+        return {**d,"community":owner=="common","public":public,"personal":personal,"editable":editable,"can_publish":personal,"can_manage_folder":personal or creator,"can_delete":personal or creator or administrator()}
     @register(app,"GET","/api/decks/{did}/history")
     def deck_history(did:int):
         d=deck(did)
@@ -400,7 +438,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         folders.delete(fid,scope(),g.session_key);return {"ok":True}
     @register(app,"PUT","/api/decks/{did}/folder")
     def move_folder(did:int,data:FolderMove):
-        deck(did,True);folders.move(did,data.folder_id,scope(),g.session_key);return {"ok":True}
+        with lock:
+            d=deck(did)
+            if not d["can_manage_folder"]:raise HTTPException(403,"Solo il proprietario può spostare il mazzo in cartella.")
+            folders.move(did,data.folder_id,scope(),g.session_key)
+        return {"ok":True}
     @register(app,"POST","/api/decks",status=201)
     def create_deck(data:DeckForm):
         check_fmt(data.format)
@@ -447,6 +489,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         with lock:
             d=deck(did,True);check_fmt(data.format)
             if not data.name.strip():raise ValueError("Nome obbligatorio.")
+            if data.public is not None and data.public!=d["public"] and not d["can_publish"]:raise HTTPException(403,"Solo il proprietario può cambiare la visibilità.")
             with db.connect() as con:
                 if d["name"]!=data.name.strip() or d["format"]!=data.format:
                     con.execute("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did))
@@ -457,7 +500,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"DELETE","/api/decks/{did}")
     def delete_deck(did:int):
         with lock:
-            if not administrator():deck(did,True)
+            if not administrator():
+                if not deck(did)["can_delete"]:raise HTTPException(403,"Solo il proprietario o l’amministratore può eliminare il mazzo.")
             elif not db.rows("SELECT 1 FROM decks WHERE id=?",(did,)):raise HTTPException(404,"Mazzo non trovato.")
             with db.connect() as c:
                 c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(did),));c.execute("DELETE FROM decks WHERE id=?",(did,))
@@ -952,5 +996,5 @@ def main(argv=None):
         print("Solo LAN fidata: HTTP non cifrato. Non aprire la porta sul router.")
     if secure:print("HTTPS: usa il dominio esatto del tunnel/proxy; nessuna porta pubblica diretta.")
     from waitress import serve
-    serve(create_app(DB(root/"studio.sqlite3"),config,secure=secure,allowed_hosts=hosts or None,profile=profile,allow_guests=not profile.private or args.allow_guests,allow_registration=not profile.private or args.allow_registration),host=host,port=args.port,threads=profile.threads,connection_limit=profile.connections,channel_timeout=90,max_request_body_size=MAX_BODY,expose_tracebacks=False)
+    serve(create_app(DB(root/"studio.sqlite3"),config,secure=secure,allowed_hosts=hosts or None,profile=profile,allow_guests=not profile.private or args.allow_guests,allow_registration=not profile.private or args.allow_registration,auth_file=file),host=host,port=args.port,threads=profile.threads,connection_limit=profile.connections,channel_timeout=90,max_request_body_size=MAX_BODY,expose_tracebacks=False)
 if __name__=="__main__":main()
