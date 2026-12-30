@@ -1073,3 +1073,16 @@ NOVITÀ VERSIONE 4.36 — POWER LEVEL E COMBO
 - I risultati online richiedono connettività sul server e sono
   memorizzati per impronta della lista. Se mancanti o non aggiornati, il
   punteggio locale è provvisorio; ricalcolare l'analisi Spellbook.
+
+NOVITÀ VERSIONE 4.37 — INTERFACCIA COMBO E POWER
+- Mazzi tipici: selezione delle identità tramite simboli di mana, nomi
+  delle gilde, frammenti, clan e Nephilim; tutte le 32 identità esatte.
+- Editor: i quattro Power Level sono affiancati nella sintesi del mazzo,
+  anche quando un punteggio esterno non è disponibile.
+- Descrizione autonoma del modello locale; nessun link a CommanderSalt.
+  Il modello numerico 4.0 e le fonti effettive rimangono invariati.
+- Suggerisci combo: stesso layout delle combo complete, immagini e
+  dettagli delle carte, prerequisiti, passaggi, risultati e azioni.
+  Verde = nel Main/Commander; rosso = almeno una copia da aggiungere.
+- Recupero delle carte da catalogo locale o Scryfall in batch, solo per
+  i suggerimenti visualizzati, senza scansione delle ristampe.

@@ -37,10 +37,25 @@ class TypicalPanel(ttk.Frame):
         self.online=tk.BooleanVar(value=True);ttk.Checkbutton(search,text="Online",variable=self.online).pack(side="left",padx=7)
         app.button(search,"Cerca comandante",self.search,True).pack(side="left");app.button(search,"Aggiorna dati",lambda:app.refresh_online(list(self.results.values())+list(self.similar_rows.values()),lambda:(self.render_search(),self.render_similar()))).pack(side="left",padx=3)
         random_bar=app.frame(self);random_bar.pack(fill="x",pady=(0,4))
-        self.random_colors=tk.StringVar(value="Qualsiasi")
-        identities=["Qualsiasi","C"]+sorted(["".join(c for i,c in enumerate("WUBRG") if n&(1<<i)) for n in range(1,32)],key=lambda s:(len(s),s))
+        self.random_colors=tk.StringVar(value="any")
+        choices=[
+            ("Monocolore",[("W","Bianco"),("U","Blu"),("B","Nero"),("R","Rosso"),("G","Verde")]),
+            ("Due colori · Gilde",[("WU","Azorius"),("UB","Dimir"),("BR","Rakdos"),("RG","Gruul"),("WG","Selesnya"),("WB","Orzhov"),("UR","Izzet"),("BG","Golgari"),("WR","Boros"),("UG","Simic")]),
+            ("Tre colori · Frammenti e clan",[("WUB","Esper"),("UBR","Grixis"),("BRG","Jund"),("WRG","Naya"),("WUG","Bant"),("WBG","Abzan"),("WUR","Jeskai"),("UBG","Sultai"),("WBR","Mardu"),("URG","Temur")]),
+            ("Quattro colori",[("WUBR","Yore-Tiller"),("UBRG","Glint-Eye"),("WBRG","Dune-Brood"),("WURG","Ink-Treader"),("WUBG","Witch-Maw")]),
+            ("Altre identità",[("WUBRG","Pentacolore"),("C","Incolore")])]
         ttk.Label(random_bar,text="Identità esatta").pack(side="left")
-        ttk.Combobox(random_bar,textvariable=self.random_colors,values=identities,state="readonly",width=14).pack(side="left",padx=5)
+        self.identity_button=ttk.Menubutton(random_bar,text="Qualsiasi identità",compound="left");self.identity_button.pack(side="left",padx=5)
+        identity_menu=tk.Menu(self.identity_button,tearoff=False);self.identity_button["menu"]=identity_menu
+        self.identity_icons={}
+        def pick(value,label):
+            self.random_colors.set(value);self.identity_button.configure(text=label,image=self.identity_icons.get(value,""))
+        identity_menu.add_command(label="Qualsiasi identità",command=lambda:pick("any","Qualsiasi identità"))
+        for title,options in choices:
+            group=tk.Menu(identity_menu,tearoff=False);identity_menu.add_cascade(label=title,menu=group)
+            for value,label in options:
+                icon=app.icons.strip(identity_cost({"colors":value}));self.identity_icons[value]=icon
+                group.add_command(label=label,image=icon,compound="left",command=lambda v=value,l=label:pick(v,l))
         app.button(random_bar,"Random",self.random_pick).pack(side="left")
         choose=app.frame(self);choose.pack(fill="x")
         self.chosen=ttk.Label(choose,text="Seleziona un comandante");self.chosen.pack(side="left",fill="x",expand=True)
@@ -121,7 +136,7 @@ class TypicalPanel(ttk.Frame):
         def done(c):
             if seq!=self.search_seq:return
             self.search_cards=[c];self.search_selected=c["id"];self.render_search(reset=True);self.select_commander("search",c["id"])
-        self.app.run_job("Comandante casuale Scryfall…",lambda:random_commander(self.app.db,self.app.api,"any" if colors=="Qualsiasi" else colors),done,scope=self.loading)
+        self.app.run_job("Comandante casuale Scryfall…",lambda:random_commander(self.app.db,self.app.api,colors),done,scope=self.loading)
     def select_commander(self,mode,key):
         if mode=="search":self.search_selected=key
         else:self.similar_selected=key

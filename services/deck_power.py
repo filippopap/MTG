@@ -72,9 +72,9 @@ def combo_display(combos,entries):
             if name:index.setdefault(norm(name.replace("’","'")),card["id"])
     result=[]
     for combo in combos:
-        c=dict(combo);c["steps"]=text_lines(c.get("description"))
+        c=dict(combo);c["templates"]=c.get("templates") or [];c["results"]=c.get("results") or [];c["steps"]=text_lines(c.get("description"))
         c["prerequisite_lines"]=text_lines(c.get("prerequisites"))
-        c["uses"]=[{**u,"card_id":index.get(norm(u["name"].replace("’","'"))),"zone_labels":[ZONE_LABELS.get(z,z) for z in u.get("zones",[])],"states":u.get("states",[])} for u in c["uses"]]
+        c["uses"]=[{**u,"quantity":u.get("quantity",1),"card_id":index.get(norm(u["name"].replace("’","'"))),"zone_labels":[ZONE_LABELS.get(z,z) for z in u.get("zones",[])],"states":u.get("states",[])} for u in c["uses"]]
         result.append(c)
     return result
 
@@ -100,7 +100,7 @@ class Spellbook:
             file=self.path/(self.key(entries)+".seed.json");file.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
         except OSError:pass
     def post(self,endpoint,payload):
-        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.36"},method="POST")
+        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.37"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
         with self.lock:return self._analyze(entries)
@@ -167,10 +167,11 @@ def evaluate(entries,fmt,remote=None):
     if excess:warnings.append("Limite copie superato: "+", ".join(dict.fromkeys(excess)))
     if banned:warnings.append("Carte non legali: "+", ".join(banned))
     model=measure(entries,remote)
+    model["combo_evaluation"]["near"]=combo_display(model["combo_evaluation"]["near"],entries)
     valid=complete and legal
     return dict(power=model["value"] if valid else None,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
                 model_version=model["model_version"],combo_evaluation=model["combo_evaluation"],wincons=model["wincons"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],
                 reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,
                 combos=combo_display(combos,entries),combo_status=remote.get("status","pending"),error=remote.get("error"),bracket_note=remote.get("bracket_note"),date=RULES_DATE,
-                method="Modello locale 4.0 (1–10), ispirato ai cinque pilastri pubblici di CommanderSalt: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. La fascia alta richiede un pacchetto competitivo di mana veloce, accesso alle carte, interazione economica e chiusure efficienti. Combo Spellbook verificabili pesate per pezzi, mana, risultati e prerequisiti; non sono probabilità di vittoria. Saltness indipendente.")
+                method="Modello locale MTG Deck Studio 4.0 (1–10), basato su cinque pilastri: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. La fascia alta richiede un pacchetto competitivo di mana veloce, accesso alle carte, interazione economica e chiusure efficienti. Combo Spellbook verificabili pesate per pezzi, mana, risultati e prerequisiti; non sono probabilità di vittoria. Saltness indipendente.")

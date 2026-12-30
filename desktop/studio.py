@@ -749,14 +749,14 @@ class Studio(tk.Tk):
             if auto["state"]=="pending":self.watch_auto_bracket(self.deck,cards)
             self.assessment.pack(fill="x",pady=(0,5),after=self.stats)
             b=bracket_service.details(self.db,self.deck,cards,d["format"],self.spellbook.cached(cards,allow_stale=True))
-            self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Sinergia {a['synergy']}/10 · Salt {a['saltness']}/10  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
+            scores=self.power_scores.output(self.deck,cards)
+            def value_text(value,scale=10):return f"{value}/{scale}" if value is not None else "—"
+            powers=[f"Power locale: {value_text(a['power'])}"]
+            for k,label,scale in (("edhpower","EDH Power",10),("scrycheck","ScryCheck",10),("otterly","Otterly",10.9)):
+                powers.append(f"{label}: {value_text(scores['external'].get(k,{}).get('value'),scale)}")
+            self.assessment_label["text"]="  ·  ".join(powers)+f"\nConsistenza: {value_text(scores['consistency']['value'])}  ·  Sinergia {a['synergy']}/10 · Salt {a['saltness']}/10  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
             if auto["state"]=="pending":self.assessment_label["text"]+=" · Aggiornamento bracket…"
             elif auto["state"]=="failed":self.assessment_label["text"]+=" · Bracket online non disponibile"
-            scores=self.power_scores.output(self.deck,cards)
-            value=scores["consistency"]["value"]
-            if value is not None:self.assessment_label["text"]+=f" · Consistenza {value}/10"
-            for k,label in (("edhpower","EDH Power"),("scrycheck","ScryCheck"),("otterly","Otterly")):
-                if k in scores["external"]:self.assessment_label["text"]+=f" · {label} {scores['external'][k]['value']}/{scores['external'][k].get('scale',10)}"
             cards=[({**c,"game_changer":game_changer(c)},z,q) for c,z,q in cards]
         else:self.assessment.pack_forget()
         counts=self.collection.counts()

@@ -434,3 +434,29 @@ studio-practice[hidden]{display:none!important}
 .role-distribution .chart-label{white-space:normal;min-width:110px}
 
 .role-distribution .chart-column{grid-template-columns:minmax(110px,40%) minmax(0,1fr) 32px}
+
+/* Random commander identity: existing mana symbols with readable faction names. */
+.identity-picker{position:relative;flex:0 0 auto;min-width:0}
+.identity-trigger{display:flex;align-items:center;gap:7px;list-style:none;max-width:100%;text-align:left}
+.identity-trigger::-webkit-details-marker{display:none}
+.identity-chevron{margin-left:auto;color:#adc3d0}
+.identity-options{position:absolute;z-index:35;top:calc(100% + 4px);right:0;width:min(310px,calc(100vw - 28px));max-height:min(480px,60vh);overflow-y:auto;overscroll-behavior:contain;background:#20313e;border:1px solid #3c5965;border-radius:6px;box-shadow:0 10px 24px #0008;padding:5px}
+.identity-group-label{font-size:.68rem;color:#91acbd;padding:9px 9px 3px;border-top:1px solid #344858;margin-top:3px}
+.identity-option{display:flex;align-items:center;gap:9px;min-height:32px;width:100%;text-align:left;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:transparent;color:#e3edf4;font-size:.81rem}
+.identity-option studio-mana{flex:0 0 78px}.identity-option:hover,.identity-option:focus-visible{background:#304657;outline:1px solid #5b8294}
+.identity-option.chosen{color:#9be5d2;border-color:#528578;background:#24453e}
+.power-assessment-group{display:flex;gap:4px;flex-wrap:wrap;max-width:100%}
+.power-assessment-group .assessment-chip{border-color:#4c7780}
+@media(max-width:680px){.identity-options{right:auto;left:0;width:min(285px,calc(100vw - 30px))}.identity-trigger{white-space:normal}.power-assessment-group{gap:4px;flex-basis:100%}}
+/* Combo cards use the same presentation in both tabs. */
+.combo-card.is-present,.combo-card.is-missing{border:1px solid;border-radius:7px;padding:5px}
+.combo-card.is-present{background:#193e37;border-color:#58a792}
+.combo-card.is-missing{background:#482a32;border-color:#d06875}
+.combo-card.is-present strong,.combo-card.is-present .combo-card-status{color:#9ae7ba}
+.combo-card.is-missing strong,.combo-card.is-missing .combo-card-status{color:#ff9da7}
+.combo-card-status{font-weight:600;font-size:11px}
+.combo-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.8rem;margin:6px 0}
+.combo-legend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.combo-legend .present:before{background:#70dcb0}.combo-legend .missing:before{background:#ed8996}
+.combo-legend .present{color:#a7e8c5}.combo-legend .missing{color:#ffb1b8}
+.combo-content .combo-action-row{margin-top:8px;flex-wrap:wrap}

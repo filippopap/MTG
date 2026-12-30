@@ -48,6 +48,32 @@ class WebTests(unittest.TestCase):
         self.assertFalse(any(e["card"]["id"]=="g" and e["zone"]=="Sideboard" for e in r.get_json()["entries"]))
         self.assertEqual(len(r.get_json()["analysis"]["combo_evaluation"]["complete"]),1)
         self.assertTrue(r.get_json()["undo_state"]["undo"])
+    def test_combo_cards_resolve_only_suggested_and_cache(self):
+        import json,time
+        from services.deck_power import Spellbook
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"combo art","format":"Commander"}).get_json()["id"]
+        self.assertEqual(self.req("PUT",f"/api/decks/{did}/entries",{"card_id":"cmd","zone":"Comandante","quantity":1}).status_code,200)
+        sb=Spellbook(self.db.path.parent/"spellbook_cache");sb.path.mkdir()
+        remote={"status":"ok","combos":[],"near_combos":[{"id":"test","uses":[{"name":"Leader"},{"name":"Image card"}],"results":["Win the game"],"description":"First step.\nRepeat.","prerequisites":"Test condition."}],"signals":{}}
+        (sb.path/(sb.key(self.db.deck_entries(did))+".json")).write_text(json.dumps({"at":time.time(),"data":remote}))
+        a=self.client.get(f"/api/decks/{did}").get_json()["analysis"]
+        near=a["combo_evaluation"]["near"][0]
+        self.assertEqual(near["uses"][0]["card_id"],"cmd")
+        self.assertEqual(near["steps"],["First step.","Repeat."])
+        self.assertEqual(near["prerequisite_lines"],["Test condition."])
+        self.assertNotIn("CommanderSalt",a["method"])
+        self.api.request.return_value={"data":[{"id":"print","oracle_id":"new","name":"Image card","type_line":"Artifact","color_identity":[],"legalities":{"commander":"legal"},"image_uris":{"png":"https://cards.scryfall.io/test.png"},"prices":{"eur":"2.00"}}]}
+        result=self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Leader","Image card"]})
+        self.assertEqual(result.status_code,200,result.get_json())
+        data=result.get_json()["cards"]
+        self.assertEqual(data["Image card"]["images"],["https://cards.scryfall.io/test.png"])
+        self.assertIsNone(data["Image card"]["price_eur"])
+        self.assertEqual(data["Leader"]["id"],"cmd")
+        self.assertEqual(self.api.request.call_count,1)
+        self.assertEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Image card"]}).status_code,200)
+        self.assertEqual(self.api.request.call_count,1)
+        self.assertNotEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Red"]}).status_code,200)
     def test_card_labels_api_history_and_grouping(self):
         self.assertEqual(self.req("PUT","/api/cards/g/tags",{"tags":["Custom"]}).status_code,403)
         self.login()
@@ -326,7 +352,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.36.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.37.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

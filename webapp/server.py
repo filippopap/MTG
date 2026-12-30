@@ -78,6 +78,7 @@ class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
 class VisibilityForm(BaseModel):public:bool
 class DeclaredBracketForm(BaseModel):value:int|None=Field(ge=1,le=5,strict=True)
+class ComboCardsForm(BaseModel):names:list[str]=Field(min_length=1,max_length=60)
 class ComboAdd(BaseModel):combo_id:str=Field(min_length=1,max_length=256);zone:str="Maybeboard"
 class ImproveForm(BaseModel):source:str
 class ImproveApply(ImproveForm):add_id:str;cut_id:str;revision:str=Field(max_length=64)
@@ -975,6 +976,17 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         counts=store().counts();main={norm(c["name"]):q for c,z,q in e if z=="Mazzo"};suggest=suggestion_rows(rows,cards,e,d["format"])
         def payload(k,r,c):return {**r,"card":c,"owned":(counts.get(c["id"],0) if c else 0) if g.account else None,"in_deck":main.get(k,0)}
         return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(prefs()),"columns":{mode:edh_columns(mode) for mode in edhrec_columns},"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
+    @register(app,"POST","/api/decks/{did}/combo-cards")
+    def combo_cards(did:int,data:ComboCardsForm):
+        from services.combo_model import assess_combos,key
+        from services.combo_cards import resolve_combo_cards
+        d=deck(did)
+        if d["format"]!="Commander":raise ValueError("Formato non valido.")
+        entries=db.deck_entries(did)
+        _,near,_=assess_combos(entries,spellbook.cached(entries,allow_stale=True))
+        allowed={key(u["name"]):u["name"] for c in near for u in c["uses"]}
+        if any(len(n)>256 or key(n) not in allowed for n in data.names):raise ValueError("Le carte richieste non appartengono ai suggerimenti di questo mazzo.")
+        return resolve_combo_cards(db,api,list(dict.fromkeys(allowed[key(n)] for n in data.names)))
     @register(app,"POST","/api/decks/{did}/combo-add")
     def add_combo(did:int,data:ComboAdd):
         from services.combo_model import assess_combos

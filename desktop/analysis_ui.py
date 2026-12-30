@@ -121,19 +121,66 @@ class AnalysisWindow(tk.Toplevel):
         self.button(bar,"Cerca combo online",self.fetch,True).pack(side="left")
         self.button(bar,"Aggiungi alla Maybeboard",lambda:self.add_near("Maybeboard")).pack(side="left",padx=4)
         self.button(bar,"Aggiungi al Main",lambda:self.add_near("Mazzo")).pack(side="left",padx=4)
-        self.near_list=tk.Listbox(self.near,bg=FIELD,fg=TEXT,selectbackground=ACCENT,selectforeground=BG,height=14)
-        self.near_list.pack(fill="both",expand=True,pady=8)
-        self.near_details=self.text(self.near)
+        self.button(bar,"Apri su Commander Spellbook",self.open_near).pack(side="right",padx=4)
+        self.near_list=tk.Listbox(self.near,bg=FIELD,fg=TEXT,selectbackground=ACCENT,selectforeground=BG,height=6)
+        self.near_list.pack(fill="x",pady=8)
+        legend=self.studio.frame(self.near);legend.pack(fill="x")
+        tk.Label(legend,text="● Presente nel Main / Commander",fg="#9ae7ba",bg=PANEL).pack(side="left")
+        tk.Label(legend,text="● Da aggiungere",fg="#ff9da7",bg=PANEL).pack(side="left",padx=12)
+        body=ttk.Panedwindow(self.near,orient="horizontal");body.pack(fill="both",expand=True)
+        left=self.studio.frame(body);right=self.studio.frame(body);body.add(left,weight=1);body.add(right,weight=2)
+        canvas=tk.Canvas(left,bg=PANEL,highlightthickness=0,width=290);canvas.pack(side="left",fill="both",expand=True)
+        scroll=ttk.Scrollbar(left,command=canvas.yview);scroll.pack(side="right",fill="y");canvas.configure(yscrollcommand=scroll.set)
+        self.near_art=self.studio.frame(canvas);window=canvas.create_window(0,0,anchor="nw",window=self.near_art)
+        self.near_art.bind("<Configure>",lambda e:canvas.configure(scrollregion=canvas.bbox("all")));canvas.bind("<Configure>",lambda e:canvas.itemconfigure(window,width=e.width))
+        self.near_canvas=canvas;self.near_cards={};self.near_attempted=set();self.near_rendered=None
+        self.near_details=self.text(right)
         self.near_list.bind("<<ListboxSelect>>",lambda e:self.near_detail())
+        self.nb.bind("<<NotebookTabChanged>>",lambda e:self.near_detail() if self.nb.select()==str(self.near) else None,add="+")
+    def open_near(self):
+        rows=self.near_list.curselection()
+        if rows and self.near_rows[rows[0]].get("link"):webbrowser.open(self.near_rows[rows[0]]["link"])
     def near_detail(self):
+        from services.combo_model import key
+        from services.combo_cards import resolve_combo_cards
         selected=self.near_list.curselection()
-        if not selected:return
+        if not selected or self.nb.select()!=str(self.near):return
         c=self.near_rows[selected[0]]
-        self.write(self.near_details,[(" + ".join(u["name"] for u in c["uses"]),"heading"),("Risultati: "+", ".join(c["results"]),"result"),(c.get("prerequisites") or "",None),(c.get("link") or "",None)])
+        for w in self.near_art.winfo_children():w.destroy()
+        self.near_canvas.yview_moveto(0)
+        self.near_art.columnconfigure(0,weight=1);self.near_art.columnconfigure(1,weight=1)
+        missing={key(m["name"]):m["quantity"] for m in c.get("missing",[])};fetch=[]
+        for i,u in enumerate(c["uses"]):
+            n=key(u["name"]);absent=missing.get(n,0);card=self.cards.get(u.get("card_id")) or self.near_cards.get(n) or self.studio.db.find(u["name"])
+            bg,fg=("#482a32","#ff9da7") if absent else ("#193e37","#9ae7ba")
+            box=tk.Frame(self.near_art,bg=bg,highlightthickness=1,highlightbackground=fg,padx=4,pady=4);box.grid(row=i//2,column=i%2,sticky="nsew",padx=3,pady=3)
+            b=self.button(box,u["name"],lambda card=card:self.details(card));b.configure(compound="top",width=13);b.pack()
+            if card:self.watch_art(b,self.studio.preview_service.request_art(card))
+            else:
+                b.state(["disabled"])
+                if n not in self.near_attempted:fetch.append(u["name"]);self.near_attempted.add(n)
+            label=f'{u.get("quantity",1)}× {u["name"]}' if u.get("quantity",1)>1 else u["name"]
+            tk.Label(box,text=label+"\n"+(f"Da aggiungere · {absent}" if absent else "Presente"),fg=fg,bg=bg,wraplength=135,justify="center").pack()
+            if u.get("zone_labels"):tk.Label(box,text=" / ".join(u["zone_labels"]),fg=TEXT,bg=bg,wraplength=135).pack()
+            if u.get("must_be_commander"):tk.Label(box,text="Deve essere il commander",fg=TEXT,bg=bg,wraplength=135).pack()
+        lines=[(" + ".join(u["name"] for u in c["uses"]),"heading"),(f"Efficienza: {c['efficiency']:.0%} · Mana indicativo: {c['estimated_mana']}",None),("Carte da aggiungere: "+", ".join(m["name"] for m in c["missing"]),None)]
+        lines.extend(self.combo_lines(c));self.write(self.near_details,lines)
+        if fetch:
+            def done(result):
+                if not self.winfo_exists():return
+                self.near_cards.update({key(n):card for n,card in result["cards"].items()})
+                if result.get("error"):self.status["text"]=result["error"]
+                self.near_detail()
+            self.studio.run_job("Caricamento carte combo…",lambda:resolve_combo_cards(self.studio.db,self.studio.api,fetch),done,scope=self.studio.editor_loading)
     def fill_near(self):
+        self.cards={c["id"]:c for c,z,q in self.entries}
         self.near_rows=self.a["combo_evaluation"]["near"]
         self.near_list.delete(0,"end")
         for c in self.near_rows:self.near_list.insert("end",f'{c["efficiency"]:.0%} · '+", ".join(m["name"] for m in c["missing"])+" · "+", ".join(c["results"]))
+        if self.near_rows:self.near_list.selection_set(0);self.near_detail()
+        else:
+            for w in self.near_art.winfo_children():w.destroy()
+            self.write(self.near_details,[("Nessuna combo concreta da completare rilevata.",None)])
         lines=[("Win condition rilevate","title"),("Le chiusure potenziali non sono vittorie garantite.",None)]
         for w in self.a["wincons"]:lines.extend([(w["label"]+" · "+w["certainty"],"heading"),(" + ".join(w["cards"]),None)])
         self.write(self.win_text,lines)
@@ -283,6 +330,8 @@ class AnalysisWindow(tk.Toplevel):
             if u.get("zone_labels"):text+="\n"+"/".join(u["zone_labels"])
             if u.get("must_be_commander"):text+="\nDeve essere il commander"
             ttk.Label(box,text=text,wraplength=135,justify="center",style="Muted.TLabel").pack()
+        self.write(self.combo_text,self.combo_lines(c))
+    def combo_lines(self,c):
         lines=[("PREREQUISITI","title")]
         if c.get("mana"):lines.append(("Mana richiesto: "+c["mana"],None))
         lines.extend(("• "+x,None) for x in c["templates"]+c["prerequisite_lines"])
@@ -292,7 +341,7 @@ class AnalysisWindow(tk.Toplevel):
         if not c["steps"]:lines.append(("Passaggi non disponibili.",None))
         lines.append(("COSA SI OTTIENE","title"));lines.extend(("✓ "+x,"result") for x in c["results"])
         if not c["results"]:lines.append(("Risultato non specificato.",None))
-        self.write(self.combo_text,lines)
+        return lines
     def watch_art(self,b,future):
         if not b.winfo_exists() or future is None:return
         if not future.done():self.after(90,lambda:self.watch_art(b,future));return
