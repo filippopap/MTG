@@ -154,8 +154,8 @@ def evaluate(entries,fmt,remote=None):
     model=measure(entries)
     valid=complete and legal
     return dict(power=model["value"] if valid else None,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
-                model_version=model["model_version"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],
+                model_version=model["model_version"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],
                 reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,
                 combos=combo_display(combos,entries),combo_status=remote.get("status","pending"),error=remote.get("error"),bracket_note=remote.get("bracket_note"),date=RULES_DATE,
-                method="Modello locale 2.0 (1–10): mana effettivo, curva, qualità di ramp, vantaggio carte, interazione, tutor, protezione, resilienza, chiusure, impatto e sinergia fra enablers/payoff e comandante. Saltness 0–10 separata: effetti potenzialmente frustranti rilevati dal testo, non score EDHREC. Il power resta indipendente dalle combo online per rendere confrontabili tutte le simulazioni. Non è un punteggio ufficiale né una probabilità di vittoria; bracket e sinergie richiedono verifica di gioco.")
+                method="Modello locale 3.0 (1–10), ispirato ai cinque pilastri pubblici di CommanderSalt: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. Nessun tier cEDH esterno o simulazione completa; saltness indipendente.")

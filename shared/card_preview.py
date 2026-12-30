@@ -302,7 +302,8 @@ class PreviewPanel(ttk.Frame):
         self.research_btn=ttk.Button(actions,text="Ricerca carta",command=self.jump_research);self.research_btn.pack(side="left")
         self.typical_btn=ttk.Button(actions,text="Mazzo tipico",command=self.jump_typical);self.typical_btn.pack(side="left",padx=3)
         self.refresh_btn=ttk.Button(actions,text="Aggiorna dati",command=self.refresh_data);self.refresh_btn.pack(side="left")
-        for b in (self.research_btn,self.typical_btn,self.refresh_btn):b.state(["disabled"])
+        self.tags_btn=ttk.Button(actions,text="Etichette",command=self.edit_tags);self.tags_btn.pack(side="left",padx=3);self.tags_btn.state(["disabled"])
+        for b in (self.research_btn,self.typical_btn,self.refresh_btn,self.tags_btn):b.state(["disabled"])
         if large:
             self.nb=None
             oracle=ttk.Frame(right);oracle.pack(fill="both",expand=True,pady=(5,2))
@@ -357,6 +358,49 @@ class PreviewPanel(ttk.Frame):
                 if self.winfo_exists():
                     self.card=None;self.show(c,getattr(self,"extra",""))
             self._root().refresh_online([c],done)
+    def edit_tags(self):
+        from tkinter import messagebox
+        from core.card_tags import automatic,effective,RULES,update
+        import json
+        db=getattr(self._root(),"db",None);card=self.card
+        if not db or not card:return
+        found=db.rows("SELECT data FROM cards WHERE id=?",(card["id"],))
+        if not found:messagebox.showinfo("Etichette","Carta non presente nel catalogo.",parent=self);return
+        card=json.loads(found[0]["data"]);auto=automatic(card);tags=effective(card)
+        win=tk.Toplevel(self);win.title("Etichette · "+card["name"]);win.geometry("570x550");win.transient(self.winfo_toplevel())
+        f=ttk.Frame(win,padding=10);f.pack(fill="both",expand=True)
+        ttk.Label(f,text="Pallini gialli = etichette attive (seleziona per rimuovere)").pack(anchor="w")
+        tree=tk.Listbox(f,selectmode="extended",height=7,exportselection=False);tree.pack(fill="x",pady=4)
+        def refresh():
+            tree.delete(0,"end")
+            for tag in tags:tree.insert("end","● "+tag+(" (automatica)" if tag in auto else " (manuale)"))
+        refresh()
+        v=tk.StringVar()
+        row=ttk.Frame(f);row.pack(fill="x")
+        ttk.Combobox(row,textvariable=v,values=list(RULES)).pack(side="left",fill="x",expand=True)
+        def add():
+            tag=v.get().strip()
+            if tag and tag.casefold() not in {t.casefold() for t in tags}:tags.append(tag);refresh();v.set("")
+        def remove():
+            for i in reversed(tree.curselection()):tags.pop(i)
+            refresh()
+        ttk.Button(row,text="Aggiungi",command=add).pack(side="left")
+        ttk.Button(row,text="Rimuovi",command=remove).pack(side="left")
+        ttk.Button(f,text="Ripristina automatiche",command=lambda:(tags.clear(),tags.extend(auto),refresh())).pack(anchor="w",pady=4)
+        ttk.Label(f,text="Storico delle modifiche").pack(anchor="w",pady=4)
+        hist=tk.Text(f,height=8,wrap="word");hist.pack(fill="both",expand=True)
+        for h in db.rows("SELECT * FROM card_tag_history WHERE card_id=? ORDER BY id DESC",(card["id"],)):
+            hist.insert("end",h["created"]+" · "+h["actor"]+"\n"+", ".join(json.loads(h["before_tags"]))+" → "+", ".join(json.loads(h["after_tags"]))+"\n\n")
+        hist.configure(state="disabled")
+        def save():
+            try:
+                fresh=update(db,card["id"],tags,"Desktop (proprietario)")
+                self.card=None;self.show(fresh,self.extra)
+                win.destroy()
+                root=self._root()
+                if getattr(root,"deck",None) and hasattr(root,"refresh_entries"):root.refresh_entries()
+            except (ValueError,KeyError) as e:messagebox.showerror("Etichette",str(e),parent=win)
+        ttk.Button(f,text="Salva",command=save).pack(anchor="e",pady=5)
     def ruling_title(self,text):
         if self.nb:self.nb.tab(1,text=text)
         else:self.rules_title["text"]=text
@@ -368,7 +412,7 @@ class PreviewPanel(ttk.Frame):
     def clear(self):
         self.sequence=[];self.on_navigate=None;self.update_navigation(None)
         self.cm.state(["disabled"]);self.ct.state(["disabled"]);
-        for b in (self.research_btn,self.typical_btn,self.refresh_btn):b.state(["disabled"])
+        for b in (self.research_btn,self.typical_btn,self.refresh_btn,self.tags_btn):b.state(["disabled"])
         self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
     def show(self,card,extra="",sequence=None,on_navigate=None):
         if not card:self.clear();return
@@ -382,13 +426,16 @@ class PreviewPanel(ttk.Frame):
         self.title["text"]=card["name"];self.market_label["text"]="Cardmarket: "+price_text(card.get("price_eur")) if card.get("id") and not card.get("is_token") else "";self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
         self.link.state(["!disabled"] if card.get("url") else ["disabled"])
         state=["!disabled"] if card.get("id") and not card.get("is_token") and not card.get("unresolved") else ["disabled"]
-        self.cm.state(state);self.ct.state(state);self.research_btn.state(state);self.refresh_btn.state(state)
+        self.cm.state(state);self.ct.state(state);self.research_btn.state(state);self.refresh_btn.state(state);self.tags_btn.state(state)
         from core.collection_data import eligible_commander
         self.typical_btn.state(["!disabled"] if eligible_commander(card) else ["disabled"])
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"
         info=card.get("type","")+("  "+card["pt"] if card.get("pt") else "")
         if "cmc" in card:info+=f" · MV {card['cmc']:g} · Identità {identity}"
         if card.get("id") and not card.get("is_token"):info+="\nGame Changer: "+game_changer_text(card)
+        from core.card_tags import effective
+        labels=effective(card)
+        if labels:info+="\nEtichette: "+" · ".join(labels)
         self.replace(self.oracle,card.get("mana","").replace(" // "," / ")+"\n"+info+("\n"+extra if extra else "")+"\n\n"+card.get("oracle",""))
         self.replace(self.rules,"Caricamento ruling…");self.ruling_title("Ruling (…)");self.status["text"]="";self.loading.show("Caricamento immagine e ruling…")
         if not card.get("id") or (card.get("is_token") and not card.get("images")):

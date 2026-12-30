@@ -25,6 +25,22 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_card_labels_api_history_and_grouping(self):
+        self.assertEqual(self.req("PUT","/api/cards/g/tags",{"tags":["Custom"]}).status_code,403)
+        self.login()
+        self.db.upsert([legal("g","Green","Creature — Elf","G","Draw a card. Untap target creature.")])
+        r=self.req("PUT","/api/cards/g/tags",{"tags":["STAP","Custom"]})
+        self.assertEqual(r.status_code,200)
+        result=r.get_json();self.assertEqual(set(result["card"]["role_tags"]),{"STAP","Custom"})
+        self.assertEqual(len(result["history"]),1)
+        self.assertEqual(self.req("PUT","/api/cards/g/tags",{"tags":["STAP","Custom"]}).get_json()["history"],result["history"])
+        self.assertEqual(set(self.client.get("/api/cards/g/tags").get_json()["card"]["auto_tags"]),{"Pescata","STAP"})
+        d=self.req("POST","/api/decks",{"name":"Labels","format":"Modern"}).get_json()["id"]
+        self.req("PUT",f"/api/decks/{d}/entries",{"card_id":"g","zone":"Mazzo","quantity":1})
+        self.req("PUT","/api/layout",{"group":"Etichetta","view":"Elenco compatto","sort":"Nome","direction":"Crescente"})
+        p=self.client.get(f"/api/decks/{d}").get_json()
+        self.assertEqual({g["label"] for g in p["groups"]["Mazzo"]},{"STAP","Custom"})
+        self.assertEqual(len(p["entries"]),1)
     def test_deck_search_metadata_and_moxfield_import(self):
         headers={"X-MTG-Request":"1"}
         self.assertEqual(self.req("POST","/api/register",{"username":"alice","password":"long password 123"}).status_code,201)
@@ -144,8 +160,13 @@ class WebTests(unittest.TestCase):
         undone=self.req("POST",url+"/undo",{}).get_json()
         self.assertEqual(undone["entries"][0]["quantity"],1)
         self.assertTrue(undone["undo_state"]["redo"])
+        self.assertEqual(undone["revision_changes"][0]["new_qty"],1)
+        self.assertEqual(undone["revision_changes"][0]["card_name"],"Green")
         redone=self.req("POST",url+"/redo",{}).get_json()
         self.assertEqual(redone["entries"][0]["quantity"],2)
+        self.assertEqual(redone["revision_changes"][0]["old_qty"],1)
+        self.assertTrue(all(c["new_qty"]>c["old_qty"] for c in self.client.get(url+"/changes",params={"kind":"add"}).get_json()["changes"]))
+        self.assertTrue(all(c["new_qty"]<c["old_qty"] for c in self.client.get(url+"/changes",params={"kind":"remove"}).get_json()["changes"]))
         self.assertEqual(self.req("POST",url+"/undo",{}).status_code,200)
         setqty(3)
         self.assertEqual(self.req("POST",url+"/redo",{}).status_code,400)
@@ -282,7 +303,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.33.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.35.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

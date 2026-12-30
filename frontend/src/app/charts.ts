@@ -8,6 +8,6 @@ export function chartRows(data:any,keys:string[],colors=false){return keys.map(k
  @for(r of rows;track r.label){<div class="chart-column" [attr.aria-label]="r.label+': '+r.value"><span class="chart-label">{{r.label}}</span><div class="chart-track"><div class="chart-fill" [style.height.%]="vertical?100*r.value/max:null" [style.width.%]="vertical?100:100*r.value/max" [style.background]="r.color||'var(--accent)'"></div></div><b>{{r.value}}</b></div>}
  </div>`})
 export class ChartBars{
- @Input() rows:{label:string;value:number;color?:string}[]=[];@Input() vertical=false;@Input() label='';
- get max(){return Math.max(1,...this.rows.map(r=>r.value))}
+ @Input() rows:{label:string;value:number;color?:string}[]=[];@Input() vertical=false;@Input() scaleMax=0;@Input() label='';
+ get max(){return Math.max(1,this.scaleMax,...this.rows.map(r=>r.value))}
 }

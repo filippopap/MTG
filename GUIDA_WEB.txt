@@ -651,3 +651,10 @@ con saturazione non lineare; non è il voto EDHREC e non aumenta il power.
 Nessuna stima garantisce una combo, un turno di vittoria o una percentuale
 di vittoria. I risultati online/Bracket restano separati. Statistiche
 aggregate limitate ai Commander legali e filtrabili per cartella/formato.
+
+v4.34: Etichette funzionali
+Passare il mouse sui pallini gialli accanto al nome. Aprire Dettagli e ruling per aggiungere etichette predefinite o personalizzate, rimuoverle e consultare lo storico. Le modifiche sono condivise, registrate con il nome dell'account e mantenute durante gli aggiornamenti di catalogo/dati. Gli ospiti possono consultare le etichette.
+In editor e mazzo tipico selezionare Etichetta come suddivisione; ogni carta compare in tutti i propri gruppi. Le quantità totali restano quelle effettive. Il filtro liste opera sui risultati caricati. Nell'editor è possibile combinare il filtro testuale tag:"Spot removal" con altri criteri.
+
+v4.35: nei filtri Etichette selezionare più checkbox e scegliere OR oppure AND. Azzera rimuove i vincoli. Nei risultati paginati il filtro lavora sulle carte già caricate. Il grafico Etichette nelle statistiche usa la zona selezionata: ogni ruolo conta le copie che possiedono quell'etichetta; una copia può contribuire a più barre.
+Power locale 3.0: i cinque pilastri ispirati alla documentazione CommanderSalt sono mostrati separatamente nei dettagli, insieme alla sinergia e alla qualità del mana. Valori locali euristici; non sono risultati dell'API CommanderSalt.

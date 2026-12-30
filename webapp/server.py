@@ -72,6 +72,8 @@ class PracticeDisplay(BaseModel):
 class TypicalPractice(BaseModel):commanders:list[str]=Field(min_length=1,max_length=2)
 class FolderForm(BaseModel):name:str=Field(min_length=1,max_length=100)
 class FolderMove(BaseModel):folder_id:int|None=None
+class CardTagsForm(BaseModel):
+    tags:list[str]=Field(max_length=60)
 class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
 class VisibilityForm(BaseModel):public:bool
@@ -419,7 +421,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         grouped={}
         for zone in ZONES:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
-            grouped[zone]=grouped_payload(rows,settings)
+            grouped[zone]=grouped_payload(rows,settings,multi_tags=True)
         with db.connect() as con:undo_state=revisions.capabilities(con,did,revision_actor()) if d["editable"] else {"undo":False,"redo":False}
         return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
@@ -789,21 +791,26 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         with lock:
             deck(did,True)
             with db.connect() as con:
-                con.execute("BEGIN IMMEDIATE");action=revisions.apply(con,did,revision_actor());record(con,did,"Undo",action)
-            return entries_payload(did)
+                con.execute("BEGIN IMMEDIATE");last=con.execute("SELECT coalesce(max(id),0) FROM deck_card_changes").fetchone()[0];action=revisions.apply(con,did,revision_actor());record(con,did,"Undo",action)
+                delta=[dict(r) for r in con.execute("SELECT h.card_id,h.card_name,h.zone,h.old_qty,h.new_qty,c.data FROM deck_card_changes h JOIN cards c ON c.id=h.card_id WHERE h.deck_id=? AND h.id>? ORDER BY h.id",(did,last))]
+            for row in delta:row["card"]=json.loads(row.pop("data"))
+            return {**entries_payload(did),"revision_changes":delta}
     @register(app,"POST","/api/decks/{did}/redo")
     def redo_deck(did:int):
         with lock:
             deck(did,True)
             with db.connect() as con:
-                con.execute("BEGIN IMMEDIATE");action=revisions.apply(con,did,revision_actor(),True);record(con,did,"Redo",action)
-            return entries_payload(did)
+                con.execute("BEGIN IMMEDIATE");last=con.execute("SELECT coalesce(max(id),0) FROM deck_card_changes").fetchone()[0];action=revisions.apply(con,did,revision_actor(),True);record(con,did,"Redo",action)
+                delta=[dict(r) for r in con.execute("SELECT h.card_id,h.card_name,h.zone,h.old_qty,h.new_qty,c.data FROM deck_card_changes h JOIN cards c ON c.id=h.card_id WHERE h.deck_id=? AND h.id>? ORDER BY h.id",(did,last))]
+            for row in delta:row["card"]=json.loads(row.pop("data"))
+            return {**entries_payload(did),"revision_changes":delta}
     @register(app,"GET","/api/decks/{did}/changes")
-    def card_changes(did:int,zone:str="",before:int|None=None):
+    def card_changes(did:int,zone:str="",before:int|None=None,kind:str=""):
         d=deck(did)
         if not (d["personal"] or d["community"]):raise HTTPException(403,"Storico dettagliato riservato al proprietario o ai mazzi Community.")
         if zone:check_zone(zone)
-        rows=db.rows("SELECT id,actor,action,card_name,zone,old_qty,new_qty,created FROM deck_card_changes WHERE deck_id=? AND (?='' OR zone=?) AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 101",(did,zone,zone,before,before))
+        if kind not in ("","add","remove"):raise ValueError("Filtro non valido.")
+        rows=db.rows("SELECT id,actor,action,card_id,card_name,zone,old_qty,new_qty,created FROM deck_card_changes WHERE deck_id=? AND (?='' OR zone=?) AND (? IS NULL OR id<?) AND (?='' OR (?='add' AND new_qty>old_qty) OR (?='remove' AND new_qty<old_qty)) ORDER BY id DESC LIMIT 101",(did,zone,zone,before,before,kind,kind,kind))
         result=[]
         for row in rows[:100]:
             r=dict(row)
@@ -847,6 +854,17 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"POST","/api/cards/refresh")
     def refresh_card_data(data:RefreshCardsForm):
         cards=[card(cid) for cid in dict.fromkeys(data.ids)];return refresh_catalog_cards(cards)
+    @register(app,"GET","/api/cards/{cid}/tags")
+    def get_card_tags(cid:str):
+        from core.card_tags import RULES
+        return {"card":card(cid),"available":list(RULES),"history":[dict(r) for r in db.rows("SELECT id,actor,before_tags,after_tags,created FROM card_tag_history WHERE card_id=? ORDER BY id DESC",(cid,))]}
+    @register(app,"PUT","/api/cards/{cid}/tags")
+    def set_card_tags(cid:str,data:CardTagsForm):
+        from core.card_tags import update
+        if not g.account:raise HTTPException(403,"Accedi per modificare le etichette condivise.")
+        try:update(db,cid,data.tags,g.account)
+        except KeyError:raise HTTPException(404,"Carta non trovata.")
+        return get_card_tags(cid)
     @register(app,"GET","/api/cards/{cid}/details")
     def details(cid:str):
         c=card(cid)
@@ -971,11 +989,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"GET","/api/typical")
     def typical(commanders:list[str]=Query(...,max_length=2),force:bool=False):
         result=load_typical(edhrec,db,api,[card(cid) for cid in commanders],force=force)
+        from core.card_tags import overrides_for
+        patches=overrides_for(db,[c for c,z,q in result["entries"]])
+        result={**result,"entries":[({**c,**patches.get(c["id"],{})},z,q) for c,z,q in result["entries"]]}
         settings=load_layout(prefs(),"typical")
         groups=[]
         for zone in (() if settings["group"]=="Nessuno" else ("Comandante","Mazzo")):
             rows={z+":"+c["id"]:(c,z,q) for c,z,q in result["entries"] if z==zone}
-            for group in grouped_payload(rows,settings):
+            for group in grouped_payload(rows,settings,multi_tags=True):
                 if zone=="Comandante":group["label"]="Commander · "+group["label"]
                 groups.append(group)
         if settings["group"]=="Nessuno":groups=grouped_payload({z+":"+c["id"]:(c,z,q) for c,z,q in result["entries"]},settings)

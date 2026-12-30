@@ -67,6 +67,8 @@ class DB:
                     AND coalesce(json_extract(data,'$.printing_id'),'')!=''
                     AND json_extract(data,'$.market_checked_at') IS NOT NULL""")
                 c.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('price_minimum_migration','1')")
+        from core.card_tags import install
+        install(self)
         self.audit_desktop=audit_desktop
     def connect(self):
         c=sqlite3.connect(self.path,timeout=60)
@@ -103,6 +105,11 @@ class DB:
                         old=json.loads(previous["data"])
                         if old.get("price_scope")==PRICE_SCOPE:
                             card.update({k:old.get(k) for k in (*PRICE_KEYS,"price_scope","market_checked_at")})
+                previous=c.execute("SELECT data FROM cards WHERE id=?",(card["id"],)).fetchone()
+                if previous:
+                    old=json.loads(previous["data"])
+                    for key in ("tag_added","tag_removed"):
+                        if key in old:card[key]=old[key]
                 data=json.dumps(card,ensure_ascii=False)
                 c.execute("""INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,key=excluded.key,type=excluded.type,oracle=excluded.oracle,colors=excluded.colors,cmc=excluded.cmc,rarity=excluded.rarity,data=excluded.data""",
                     (card["id"],card["name"],norm(card["name"]),card["type"],card["oracle"],card["colors"],card["cmc"],card["rarity"],data))
@@ -116,7 +123,7 @@ class DB:
     def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None,collection_scope=None):
         # A deliberately limited local syntax; full syntax is delegated to Scryfall.
         tokens=re.findall(r'(?:[^\s"]|"[^"]*")+',q)
-        clauses=[]; args=[]
+        clauses=[]; args=[]; tag_checks=[]
         for t in tokens:
             neg=t.startswith("-")
             if neg:t=t[1:]
@@ -128,6 +135,8 @@ class DB:
                 if sep:
                     value=value.strip('"')
                     column={"t":"type","type":"type","o":"oracle","oracle":"oracle","r":"rarity","rarity":"rarity","name":"key"}.get(field.lower())
+                    if field.lower() in ("tag","label","etichetta"):
+                        tag_checks.append((value.casefold(),neg));continue
                     if field.lower() in ("id","ci","identity"):
                         colors=value.upper()
                         if not colors or any(c not in "WUBRGC" for c in colors) or ("C" in colors and len(colors)>1):raise ValueError("Identità colore non valida.")
@@ -154,6 +163,12 @@ class DB:
             for c in "WUBRG":
                 if c not in color_identity:clauses.append("instr(colors,?)=0");args.append(c)
         where=" AND ".join(clauses) or "1"
+        if tag_checks:
+            from core.card_tags import effective
+            base=predicate
+            def predicate(card):
+                labels={t.casefold() for t in effective(card)}
+                return (not base or base(card)) and all((tag in labels)!=neg for tag,neg in tag_checks)
         if predicate:
             # Stop after the requested page instead of decoding every matching card.
             cards=[];skipped=0
@@ -271,7 +286,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.33 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.35 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)

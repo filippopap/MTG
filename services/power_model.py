@@ -5,8 +5,11 @@ from functools import lru_cache
 from collections import Counter,defaultdict
 import re,math
 
-VERSION="2.0"
+VERSION="3.0"
 THEMES={
+ "STAP / abilità attivate":(r"\{t\}[^:\n]*:|\{q\}[^:\n]*:",r"untap (?:up to |any number of |all |each |another |target |[a-z]+)[^.\n]*(?:creature|permanent|artifact|land)|untap [^.\n]*you control|untap [^.\n]*during each other player",""),
+ "TAP / inneschi":(r"(?<!un)\btap (?:target|another|an untapped|all|each) [^.\n]*(?:creature|permanent|artifact)|\{t\}[^:\n]*:",r"whenever [^.\n]*(?:becomes tapped|become tapped)|whenever you tap [^.\n]*",""),
+ "Segnalini generici":(r"put [^.\n]*counters? on|enters with [^.\n]*counters?",r"proliferate|remove [^.\n]*counters? from|for each [^.\n]*counter|whenever [^.\n]*counter is put|twice that many [^.\n]*counters?",""),
  "Artefatti":(r"create [^.\n]*artifact tokens?|create [^.\n]*(?:treasure|clue|food|powerstone) tokens?|artifact enters",r"(?:whenever|for each|number of|sacrifice|affinity for|artifacts you control|artifact spells|target artifact)[^.\n]*artifacts?|artifacts? you control|artifact spells|sacrifice an artifact|affinity for artifacts", "Artifact"),
  "Pedine":(r"create [^.\n]*tokens?|populate",r"tokens? you control|whenever [^.\n]*token|for each [^.\n]*token|number of [^.\n]*tokens|double [^.\n]*tokens|populate",""),
  "Sacrificio":(r"create [^.\n]*tokens?|return [^.\n]*creature cards? from your graveyard|sacrifice (?:a|another|an|one or more) (?:creature|permanent|artifact|token)",r"whenever [^.\n]*(?:dies|sacrifice)|if [^.\n]*died|sacrifice another|sacrifice a creature:|sacrifice an artifact:",""),
@@ -28,6 +31,42 @@ def capped(v,target):return min(1,max(0,v/target))
 def dscore(v,target):return min(1, (max(0,v)/target)**.82)
 
 @lru_cache(maxsize=18000)
+def ability_parts(oracle):
+    """Split common activated/triggered forms; keep static effects as effects.
+    Not a grammar for all Magic abilities: conservative fallback for complex text.
+    """
+    t=re.sub(r"\([^)]*\)","",oracle.lower().replace("’","'"))
+    conditions=[];effects=[]
+    for line in t.splitlines():
+        line=line.strip()
+        if not line:continue
+        if re.match(r"^(?:when(?:ever)?|at the beginning of|at the end of|if)\b",line) and "," in line:
+            a,b=line.split(",",1);conditions.append(a);effects.append(b)
+        elif ":" in line and not re.search(r"choose (?:one|two|three)",line):
+            a,b=line.split(":",1);conditions.append(a);effects.append(b)
+        else:effects.append(line)
+    return " ".join(conditions)," ".join(effects)
+
+@lru_cache(maxsize=18000)
+def directional_events(oracle,typ):
+    conditions,effects=ability_parts(oracle);produces=set();consumes=set()
+    # Count concrete actors in common Oracle wording, not generic themes.
+    for event,pattern,opponent in [
+        ("draw",r"\bdraws? (?:a|one|two|three|four|five|x|\d+|that many) cards?|\bdraw cards",r"(?:an|each|target) opponent [^.\n]*draws?"),
+        ("life",r"\bgains? [^.\n]*life",r"(?:an|each|target) opponent [^.\n]*gains?"),
+        ("discard",r"\bdiscards? [^.\n]*cards?",r"(?:an|each|target) opponent [^.\n]*discards?"),
+        ("token",r"\bcreates? [^.\n]*tokens?",r"(?:an|each|target) opponent [^.\n]*creates?")]:
+        if has(pattern,effects):
+            produces.add(event+(":opponent" if has(opponent,effects) else ":self"))
+        if has(pattern,conditions):
+            consumes.add(event+(":opponent" if has(opponent,conditions) else ":self"))
+    if has(r"whenever (?:an|each) opponent casts",conditions):consumes.add("cast:opponent")
+    if has(r"whenever you cast [^.\n]*(?:instant|sorcery|noncreature spell)",conditions):consumes.add("cast:self")
+    if "Instant" in typ.split(" // ")[0] or "Sorcery" in typ.split(" // ")[0]:produces.add("cast:self")
+    if has(r"lifelink",oracle.lower()):produces.add("life:self")
+    return produces,consumes
+
+@lru_cache(maxsize=18000)
 def _features(name,typ,oracle,mv,mana,produced,keywords,back_land):
     t=(oracle+" "+keywords).lower().replace("’","'")
     # Remove explicit reminder text; the actual ability keyword remains.
@@ -36,7 +75,8 @@ def _features(name,typ,oracle,mv,mana,produced,keywords,back_land):
     spells=not land;role={}
     ramp=has(r"add (?:\{|one mana|two mana|three mana|an amount of mana|mana of)|search your library for [^.\n]*lands?|create [^.\n]*treasure tokens?|costs? [^.\n]*less to cast|play an additional land",t)
     if ramp and spells:role["ramp"]=1.2 if mv<=2 else .8 if mv<=4 else .45
-    draw=has(r"\bdraw (?:a|one|two|three|four|five|x|\d+|that many) cards?|draw cards|exile [^.\n]*top [^.\n]*you may (?:play|cast)|look at [^.\n]*top [^.\n]*put [^.\n]*into your hand",t)
+    _,effect_text=ability_parts(oracle)
+    draw=has(r"\bdraw (?:a|one|two|three|four|five|x|\d+|that many) cards?|draw cards|exile [^.\n]*top [^.\n]*you may (?:play|cast)|look at [^.\n]*top [^.\n]*put [^.\n]*into your hand",effect_text)
     if draw and spells:
         role["draw"]=(1.35 if has(r"whenever|at the beginning of|\}:.*draw|each turn",t) else 1.0)* (1 if mv<=4 else .75)
     removal=has(r"counter target|destroy target|exile target|return target [^.\n]*to (?:its|their|your) owner's hand|target [^.\n]*gets? -\d+/-\d+|destroy all|exile all|each [^.\n]*sacrifices?|damage to target creature|fight target",t)
@@ -59,6 +99,15 @@ def _features(name,typ,oracle,mv,mana,produced,keywords,back_land):
             if has(r"when this enters|when "+re.escape(name.lower())+r" enters",t):en.add(tag)
         elif has(a,t) or (types and any(x in (typ if x in ("Equipment","Aura") else head) for x in types.split("|"))):en.add(tag)
         if has(b,t):pay.add(tag)
+    produced_events,needed_events=directional_events(oracle,typ)
+    for event,theme in (("draw","Pescata"),("life","Guadagno di vita"),("discard","Scarto avversario")):
+        actor="opponent" if event=="discard" else "self"
+        if event+":"+actor not in produced_events:en.discard(theme)
+        if event+":"+actor not in needed_events and event+":opponent" in needed_events:pay.discard(theme)
+    # Opponent spell triggers cannot be fed by your own instant/sorcery cards.
+    if "cast:opponent" in needed_events and "cast:self" not in needed_events:pay.discard("Istantanei e stregonerie")
+    for event in produced_events:en.add("Evento "+event)
+    for event in needed_events:pay.add("Evento "+event)
     # Creature types are enablers; only explicit plural/payoff references are demands.
     for tribe in TRIBES:
         label="Tribale: "+tribe
@@ -90,7 +139,82 @@ def features(c):
     if not math.isfinite(mv):mv=0
     typ=c.get("type") or "";faces=c.get("face_types") or typ.split(" // ")
     back=c.get("layout")=="modal_dfc" and len(faces)>1 and "Land" in faces[1] and "Land" not in faces[0]
-    return _features(c.get("name") or "",typ,c.get("oracle") or "",mv,c.get("mana") or "",tuple(c.get("produced_mana") or ()), " ".join(c.get("keywords") or ()),back)
+    f=_features(c.get("name") or "",typ,c.get("oracle") or "",mv,c.get("mana") or "",tuple(c.get("produced_mana") or ()), " ".join(c.get("keywords") or ()),back)
+    from core.card_tags import effective,automatic
+    if not c.get("tag_added") and not c.get("tag_removed"):return f
+    land,roles,en,pay,salt,early,impact,p,back_land,mv=f
+    roles=dict(roles);en=set(en);pay=set(pay)
+    auto=set(automatic(c));tags=set(effective(c));added=tags-auto;removed=auto-tags
+    mapping={"ramp":{"Ramp"},"draw":{"Pescata","Vantaggio carte"},"interaction":{"Spot removal","Rimozione di massa","Counterspell"},"tutors":{"Tutor"},"protection":{"Protezione"},"resilience":{"Recursion","Rianimazione"},"win":{"Vittoria alternativa","Danno diretto","Combattimento extra"}}
+    if not land:
+        for role,labels in mapping.items():
+            if labels&added:roles.setdefault(role,1.0 if mv<=4 else .65)
+            if labels&removed and not labels&tags:roles.pop(role,None)
+    directional={"Abilità TAP":(en,"STAP / abilità attivate"),"Abilità STAP":(en,"STAP / abilità attivate"),"STAP":(pay,"STAP / abilità attivate"),"TAP":(en,"TAP / inneschi"),"Segnalini":(en,"Segnalini generici"),"Proliferare":(pay,"Segnalini generici"),"Rimuove segnalini":(pay,"Segnalini generici"),"Pedine":(en,"Pedine"),"Blink":(pay,"ETB / Blink"),"ETB":(en,"ETB / Blink")}
+    for label,(target,theme) in directional.items():
+        if label in added:target.add(theme)
+        if label in removed and not any(l in tags and t is target and th==theme for l,(t,th) in directional.items()):target.discard(theme)
+    return land,roles,en,pay,salt,bool(not land and mv<=2 and roles),impact,p,back_land,mv
+
+# Local, documented adaptation of CommanderSalt's five-pillar methodology.
+# No tournament calibration / external service requests in the inner loop.
+@lru_cache(maxsize=16384)
+def at_least(population,sources,draws,needed):
+    """Exact marginal hypergeometric probability, not a joint cast simulation."""
+    n=max(0,int(population));k=min(n,max(0,int(sources)));d=min(n,max(0,int(draws)));r=max(0,int(needed))
+    if r==0:return 1.
+    if r>min(k,d) or not n:return 0.
+    lo=max(r,d-(n-k));hi=min(d,k)
+    return sum(math.comb(k,i)*math.comb(n-k,d-i) for i in range(lo,hi+1))/math.comb(n,d)
+
+@lru_cache(maxsize=16000)
+def card_signals(name,typ,oracle,mana,mv):
+    t=re.sub(r"\([^)]*\)","",oracle.lower().replace("’","'"));head=typ.split(" // ")[0].split(" — ")[0]
+    # Only unambiguous single-color pips; hybrid/Phyrexian alternatives aren't both required.
+    pips=Counter(re.findall(r"\{([WUBRGC])\}",mana.split(" // ")[0]))
+    tapped=1. if re.search(r"enters(?: the battlefield)? tapped",t) else 0.
+    if tapped and re.search(r"unless|may pay|if you",t):tapped=.45
+    # Extra activation mana on a tap ability reduces the benefit, not mana in its effect.
+    costs=[sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}",cost) if x not in ("t","q","x")) for cost in re.findall(r"(?m)^([^:\n]+):",t) if "{t}" in cost or "{q}" in cost]
+    activation=min(costs) if costs else 0
+    fast_names={"Sol Ring","Mana Vault","Chrome Mox","Mox Diamond","Mox Amber","Mox Opal","Lion's Eye Diamond","Grim Monolith","Lotus Petal","Dark Ritual","Cabal Ritual","Ancient Tomb","Gemstone Caverns","Mana Crypt","Jeweled Lotus"}
+    fast=1 if name in fast_names else 0
+    if not fast and "Creature" not in head and mv<=1 and re.search(r"add (?:\{[wubrgc]\}){2,}",t):fast=1
+    stax=bool(re.search(r"(?:players?|opponents?) can't (?:cast|draw|untap|activate)|spells [^.\n]*cost [^.\n]*more|unless [^.\n]*pay",t))
+    self_only=bool(re.search(r"(?:destroy|exile) target [^.\n]*you control",t)) and not bool(re.search(r"counter target spell|opponent controls|destroy all|exile all|damage to any target",t))
+    limited=bool(re.search(r"flip a coin|roll a d20|at random",t))
+    opponent_trigger=bool(re.search(r"whenever (?:an|each) opponent",t))
+    tutor_specific=bool(re.search(r"search your library for a card named",t))
+    return pips,tapped,activation,fast,stax,self_only,limited,opponent_trigger,tutor_specific
+
+def role_quality(roles,mv,signals):
+    _,_,activation,_,stax,self_only,limited,opponent_trigger,tutor_specific=signals
+    result=dict(roles)
+    if self_only:result.pop("interaction",None)
+    if stax:result["interaction"]=max(result.get("interaction",0),.7)
+    for k,v in list(result.items()):
+        # Existing role detector already weights MV, add a smoother cost/reliability adjustment.
+        factor=.88**max(0,mv-2)
+        if activation and k in ("ramp","draw","interaction","tutors"):factor*=.88**activation
+        if limited:factor*=.65
+        if opponent_trigger and k=="draw":factor*=1.14
+        if tutor_specific and k=="tutors":factor*=.35
+        result[k]=v*factor
+    return result
+
+def mana_chance(pop,lands,sources,known,pips,mv,turn):
+    draws=min(pop,7+turn)
+    # Land-only availability of required mana. Marginals for colors are combined as
+    # a bottleneck index, not an exact joint probability (dual lands can overlap).
+    base=at_least(pop,lands,draws,mv)
+    if known and pips:
+        base=min([base]+[at_least(pop,sources.get(color,0),draws,n) for color,n in pips.items()])
+    return base
+
+def scale_power(raw):
+    # A monotonic, mild S-curve with fixed endpoints on our own 1–10 scale.
+    def sigmoid(x):return 1/(1+math.exp(-5*(x-.53)))
+    return 1+9*(sigmoid(max(0,min(1,raw)))-sigmoid(0))/(sigmoid(1)-sigmoid(0))
 
 def measure(entries):
     """Same deterministic raw model for analysis and previews, independent of external combos."""
@@ -98,8 +222,25 @@ def measure(entries):
     role=Counter();counts=Counter();en=Counter();pay=Counter();main_en=Counter();main_pay=Counter()
     salt=Counter();sources=Counter();commander_en=set();commander_pay=set()
     spells=lands=early=impact=mv_sum=known_sources=0;colors=set()
+    tapped=fast_mana=main_count=0;costs=Counter();commander_costs=[];demand=Counter()
     for c,z,q,f in chosen:
         land,roles,a,b,s,early_card,high,p,back,mv=f
+        signals=card_signals(c.get("name") or "",c.get("type") or "",c.get("oracle") or "",c.get("mana") or "",mv)
+        pips,tapcost,_,fast,*_=signals
+        if z=="Mazzo":
+            main_count+=q;fast_mana+=fast*q
+            if land:tapped+=tapcost*q
+            else:
+                costs[(min(12,max(0,int(mv))),tuple(sorted(pips.items())))]+=q
+                for color,n in pips.items():demand[color]+=n*q
+        elif z=="Comandante" and not land:
+            commander_costs.append((min(12,max(0,int(mv))),pips))
+            for color,n in pips.items():demand[color]+=n*q
+        if not land:
+            raw_roles=role_quality(roles,mv,signals)
+            # Honor deliberate role removal; stax is a separate interaction function.
+            if "Stax" in c.get("tag_removed",[]) and not roles.get("interaction"):raw_roles.pop("interaction",None)
+            roles=raw_roles
         weight=q*(2.5 if z=="Comandante" else 1)
         if z=="Comandante":commander_en.update(a);commander_pay.update(b);colors.update(c.get("colors") or "")
         if land and z=="Mazzo":
@@ -135,18 +276,43 @@ def measure(entries):
     synergy=round(min(10,synergy),2)
     themes=[{"name":t,"enablers":int(main_en[t]),"payoffs":int(main_pay[t]),"commander":t in commander_en or t in commander_pay,
              "strength":round(min(en[t],pay[t]),2)} for t in set(en)|set(pay) if en[t]>0 and pay[t]>0 and main_en[t]+main_pay[t]>=2]
+    themes=[t for t in themes if not t["name"].startswith("Evento ")]
     themes.sort(key=lambda t:(-t["strength"],-int(t["commander"]),t["name"]))
-    avg=mv_sum/max(1,spells);target=max(31,min(39,35+(avg-3)*1.3-min(4,role["ramp"]*.23)))
+    avg=mv_sum/max(1,spells);target=max(32,min(42,36+(avg-3)*1.8-min(3,role["ramp"]*.18)))
     land_fit=max(0,1-abs(lands-target)/max(target,18))
-    color_fit=sum(capped(sources[k],max(3,lands*.22)) for k in colors)/len(colors) if colors and known_sources>=lands*.5 and lands>0 else 1
+    known=bool(lands and known_sources>=lands*.5)
+    need_total=sum(demand.values());available_total=sum(sources.get(k,0) for k in demand)
+    if known and need_total and available_total:
+        color_fit=sum(min(demand[k]/need_total,sources.get(k,0)/available_total) for k in demand)
+        # Absolute coverage matters too; proportional mix alone can overrate too few sources.
+        color_fit*=sum(demand[k]*capped(sources.get(k,0),max(3,lands*.32)) for k in demand)/need_total
+    elif known and need_total:color_fit=0.
+    else:color_fit=1.
+    land_count=round(lands)
+    ontime=sum(q*mana_chance(main_count,land_count,sources,known,dict(pips),mv,min(8,max(1,mv))) for (mv,pips),q in costs.items())/max(1,spells) if main_count else 0.
+    commander_availability=min((mana_chance(main_count,land_count,sources,known,pips,mv,min(9,max(1,mv+1))) for mv,pips in commander_costs),default=None)
+    land_quality=max(0.,1-max(0,tapped-4)*.025)
     curve=(.55*capped(early,12)+.45*max(0,min(1,(5.5-avg)/3.2))) if spells else 0
-    parts={"Base":1.0,"Mana":1.2*land_fit*(.65+.35*color_fit),"Ramp":dscore(role["ramp"],9),
-           "Pescata":dscore(role["draw"],10),"Interazione":dscore(role["interaction"],10),"Tutor":.5*dscore(role["tutors"],4),
-           "Protezione":.5*dscore(role["protection"],5),"Resilienza":.5*dscore(role["resilience"],5),"Chiusura":.8*dscore(role["win"],6),
-           "Sinergia":1.7*synergy/10,"Efficienza":.5*curve,"Impatto":.3*dscore(impact,5)}
-    parts={k:round(v,3) for k,v in parts.items()}
-    value=round(min(10,max(1,sum(parts.values()))),2)
+    flow=.72*dscore(role["draw"],10)+.20*dscore(role["tutors"],4)+.08*dscore(role["resilience"],5)
+    interaction=.82*dscore(role["interaction"],10)+.18*dscore(role["protection"],5)
+    speed=.47*dscore(role["ramp"],9)+.32*curve+.21*dscore(fast_mana,4)
+    finish=.78*dscore(role["win"],6)+.12*dscore(role["tutors"],4)+.10*dscore(impact,5)
+    mana=.38*land_fit+.27*ontime+.23*color_fit+.12*land_quality
+    pillars={"Flusso di carte":flow,"Interazione":interaction,"Velocità":speed,"Condizioni di vittoria":finish,"Mana":mana}
+    weights={"Flusso di carte":.16,"Interazione":.16,"Velocità":.18,"Condizioni di vittoria":.19,"Mana":.16}
+    raw=sum(pillars[k]*weights[k] for k in weights)+.15*synergy/10
+    # Weakest pillars constrain extreme scores; a list cannot max out merely by ramping.
+    balance=.90+.10*min(pillars.values())
+    commander_factor=1 if commander_availability is None else .85+.15*min(1,commander_availability/.5)
+    raw*=balance*commander_factor
+    uncapped=scale_power(raw)
+    competitive=min(1,(fast_mana+role["tutors"])/5)
+    ceiling=8.5+1.5*competitive
+    value=round(max(1,min(10,ceiling,uncapped)),2)
+    # The parts are normalized sub-scores (0–10), not additive power points.
+    parts={k:round(v*10,3) for k,v in pillars.items()}
+    parts["Sinergia"]=synergy
     saltness=round(10*(1-math.exp(-sum(salt.values())/14)),2)
     return {"value":value,"components":parts,"counts":{k:counts[k] for k in ("ramp","draw","interaction","tutors","protection","resilience","win")},
             "synergy":synergy,"saltness":saltness,"themes":themes[:12],"affinity":affinity,"salt_reasons":[{"label":k,"weight":round(v,2)} for k,v in salt.most_common()],
-            "model_version":VERSION,"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if known_sources>=lands*.5 and known_sources else None}}
+            "model_version":VERSION,"pillars":parts,"score_factors":{"balance":round(balance,3),"commander_factor":round(commander_factor,3),"competitive_ceiling":round(ceiling,2),"uncapped":round(uncapped,2),"fast_mana":fast_mana},"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if known else None,"on_time":round(100*ontime,1),"commander_availability":round(100*commander_availability,1) if commander_availability is not None else None,"land_quality":round(land_quality*100,1),"tapped_lands":round(tapped,1)}}

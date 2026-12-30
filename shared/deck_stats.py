@@ -18,7 +18,8 @@ COLOR_LABELS={"W":"Bianco","U":"Blu","B":"Nero","R":"Rosso","G":"Verde","C":"Inc
 COLORS={"W":"#eee5c8","U":"#67a8e7","B":"#a6a4ae","R":"#ec786a","G":"#76b78b","C":"#99aebd"}
 def deck_metrics(entries,owned,scope="Deck"):
     chosen=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
-    curve=Counter();types=Counter();pips=Counter();color_ids=Counter();rarities=Counter();quantities=Counter();names={}
+    from core.card_tags import effective
+    role_tags=Counter();curve=Counter();types=Counter();pips=Counter();color_ids=Counter();rarities=Counter();quantities=Counter();names={}
     lands=0;mdfc_lands=0;nonland=0;mv_sum=0
     for card,zone,q in chosen:
         head=card.get("type","").split(" // ")[0].split(" — ")[0]
@@ -27,6 +28,7 @@ def deck_metrics(entries,owned,scope="Deck"):
         else:
             kind=next((it for t,it in [("Creature","Creature"),("Planeswalker","Planeswalker"),("Artifact","Artefatti"),("Enchantment","Incantesimi"),("Instant","Istantanei"),("Sorcery","Stregonerie"),("Battle","Battaglie")] if t in head),"Altro")
             nonland+=q;mv=max(0,float(card.get("cmc") or 0));mv_sum+=mv*q;curve[min(7,int(mv))]+=q
+        for tag in effective(card) or ["Senza etichetta"]:role_tags[tag]+=q
         types[kind]+=q
         for symbol in re.findall(r"\{([^}]+)\}",card.get("mana","")):
             for c in "WUBRGC":
@@ -36,7 +38,7 @@ def deck_metrics(entries,owned,scope="Deck"):
         quantities[card["id"]]+=q;names[card["id"]]=card["name"]
     missing=[(names[i],n-owned.get(i,0)) for i,n in quantities.items() if n>owned.get(i,0)]
     total=sum(quantities.values());covered=total-sum(q for _,q in missing)
-    return dict(total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in LABELS}))
+    return dict(total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,role_tags=role_tags,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in LABELS}))
 
 def integer(x):
     try:return int(x)
@@ -218,6 +220,8 @@ class DeckStatsWindow(tk.Toplevel):
         self.curve=tk.Canvas(charts,height=200,bg="#15202d",highlightthickness=0);self.curve.pack(side="left",fill="both",expand=True,padx=(0,5))
         self.color=tk.Canvas(charts,height=200,bg="#15202d",highlightthickness=0);self.color.pack(side="left",fill="both",expand=True,padx=(5,0))
         self.curve.bind("<Configure>",lambda e:self.draw_charts());self.color.bind("<Configure>",lambda e:self.draw_charts())
+        self.tag_tab=self.app.frame(self.tabs,padding=10);self.tabs.add(self.tag_tab,text="Distribuzione etichette")
+        self.tag_chart=tk.Canvas(self.tag_tab,bg="#15202d",highlightthickness=0);tag_scroll=ttk.Scrollbar(self.tag_tab,orient="vertical",command=self.tag_chart.yview);self.tag_chart.configure(yscrollcommand=tag_scroll.set);tag_scroll.pack(side="right",fill="y");self.tag_chart.pack(side="left",fill="both",expand=True);self.tag_chart.bind("<Configure>",lambda e:self.draw_tags())
         bottom=ttk.Panedwindow(p,orient="horizontal");bottom.pack(fill="both",expand=True,pady=8)
         left=self.app.frame(bottom,padding=5);right=self.app.frame(bottom,padding=5);bottom.add(left,weight=1);bottom.add(right,weight=1)
         ttk.Label(left,text="Distribuzione tipi, zone e rarità",style="Head.TLabel").pack(anchor="w")
@@ -236,7 +240,14 @@ class DeckStatsWindow(tk.Toplevel):
             for name,q in values.items():self.breakdown.insert("","end",values=(cat,LABELS.get(name,name),q))
         cards={c["name"]:c for c,z,q in self.entries}
         for name,q in m["missing"]:self.app.card_insert(self.missing,cards.get(name),(name,q))
-        self.draw_charts()
+        self.draw_charts();self.draw_tags()
+    def draw_tags(self):
+        if not hasattr(self,"m"):return
+        c=self.tag_chart;c.delete("all");w=max(320,c.winfo_width());total=max(1,self.m["total"]);rows=sorted(self.m["role_tags"].items(),key=lambda x:(-x[1],x[0]))
+        c.create_text(14,15,anchor="w",fill="#eef5fc",text="Copie per etichetta · una carta può contribuire a più categorie")
+        for i,(tag,n) in enumerate(rows):
+            y=42+i*25;c.create_text(12,y,anchor="w",text=tag,fill="#eef5fc");x=min(230,w*.45);length=max(10,w-x-80);c.create_rectangle(x,y-7,x+length*n/total,y+7,fill="#e8c34b",outline="");c.create_text(w-10,y,anchor="e",text=f"{n} ({n/total:.0%})",fill="#eef5fc")
+        c.configure(scrollregion=(0,0,w,max(c.winfo_height(),65+25*len(rows))))
     def draw_charts(self):
         if not hasattr(self,"m"):return
         for c in (self.curve,self.color):c.delete("all")
