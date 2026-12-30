@@ -1,7 +1,7 @@
 import {Component,Input,Output,EventEmitter,inject,ViewChild,TemplateRef,OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
-import {Studio,COLUMNS,LAYOUTS,ZONES,params,price,VIEWS} from './state';
+import {Studio,COLUMNS,LAYOUTS,ZONES,FORMATS,params,price,VIEWS} from './state';
 import {Cards,Details} from './cards';
 
 @Component({selector:'studio-layout',standalone:true,imports:[CommonModule,FormsModule],template:`
@@ -40,4 +40,21 @@ export class SearchDialog{
  search(append=false){const seq=++this.seq;this.pending=true;this.status=this.ui.auth()?'Caricamento carte…':'Caricamento carte da Scryfall…';if(!append){this.rows=[];this.selected=null}this.ui.run(async()=>{try{const r=await this.ui.api('/search'+params({q:this.query,online:this.online,owned:this.owned,page:append?this.next:0,...(this.mode==='deck'?{deck_id:this.ui.deck().id,zone:this.zone}:{})}));if(seq!==this.seq)return;this.rows=[...this.rows,...r.cards];this.next=r.next;this.status=this.rows.length+' risultati'}catch(e:any){this.status=e.message;throw e}finally{if(seq===this.seq)this.pending=false}})}
  add(e:any){this.ui.run(async()=>{if(!Number.isInteger(this.qty)||this.qty<1)throw Error('Quantità non valida');this.pending=true;try{if(this.mode==='deck'){const d=this.ui.deck(),old=d.entries.find(x=>x.zone===this.zone&&x.card.id===e.card.id)?.quantity||0;this.ui.deck.set(await this.ui.api('/decks/'+d.id+'/entries','PUT',{card_id:e.card.id,zone:this.zone,quantity:old+this.qty,collection_only:this.owned}))}else await this.ui.api('/collection','POST',{card_id:e.card.id,quantity:this.qty});this.saved.emit();this.ui.toast('Carta aggiunta')}finally{this.pending=false}})}
  menu(x:any){this.selected=x.entry;this.ui.context(x.event,x.entry.card.name,[{label:'Dettagli e ruling',run:()=>this.ui.detail(x.entry)},{label:'Aggiungi '+this.qty+' copia/e',run:()=>this.add(x.entry)}])}
+}
+
+
+@Component({selector:'studio-moxfield-import',standalone:true,imports:[CommonModule,FormsModule],template:`
+ <label class="form-label w-100">URL del mazzo Moxfield<input class="form-control" type="url" [(ngModel)]="url" placeholder="https://moxfield.com/decks/…" [disabled]="pending"></label>
+ <button class="btn btn-primary" [disabled]="pending||!url.trim()" (click)="fetch()">Carica lista da URL</button>
+ <p class="small text-secondary mt-2">Se l'API non è disponibile o non autorizzata, esporta la lista testuale da Moxfield e incollala qui sotto. Il mazzo verrà creato come copia indipendente.</p>
+ @if(message){<p [class.text-danger]="failed" [class.accent]="!failed" role="status">{{message}}</p>}
+ <div class="row g-2"><label class="col-md-8">Nome mazzo<input class="form-control" [(ngModel)]="name" maxlength="150" [disabled]="pending"></label><label class="col-md-4">Formato<select class="form-select" [(ngModel)]="format" [disabled]="pending">@for(f of formats;track f){<option>{{f}}</option>}</select></label></div>
+ <label class="form-label w-100 mt-2">Lista importata / export testuale<textarea class="form-control import-text" [(ngModel)]="list" [disabled]="pending" placeholder="Commander&#10;1 Nome comandante&#10;Main&#10;1 Sol Ring"></textarea></label>
+ @if(ui.auth()){<label><input class="form-check-input" type="checkbox" [(ngModel)]="publicDeck" [disabled]="pending"> Rendi pubblico</label>}@else{<p class="small text-secondary">Come ospite il nuovo mazzo appartiene alla Community.</p>}
+ <div class="sticky-dialog-footer"><button class="btn btn-primary" [disabled]="pending||!name.trim()||!list.trim()" (click)="create()">Crea mazzo</button>@if(pending){<span class="text-secondary">Operazione in corso…</span>}</div>
+`})
+export class MoxfieldDialog{
+ ui=inject(Studio);formats=FORMATS;url='';name='';format='Commander';list='';publicDeck=false;pending=false;message='';failed=false;
+ async fetch(){this.pending=true;this.message='';try{const r=await this.ui.api('/moxfield/preview','POST',{url:this.url});this.name=r.name;this.format=r.format;this.list=r.text;this.failed=false;this.message=r.cards+' carte caricate. Verifica nome, formato e lista.'}catch(e:any){this.failed=true;this.message=e.message}finally{this.pending=false}}
+ async create(){this.pending=true;this.message='';try{const r=await this.ui.api('/decks/import-list','POST',{name:this.name,format:this.format,text:this.list,public:this.publicDeck});this.ui.close();await this.ui.openDeck(r.id);await this.ui.loadDecks();this.ui.toast('Mazzo importato')}catch(e:any){this.failed=true;this.message=e.message}finally{this.pending=false}}
 }

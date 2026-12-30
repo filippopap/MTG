@@ -520,3 +520,25 @@ i mazzi propri pubblici e privati. Il proprietario può cambiare visibilità
 in entrambe le direzioni; nessun altro può farlo. L'admin può eliminare
 qualsiasi mazzo, incluso Community, con il relativo storico. La struttura
 del database è invariata. Le regole precedenti incompatibili sono superate.
+
+
+AGGIORNAMENTO 4.28
+Ricerca avanzata: aprire il pulsante accanto a "Cerca mazzo o comandante".
+Il nome utente ricerca il proprietario (Community non ha un proprietario
+individuale); l'account desktop condiviso usa il nome dell'account associato
+se configurato, altrimenti quello dell'amministratore. Data in ora locale
+del browser, ricavata dal database e dallo storico. Ordinamento crescente/
+decrescente per nome, proprietario, modifica, formato, comandante, numero
+di carte e prezzo noto (anche parziale; valori assenti in fondo).
+Importazione Moxfield (Ricerca mazzo o I Miei Mazzi):
+- Il collegamento diretto richiede l'autorizzazione dell'integrazione da
+  Moxfield (support@moxfield.com). Configurare il valore User-Agent fornito
+  da Moxfield nella variabile d'ambiente MTG_MOXFIELD_USER_AGENT del
+  processo server, poi riavviare. Non utilizzare cookie o imitare un browser.
+- Se non disponibile, usare Esporta lista testuale in Moxfield e incollare
+  il risultato nella finestra Importa da Moxfield. Indicare il nome e
+  controllare formato e quantità. Non vengono preservate edizioni/foil,
+  tag o categorie non supportate dal modello dell'app.
+- Il mazzo viene creato solo se tutte le carte sono risolte. Da account è
+  privato per default e pubblicabile; da ospite è Community. La copia non
+  è sincronizzata con Moxfield. Il formato non supportato diventa Casual.

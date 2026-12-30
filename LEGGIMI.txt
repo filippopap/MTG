@@ -1,5 +1,13 @@
-MTG DECK STUDIO — versione 4.27
+MTG DECK STUDIO — versione 4.28
 ============================
+
+NOVITÀ 4.28
+- Ricerca mazzo: proprietario, ultima modifica e ricerca avanzata con
+  filtro nome utente, formato, tipologia e ordinamento bidirezionale.
+- Importa da Moxfield: carica da URL usando un User-Agent autorizzato
+  configurato sul server; alternativa con export testuale, creazione di
+  un nuovo mazzo indipendente, nelle zone supportate.
+- Nessuna migrazione manuale del database.
 
 NOVITÀ 4.27
 - Dashboard: griglia delle sezioni della web app.

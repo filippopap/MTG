@@ -13,7 +13,7 @@ from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
 from pydantic import BaseModel, Field
-from core.catalog import DB, ROOT, Scryfall, FORMATS, ZONES, ZONE_LABELS, make_import, norm, API
+from core.catalog import DB, ROOT, Scryfall, FORMATS, ZONES, ZONE_LABELS, make_import, parse_list, norm, API
 from core.collection_data import CollectionStore, context_for, candidate_error, commander_group_valid, identity, FORMAT_KEYS, parse_manabox, resolve_import, printing_metadata
 from shared.card_display import market_total, price_text, enrich_cards, VisiblePriceUpdater, load_columns, save_columns, EXTRA_COLUMNS, DEFAULT_HIDDEN
 from shared.card_preview import PreviewService,commander_art_url
@@ -33,6 +33,7 @@ from services.commander_similarity import discover_similar
 from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
 from services.rule0 import render_rule0
+from services.moxfield import fetch_deck,MAX_ROWS
 from core.version import VERSION
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
@@ -69,6 +70,8 @@ class FolderMove(BaseModel):folder_id:int|None=None
 class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
 class VisibilityForm(BaseModel):public:bool
+class MoxfieldForm(BaseModel):url:str=Field(max_length=1000)
+class NewListForm(DeckForm):text:str=Field(min_length=1,max_length=150000)
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
 class MoveForm(BaseModel):card_id:str;source:str;target:str
 class ImportForm(BaseModel):text:str=Field(max_length=5_000_000);online:bool=True;commit:bool=False;replace:bool=False
@@ -174,6 +177,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def publish(con,did,value=True):
         if value:con.execute("INSERT OR IGNORE INTO web_deck_public VALUES(?)",(did,))
         else:con.execute("DELETE FROM web_deck_public WHERE deck_id=?",(did,))
+        con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
     def record(con,did,action,description,force=False):
         if force or con.execute("SELECT 1 FROM web_deck_public WHERE deck_id=? UNION SELECT 1 FROM web_deck_owner WHERE deck_id=? AND scope='common'",(did,did)).fetchone():
             actor=g.account or ("Ospite "+g.session_key[-6:])
@@ -296,7 +300,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"POST","/api/logout")
     def logout(request:Request):return rotate(None)
     def deck(did,write=False):
-        rows=db.rows("SELECT d.*,COALESCE(w.scope,'owner') scope,w.editor_key,p.deck_id IS NOT NULL published FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id WHERE d.id=?",(did,))
+        rows=db.rows("SELECT d.*,COALESCE(w.scope,'owner') scope,w.editor_key,p.deck_id IS NOT NULL published,(SELECT created FROM web_deck_history WHERE deck_id=d.id ORDER BY id DESC LIMIT 1) last_change FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id WHERE d.id=?",(did,))
         if not rows:raise HTTPException(404,"Mazzo non trovato.")
         d=dict(rows[0]);owner=d.pop("scope");key=d.pop("editor_key")
         community=owner=="common";public=bool(d.pop("published")) and not community
@@ -305,7 +309,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         editable=personal or community
         if not (personal or public or community):raise HTTPException(404,"Mazzo non trovato.")
         if write and not editable:raise HTTPException(403,"Mazzo pubblico in sola lettura. Duplicalo nei tuoi mazzi per modificarlo.")
-        return {**d,"community":community,"public":public,"personal":personal,"editable":editable,"can_publish":personal,"can_manage_folder":personal or creator,"can_delete":personal or administrator(),"can_duplicate":not public or bool(g.account)}
+        updated=str(d.get("updated") or "").replace(" ","T");updated=updated.rstrip("Z")+".000Z" if updated and "." not in updated else updated
+        last_change=d.pop("last_change") or ""
+        updated_at=max(updated,last_change) or None
+        owner_label="Community" if community else (linked_owner or owner_name) if owner=="owner" else owner.removeprefix("user:")
+        return {**d,"owner":owner_label,"updated_at":updated_at,"community":community,"public":public,"personal":personal,"editable":editable,"can_publish":personal,"can_manage_folder":personal or creator,"can_delete":personal or administrator(),"can_duplicate":not public or bool(g.account)}
     @register(app,"GET","/api/decks/{did}/history")
     def deck_history(did:int,before:int|None=None):
         d=deck(did)
@@ -360,7 +368,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if fmt not in FORMATS:raise ValueError("Formato non valido.")
     def priced(entries):
         total,known,n=market_total(entries)
-        return {"price":price_text(total) if known else "—","priced":known,"total":n}
+        return {"price":price_text(total) if known else "—","amount":float(total) if known else None,"priced":known,"total":n}
     def layout_columns(key):
         columns=("#0","Q.tà","Nome","Tipo","Possedute",*EXTRA_COLUMNS)
         if key=="typical":columns=("Zona",*columns)
@@ -447,6 +455,29 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if not d["can_manage_folder"]:raise HTTPException(403,"Solo il proprietario può spostare il mazzo in cartella.")
             folders.move(did,data.folder_id,scope(),g.session_key)
         return {"ok":True}
+    moxfield_lock=threading.Lock()
+    @register(app,"POST","/api/moxfield/preview")
+    def moxfield_preview(data:MoxfieldForm):
+        if not moxfield_lock.acquire(blocking=False):raise HTTPException(429,"Importazione Moxfield già in corso. Riprova.")
+        try:return fetch_deck(data.url,os.environ.get("MTG_MOXFIELD_USER_AGENT",""))
+        finally:moxfield_lock.release()
+    @register(app,"POST","/api/decks/import-list",status=201)
+    def create_from_list(data:NewListForm):
+        check_fmt(data.format)
+        if not data.name.strip():raise ValueError("Nome obbligatorio.")
+        rows,invalid=parse_list(data.text)
+        if not rows or len(rows)+len(invalid)>MAX_ROWS:raise ValueError("Inserisci una lista valida (massimo 600 righe).")
+        found,missing,error=make_import(db,api,data.text,True,online_only=not g.account)
+        if missing or error:
+            raise ValueError("Nessun mazzo creato. Correggi le carte non risolte: "+", ".join(missing)[:2000]+(" · Errore di risoluzione online." if error else ""))
+        if not found:raise ValueError("Nessuna carta riconosciuta.")
+        with lock,db.connect() as con:
+            did=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(data.name.strip(),data.format)).lastrowid
+            claim(con,did)
+            if g.account and data.public:publish(con,did)
+            con.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(did,i,z,q) for i,z,q,_ in found])
+            record(con,did,"Creazione",f"Importazione lista · {sum(q for _,_,q,_ in found)} carte")
+        return {"id":did}
     @register(app,"POST","/api/decks",status=201)
     def create_deck(data:DeckForm):
         check_fmt(data.format)

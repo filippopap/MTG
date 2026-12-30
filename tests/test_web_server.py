@@ -25,6 +25,28 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_deck_search_metadata_and_moxfield_import(self):
+        headers={"X-MTG-Request":"1"}
+        self.assertEqual(self.req("POST","/api/register",{"username":"alice","password":"long password 123"}).status_code,201)
+        with patch("webapp.server.fetch_deck",return_value={"name":"Imported","format":"Commander","text":"Commander\n1 Leader\nMain\n3 Green","cards":4}):
+            r=self.req("POST","/api/moxfield/preview",{"url":"https://moxfield.com/decks/abc_DEF123456"})
+            self.assertEqual(r.status_code,200);self.assertEqual(r.get_json()["cards"],4)
+        new=self.req("POST","/api/decks/import-list",{"name":"Imported","format":"Commander","text":"Commander\n1 Leader\nMain\n3 Green","public":True})
+        self.assertEqual(new.status_code,201,new.get_json());did=new.get_json()["id"]
+        guest=self.app.test_client();row=guest.get("/api/decks").get_json()["decks"][0]
+        self.assertEqual(row["owner"],"alice");self.assertTrue(row["updated_at"].endswith("Z"));self.assertEqual(row["cards"],4)
+        self.assertEqual(guest.get(f"/api/decks/{did}").get_json()["entries"][0]["card"]["id"] in {"cmd","g"},True)
+        self.db.write("UPDATE decks SET updated='2000-01-01 00:00:00' WHERE id=?",(did,))
+        self.assertNotIn("2000",guest.get("/api/decks").get_json()["decks"][0]["updated_at"])
+        n=len(self.db.rows("SELECT id FROM decks"))
+        self.api.resolve.return_value=[]
+        bad=self.req("POST","/api/decks/import-list",{"name":"Invalid","format":"Commander","text":"1 Not a card"})
+        self.assertEqual(bad.status_code,400);self.assertEqual(len(self.db.rows("SELECT id FROM decks")),n)
+        self.api.resolve.return_value=[self.green]
+        cm=guest.post("/api/decks/import-list",headers=headers,json={"name":"Guest import","format":"Modern","text":"2 Green","public":True})
+        self.assertEqual(cm.status_code,201);c=guest.get(f"/api/decks/{cm.get_json()['id']}").get_json()
+        self.assertTrue(c["community"]);self.assertEqual(c["owner"],"Community");self.assertFalse(c["public"])
+        self.assertNotIn("editor_key",c)
     def test_folders_and_collection_export(self):
         self.assertNotEqual(self.client.get("/api/collection/export").status_code,200)
         common=self.req("POST","/api/folders",{"name":"Community"}).get_json()["id"]
@@ -81,7 +103,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.27.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.28.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
