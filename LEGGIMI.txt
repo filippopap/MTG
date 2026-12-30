@@ -1052,3 +1052,24 @@ v4.35 — Etichette e Power Model 3.0
 - Filtro multiplo con OR (almeno una) / AND (tutte), ricerca nel menu e azzeramento. Nelle liste paginabili vale sui risultati caricati. Nel desktop rimane disponibile la sintassi tag: con AND/OR nell'editor.
 - Pallini web immediatamente dopo il nome, prima delle icone MDFC / GC / mana, sovrapposti al 50%.
 - Power Model 3.0: adattamento locale, indipendente, dei 5 pilastri illustrati in https://www.commandersalt.com/algorithm; non replica il servizio. Pesi locali, curva non lineare, cap competitivo, sinergia, affidabilità/attivazione delle abilità e manabase. I sotto-score sono su 10 e non additivi. Le percentuali mana sono indici di disponibilità basati sulle probabilità marginali ipergeometriche delle terre e delle fonti di colore, non probabilità congiunta di lanciare una magia. Nessuna calibrazione sui tornei o cap per tier di comandante; Spellbook rimane separato con protezione degli scambi. Nessun aggiornamento catalogo richiesto.
+
+NOVITÀ VERSIONE 4.36 — POWER LEVEL E COMBO
+- Modello di power locale 4.0: scala non lineare e fascia competitiva
+  legata a mana veloce, tutor economici, interazione economica e chiusure.
+  Il riferimento di partenza è la differenza segnalata tra Nick Fury
+  tematico e versioni turbo cEDH. Non è un punteggio CommanderSalt né una
+  probabilità di vittoria: la calibrazione sui mazzi reali va verificata.
+- Commander Spellbook: risultati completi e quasi completi (fino a due
+  carte mancanti, almeno una presente; solo combinazioni concrete).
+  L'efficienza considera pezzi, mana, risultati e prerequisiti; le
+  varianti sovrapposte non sommano tutti i loro punti.
+- Suggerisci combo: aggiunta in Maybeboard o Main; il Main può richiedere
+  tagli e la legalità resta visibile. Web: operazione unica con undo/redo.
+  Le anteprime degli scambi usano la stessa evidenza di combo della lista.
+- Statistiche: condizioni di vittoria esplicite, potenziali e combo/motori.
+  L'analisi Oracle non dimostra tutte le linee di vittoria possibili.
+- Mazzi tipici: Random su Scryfall, anche senza catalogo locale, con
+  selezione dell'identità colore esatta (C e tutte le 31 combinazioni).
+- I risultati online richiedono connettività sul server e sono
+  memorizzati per impronta della lista. Se mancanti o non aggiornati, il
+  punteggio locale è provvisorio; ricalcolare l'analisi Spellbook.

@@ -25,6 +25,29 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_random_commander_exact_colors(self):
+        self.api.request.return_value={"id":"p","oracle_id":"rand","name":"Random Leader","type_line":"Legendary Creature — Elf","color_identity":["G"],"legalities":{"commander":"legal"},"cmc":2,"oracle_text":""}
+        r=self.client.get("/api/typical/random",params={"colors":"G"})
+        self.assertEqual(r.status_code,200,r.get_json())
+        self.assertEqual(r.get_json()["card"]["id"],"rand")
+        self.assertIn("id%3Dg",self.api.request.call_args.args[0])
+        self.assertNotEqual(self.client.get("/api/typical/random",params={"colors":"R"}).status_code,200)
+    def test_add_combo_from_sideboard(self):
+        import json,time
+        from services.deck_power import Spellbook
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"combo","format":"Commander"}).get_json()["id"]
+        for cid,z in (("cmd","Comandante"),("g","Sideboard")):
+            self.assertEqual(self.req("PUT",f"/api/decks/{did}/entries",{"card_id":cid,"zone":z,"quantity":1}).status_code,200)
+        sb=Spellbook(self.db.path.parent/"spellbook_cache");sb.path.mkdir()
+        remote={"status":"ok","combos":[],"near_combos":[{"id":"test","uses":[{"name":"Leader"},{"name":"Green"}],"results":["Win the game"]}],"signals":{}}
+        (sb.path/(sb.key(self.db.deck_entries(did))+".json")).write_text(json.dumps({"at":time.time(),"data":remote}))
+        r=self.req("POST",f"/api/decks/{did}/combo-add",{"combo_id":"test","zone":"Mazzo"})
+        self.assertEqual(r.status_code,200,r.get_json())
+        self.assertTrue(any(e["card"]["id"]=="g" and e["zone"]=="Mazzo" for e in r.get_json()["entries"]))
+        self.assertFalse(any(e["card"]["id"]=="g" and e["zone"]=="Sideboard" for e in r.get_json()["entries"]))
+        self.assertEqual(len(r.get_json()["analysis"]["combo_evaluation"]["complete"]),1)
+        self.assertTrue(r.get_json()["undo_state"]["undo"])
     def test_card_labels_api_history_and_grouping(self):
         self.assertEqual(self.req("PUT","/api/cards/g/tags",{"tags":["Custom"]}).status_code,403)
         self.login()
@@ -303,7 +326,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.35.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.36.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

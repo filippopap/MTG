@@ -38,12 +38,13 @@ def _labels(items):
         else:label=item
         if label:result.append(str(label))
     return result
-def parse_combos(data):
+def parse_combos(data,section="included"):
     result=data.get("results",data)
-    if not isinstance(result,dict) or not isinstance(result.get("included"),list):raise ValueError("Formato risposta combo non riconosciuto.")
+    if not isinstance(result,dict) or not isinstance(result.get(section),list):raise ValueError("Formato risposta combo non riconosciuto.")
     combos=[];seen=set()
-    for v in result["included"]:
+    for v in result[section]:
         if not isinstance(v,dict):continue
+        if isinstance(v.get("variant"),dict):v=v["variant"]
         ident=str(v.get("id") or "")
         if ident and ident in seen:continue
         seen.add(ident)
@@ -85,24 +86,38 @@ class Spellbook:
             d=json.loads((self.path/(self.key(entries)+".json")).read_text(encoding="utf-8"))
             stale=time.time()-d["at"]>=86400
             if allow_stale:return {**d["data"],"cached_at":d["at"],"cache_stale":stale}
-            if not stale:return {**d["data"],"cached_at":d["at"],"cache_stale":False}
+            if not stale and "near_combos" in d["data"]:return {**d["data"],"cached_at":d["at"],"cache_stale":False}
         except (OSError,ValueError,KeyError,TypeError):pass
+        if allow_stale:
+            try:return json.loads((self.path/(self.key(entries)+".seed.json")).read_text(encoding="utf-8"))
+            except (OSError,ValueError):pass
         return None
+    def seed(self,entries,remote):
+        if not remote:return
+        try:
+            self.path.mkdir(parents=True,exist_ok=True)
+            data={"status":"pending","combos":[],"near_combos":[*remote.get("combos",[]),*remote.get("near_combos",[])],"signals":{}}
+            file=self.path/(self.key(entries)+".seed.json");file.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
+        except OSError:pass
     def post(self,endpoint,payload):
-        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.4"},method="POST")
+        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.36"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
         with self.lock:return self._analyze(entries)
     def _analyze(self,entries):
         cached=self.cached(entries)
-        if cached:return cached
+        if cached and "near_combos" in cached:return cached
         payload=deck_payload(entries)
         if not payload["commanders"] or not payload["main"]:return {"status":"unavailable","error":"Seleziona un comandante e aggiungi carte."}
         try:
             raw=self.post("find-my-combos",payload)
             combos=parse_combos(raw)
+            result_data=raw.get("results",raw)
+            near=[]
+            for section in ("almostIncluded","almost_included"):
+                if isinstance(result_data.get(section),list):near.extend(parse_combos(raw,section))
         except Exception as exc:return {"status":"unavailable","error":"Commander Spellbook non disponibile: "+str(exc)}
-        result={"status":"ok","combos":combos,"signals":{}}
+        result={"status":"ok","combos":combos,"near_combos":near,"signals":{}}
         try:
             raw=self.post("estimate-bracket",payload)
             if isinstance(raw,dict):
@@ -151,11 +166,11 @@ def evaluate(entries,fmt,remote=None):
     if illegal_identity:warnings.append("Identità colore non compatibile: "+", ".join(illegal_identity))
     if excess:warnings.append("Limite copie superato: "+", ".join(dict.fromkeys(excess)))
     if banned:warnings.append("Carte non legali: "+", ".join(banned))
-    model=measure(entries)
+    model=measure(entries,remote)
     valid=complete and legal
     return dict(power=model["value"] if valid else None,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
-                model_version=model["model_version"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
+                model_version=model["model_version"],combo_evaluation=model["combo_evaluation"],wincons=model["wincons"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],
                 reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,
                 combos=combo_display(combos,entries),combo_status=remote.get("status","pending"),error=remote.get("error"),bracket_note=remote.get("bracket_note"),date=RULES_DATE,
-                method="Modello locale 3.0 (1–10), ispirato ai cinque pilastri pubblici di CommanderSalt: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. Nessun tier cEDH esterno o simulazione completa; saltness indipendente.")
+                method="Modello locale 4.0 (1–10), ispirato ai cinque pilastri pubblici di CommanderSalt: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. La fascia alta richiede un pacchetto competitivo di mana veloce, accesso alle carte, interazione economica e chiusure efficienti. Combo Spellbook verificabili pesate per pezzi, mana, risultati e prerequisiti; non sono probabilità di vittoria. Saltness indipendente.")

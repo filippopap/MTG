@@ -10,6 +10,19 @@ from services.compare_analytics import statistics,statistic_groups
 ZONES=("Mazzo","Comandante","Sideboard","Companion","Maybeboard")
 SCOPES={"Main + Commander":("Mazzo","Comandante"),"Tutte le zone":ZONES,"Main":("Mazzo",),"Commander":("Comandante",),"Sideboard":("Sideboard",),"Companion":("Companion",),"Maybeboard":("Maybeboard",)}
 FILTERS=("Tutte","In comune","Solo A","Solo B","Quantità diverse","Zone diverse","Differenze")
+def random_commander(db,api,colors="any"):
+    from core.catalog import API,compact
+    from core.collection_data import commander_alone
+    import urllib.parse
+    if colors!="any" and (colors!="C" and (not colors or any(c not in "WUBRG" for c in colors) or len(set(colors))!=len(colors))):raise ValueError("Identità colore non valida.")
+    q="game:paper is:commander legal:commander"
+    if colors!="any":q+=" id="+colors.lower()
+    raw=api.request(API+"/cards/random?"+urllib.parse.urlencode({"q":q}))
+    if not raw.get("id"):raise ValueError("Nessun comandante disponibile.")
+    c=compact(raw)
+    if not eligible_commander(c) or (colors!="any" and set(c.get("colors",""))!=set(colors.replace("C",""))):raise ValueError("Risultato non compatibile. Riprova.")
+    db.upsert([c]);return db.find(c["name"]) or c
+
 def commander_search(db,api,query,online=True):
     query=query.strip()
     if not query:return []

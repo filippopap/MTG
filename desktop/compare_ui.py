@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 import webbrowser
-from services.deck_compare import commander_search,load_typical,compare_decks,SCOPES,FILTERS,save_typical
+from services.deck_compare import random_commander,commander_search,load_typical,compare_decks,SCOPES,FILTERS,save_typical
 from core.collection_data import commander_group_valid,norm,compatible_pair,needs_commander_choice
 from shared.deck_stats import SUGGEST_TYPES,matches_type,LABELS
 from shared.card_display import price_text,configure_card_list,EXTRA_COLUMNS,EXTRA_WIDTHS,extra_values,column_dialog,market_value_label
@@ -36,6 +36,12 @@ class TypicalPanel(ttk.Frame):
         self.query=tk.StringVar();entry=ttk.Entry(search,textvariable=self.query);entry.pack(side="left",fill="x",expand=True);entry.bind("<Return>",lambda e:self.search())
         self.online=tk.BooleanVar(value=True);ttk.Checkbutton(search,text="Online",variable=self.online).pack(side="left",padx=7)
         app.button(search,"Cerca comandante",self.search,True).pack(side="left");app.button(search,"Aggiorna dati",lambda:app.refresh_online(list(self.results.values())+list(self.similar_rows.values()),lambda:(self.render_search(),self.render_similar()))).pack(side="left",padx=3)
+        random_bar=app.frame(self);random_bar.pack(fill="x",pady=(0,4))
+        self.random_colors=tk.StringVar(value="Qualsiasi")
+        identities=["Qualsiasi","C"]+sorted(["".join(c for i,c in enumerate("WUBRG") if n&(1<<i)) for n in range(1,32)],key=lambda s:(len(s),s))
+        ttk.Label(random_bar,text="Identità esatta").pack(side="left")
+        ttk.Combobox(random_bar,textvariable=self.random_colors,values=identities,state="readonly",width=14).pack(side="left",padx=5)
+        app.button(random_bar,"Random",self.random_pick).pack(side="left")
         choose=app.frame(self);choose.pack(fill="x")
         self.chosen=ttk.Label(choose,text="Seleziona un comandante");self.chosen.pack(side="left",fill="x",expand=True)
         app.button(choose,"Imposta comandante",lambda:self.choose(False)).pack(side="left",padx=2)
@@ -109,6 +115,13 @@ class TypicalPanel(ttk.Frame):
             if seq!=self.search_seq:return
             self.search_cards=cards;self.search_selected=None;self.render_search(reset=True)
         self.app.run_job("Ricerca comandanti…",lambda:commander_search(self.app.db,self.app.api,q,online),done,scope=self.loading)
+    def random_pick(self):
+        self.commander_tabs.select(self.search_page);self.search_seq+=1;seq=self.search_seq
+        colors=self.random_colors.get()
+        def done(c):
+            if seq!=self.search_seq:return
+            self.search_cards=[c];self.search_selected=c["id"];self.render_search(reset=True);self.select_commander("search",c["id"])
+        self.app.run_job("Comandante casuale Scryfall…",lambda:random_commander(self.app.db,self.app.api,"any" if colors=="Qualsiasi" else colors),done,scope=self.loading)
     def select_commander(self,mode,key):
         if mode=="search":self.search_selected=key
         else:self.similar_selected=key

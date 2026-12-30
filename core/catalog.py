@@ -286,7 +286,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.35 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.36 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)

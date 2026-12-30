@@ -8,8 +8,8 @@ from services.power_model import measure
 SOURCES=("Sideboard","Maybeboard","Collezione")
 MAX_CANDIDATES=40
 MAX_CUTS=30
-def score(entries):
-    a=evaluate(entries,"Commander",None)
+def score(entries,remote=None):
+    a=evaluate(entries,"Commander",remote)
     return a["power"] if a else None
 
 def adjusted(entries,card,delta):
@@ -19,11 +19,11 @@ def adjusted(entries,card,delta):
     data.setdefault(key,[card,0])[1]+=delta
     return [(v[0],z,v[1]) for (_,z),v in data.items() if v[1]>0]
 
-def snapshot_scores(entries):
-    a=measure(entries)
+def snapshot_scores(entries,remote=None):
+    a=measure(entries,remote)
     return {k:a[k] for k in ("value","synergy","saltness","components","themes","model_version")}
 
-def simulate(entries,pairs,source,owned=None):
+def simulate(entries,pairs,source,owned=None,remote=None):
     if not 1<=len(pairs)<=15:raise ValueError("Seleziona da 1 a 15 scambi.")
     used=set();result=entries
     if validate_deck(entries,"Commander")["status"]!="legal":raise ValueError("Mazzo iniziale non legale.")
@@ -33,7 +33,7 @@ def simulate(entries,pairs,source,owned=None):
         used.update((add["id"],cut["id"]))
         result=swap(result,add,cut,source,owned)
     if validate_deck(result,"Commander")["status"]!="legal":raise ValueError("La combinazione non è legale.")
-    before,after=snapshot_scores(entries),snapshot_scores(result)
+    before,after=snapshot_scores(entries,remote),snapshot_scores(result,remote)
     return result,{"before":before,"after":after,"delta":round(after["value"]-before["value"],2),"improves":after["value"]>before["value"],"count":len(pairs)}
 
 def swap(entries,add,cut,source,owned=None):
@@ -70,7 +70,7 @@ def protected_combo_cards(entries,remote):
 
 def suggest(entries,candidates,source,owned=None,remote=None,community=None):
     if validate_deck(entries,"Commander")["status"]!="legal":raise ValueError("Completa prima un mazzo Commander senza problemi di legalità rilevati.")
-    before=measure(entries);base=before["value"]
+    before=measure(entries,remote);base=before["value"]
     if base is None:raise ValueError("Power locale non calcolabile.")
     cmds=[c for c,z,q in entries if z=="Comandante"];colors=set(identity(cmds))
     current=Counter()
@@ -82,8 +82,8 @@ def suggest(entries,candidates,source,owned=None,remote=None,community=None):
     def empirical(c):return community.get(norm(c["name"]),0)
     # Rank by the marginal change to the actual deck (including themes, commander
     # and all other model factors); evaluate each shortlisted full swap again.
-    ranked=sorted(eligible,key=lambda c:(-measure(adjusted(entries,c,1))["value"],-empirical(c),c["name"]))[:MAX_CANDIDATES]
-    cuts=sorted(cuts,key=lambda c:(-measure(adjusted(entries,c,-1))["value"],empirical(c),c["name"]))[:MAX_CUTS]
+    ranked=sorted(eligible,key=lambda c:(-measure(adjusted(entries,c,1),remote)["value"],-empirical(c),c["name"]))[:MAX_CANDIDATES]
+    cuts=sorted(cuts,key=lambda c:(-measure(adjusted(entries,c,-1),remote)["value"],empirical(c),c["name"]))[:MAX_CUTS]
     edges=[]
     for add in ranked:
         for cut in cuts:
@@ -91,7 +91,7 @@ def suggest(entries,candidates,source,owned=None,remote=None,community=None):
             try:new=swap(entries,add,cut,source,owned)
             except ValueError:continue
             if validate_deck(new,"Commander")["status"]!="legal":continue
-            value=measure(new)["value"]
+            value=measure(new,remote)["value"]
             if value is not None and value>base:
                 edges.append((value,add,cut))
     # Prefer the largest individual gains, with distinct adds and cuts.
@@ -100,11 +100,15 @@ def suggest(entries,candidates,source,owned=None,remote=None,community=None):
     for value,add,cut in sorted(edges,key=lambda r:(-r[0],-(empirical(r[1])-empirical(r[2])),r[1]["name"].casefold(),r[2]["name"].casefold(),r[1]["id"],r[2]["id"])):
         if add["id"] in used or cut["id"] in used:continue
         used.update((add["id"],cut["id"]))
-        after=measure(swap(entries,add,cut,source,owned))
+        after=measure(swap(entries,add,cut,source,owned),remote)
         gains=[f"{label}: +{round(after['components'][label]-old,2):g}" for label,old in before["components"].items() if after["components"][label]>old]
         losses=[f"{label}: {round(after['components'][label]-old,2):g}" for label,old in before["components"].items() if after["components"][label]<old]
         benefit="; ".join(gains) or "aumento del punteggio complessivo"
         explanation=f"Nello scambio con {add['name']}, la stima locale migliora di {round(value-base,2):g} ({benefit})."
+        new_combos={str(c["id"]):c for c in after["combo_evaluation"]["complete"]}
+        old_ids={str(c["id"]) for c in before["combo_evaluation"]["complete"]}
+        for k in new_combos.keys()-old_ids:
+            c=new_combos[k];explanation+=" Completa combo: "+" + ".join(u["name"] for u in c["uses"])+" ("+", ".join(c["results"])+")."
         if losses:explanation+=" Compromessi: "+"; ".join(losses)+"."
         old_fit=before["affinity"].get(cut["id"],0);new_fit=after["affinity"].get(add["id"],0)
         if new_fit>old_fit:explanation+=f" Affinità con le altre carte/comandante: {old_fit*100:.0f}% → {new_fit*100:.0f}%."
@@ -117,4 +121,4 @@ def suggest(entries,candidates,source,owned=None,remote=None,community=None):
         explanation+=" Vantaggio stimato, non prova che la carta tagliata sia debole."
         out.append({"add":{"id":add["id"],"name":add["name"]},"cut":{"id":cut["id"],"name":cut["name"]},"before":base,"after":value,"delta":round(value-base,2),"cut_reason":explanation,"add_reason":f"Al posto di {cut['name']}: {benefit}. Incremento stimato +{round(value-base,2):g}.","synergy_before":before["synergy"],"synergy_after":after["synergy"]})
         if len(out)>=15:break
-    return {"base":base,"baseline":snapshot_scores(entries),"suggestions":out,"tested_candidates":len(ranked),"eligible":len(eligible),"tested_cuts":len(cuts),"protected_combo_cards":len({c["id"] for c,z,q in entries if z=="Mazzo" and c["id"] in protected}),"edhrec_affinity_available":bool(community)}
+    return {"base":base,"baseline":snapshot_scores(entries,remote),"suggestions":out,"tested_candidates":len(ranked),"eligible":len(eligible),"tested_cuts":len(cuts),"protected_combo_cards":len({c["id"] for c,z,q in entries if z=="Mazzo" and c["id"] in protected}),"edhrec_affinity_available":bool(community)}

@@ -24,8 +24,8 @@ class AnalysisWindow(tk.Toplevel):
         self.status=ttk.Label(top,text="",style="Muted.TLabel");self.status.pack(side="right")
         self.nb=ttk.Notebook(self);self.nb.pack(fill="both",expand=True,padx=10,pady=(0,10))
         self.power=studio.frame(self.nb,padding=10);self.bracket=studio.frame(self.nb,padding=10);self.combo=studio.frame(self.nb,padding=10)
-        self.nb.add(self.power,text="Power level");self.nb.add(self.bracket,text="Bracket");self.nb.add(self.combo,text="Combo");self.rule0=studio.frame(self.nb,padding=10);self.nb.add(self.rule0,text="Rule 0")
-        self.build_power();self.build_bracket();self.build_combos();self.build_rule0();self.refresh();self.after(1500,self.watch_auto)
+        self.nb.add(self.power,text="Power level");self.nb.add(self.bracket,text="Bracket");self.nb.add(self.combo,text="Combo");self.near=studio.frame(self.nb,padding=10);self.nb.add(self.near,text="Suggerisci combo");self.wins=studio.frame(self.nb,padding=10);self.nb.add(self.wins,text="Win condition");self.rule0=studio.frame(self.nb,padding=10);self.nb.add(self.rule0,text="Rule 0")
+        self.build_power();self.build_bracket();self.build_combos();self.build_near();self.win_text=self.text(self.wins);self.build_rule0();self.refresh();self.after(1500,self.watch_auto)
     def watch_auto(self):
         if not self.winfo_exists():return
         if not self.working:
@@ -116,6 +116,55 @@ class AnalysisWindow(tk.Toplevel):
                 con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(self.did,"Desktop (proprietario)","Bracket dichiarato","Rimosso" if value is None else f"Bracket {value} confermato"))
         self.refresh()
         if self.studio.deck==self.did:self.studio.refresh_entries()
+    def build_near(self):
+        bar=self.studio.frame(self.near);bar.pack(fill="x")
+        self.button(bar,"Cerca combo online",self.fetch,True).pack(side="left")
+        self.button(bar,"Aggiungi alla Maybeboard",lambda:self.add_near("Maybeboard")).pack(side="left",padx=4)
+        self.button(bar,"Aggiungi al Main",lambda:self.add_near("Mazzo")).pack(side="left",padx=4)
+        self.near_list=tk.Listbox(self.near,bg=FIELD,fg=TEXT,selectbackground=ACCENT,selectforeground=BG,height=14)
+        self.near_list.pack(fill="both",expand=True,pady=8)
+        self.near_details=self.text(self.near)
+        self.near_list.bind("<<ListboxSelect>>",lambda e:self.near_detail())
+    def near_detail(self):
+        selected=self.near_list.curselection()
+        if not selected:return
+        c=self.near_rows[selected[0]]
+        self.write(self.near_details,[(" + ".join(u["name"] for u in c["uses"]),"heading"),("Risultati: "+", ".join(c["results"]),"result"),(c.get("prerequisites") or "",None),(c.get("link") or "",None)])
+    def fill_near(self):
+        self.near_rows=self.a["combo_evaluation"]["near"]
+        self.near_list.delete(0,"end")
+        for c in self.near_rows:self.near_list.insert("end",f'{c["efficiency"]:.0%} · '+", ".join(m["name"] for m in c["missing"])+" · "+", ".join(c["results"]))
+        lines=[("Win condition rilevate","title"),("Le chiusure potenziali non sono vittorie garantite.",None)]
+        for w in self.a["wincons"]:lines.extend([(w["label"]+" · "+w["certainty"],"heading"),(" + ".join(w["cards"]),None)])
+        self.write(self.win_text,lines)
+    def add_near(self,zone):
+        from core.collection_data import candidate_error,context_for,norm
+        selected=self.near_list.curselection()
+        if not selected or self.working:return
+        c=self.near_rows[selected[0]]
+        if zone=="Mazzo" and not messagebox.askyesno("Completa combo","Aggiungere al Main? Potrebbero essere necessari dei tagli.",parent=self):return
+        db=self.studio.db;entries=self.entries
+        def work():
+            if fingerprint(db.deck_entries(self.did))!=fingerprint(entries):raise ValueError("Mazzo cambiato: riapri l'analisi.")
+            additions=[];candidate=list(entries)
+            for m in c["missing"]:
+                card=db.find(m["name"])
+                if not card:
+                    cards=self.studio.api.resolve([m["name"]]);card=next((x for x in cards if norm(x["name"])==norm(m["name"])),None)
+                    if card:db.upsert([card])
+                if not card:raise ValueError("Carta non risolta: "+m["name"])
+                n=m["quantity"];existing=next((q for x,z,q in candidate if x["id"]==card["id"] and z==zone),0)
+                if zone=="Maybeboard":n=max(0,n-existing)
+                if not n:continue
+                err=candidate_error(card,context_for(candidate,"Commander",zone),n)
+                if err:raise ValueError(err)
+                additions.append((card["id"],zone,n));candidate.append((card,zone,n))
+            if fingerprint(db.deck_entries(self.did))!=fingerprint(entries):raise ValueError("Mazzo cambiato: riapri l'analisi.")
+            db.add_many(self.did,additions);return db.deck_entries(self.did)
+        def done(e):
+            self.studio.spellbook.seed(e,self.remote);self.entries=e;self.remote=self.studio.spellbook.cached(e,allow_stale=True);self.refresh()
+            if self.studio.deck==self.did:self.studio.refresh_entries()
+        self.job("Aggiunta carte combo…",work,done)
     def build_combos(self):
         top=self.studio.frame(self.combo);top.pack(fill="x",pady=(0,6))
         self.fetch_btn=self.button(top,"Cerca combo online",self.fetch,True);self.fetch_btn.pack(side="left",padx=(0,8))
@@ -144,7 +193,7 @@ class AnalysisWindow(tk.Toplevel):
         self.a=evaluate(self.entries,"Commander",self.remote)
         enriched=self.remote if self.remote and self.remote.get("status")=="ok" else self.studio.spellbook.cached(self.entries,allow_stale=True)
         self.a["brackets"]=bracket_service.details(self.studio.db,self.did,self.entries,"Commander",enriched)
-        self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_bracket();self.fill_combo_list();self.update_rule0()
+        self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_bracket();self.fill_combo_list();self.fill_near();self.update_rule0()
     def update_power(self):
         a=self.a;v=self.scores["consistency"];external=self.scores["external"]
         def score(x,scale=10):return "—" if x is None else f"{x:g}/{scale:g}"

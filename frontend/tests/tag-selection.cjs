@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const mod={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/app/tag-selection.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:mod.exports});
+const {matchesTags}=mod.exports,c={role_tags:['Ramp','Pescata']};
+assert.equal(matchesTags(c,{labels:[],mode:'OR'}),true);
+assert.equal(matchesTags(c,{labels:[],mode:'AND'}),true);
+assert.equal(matchesTags(c,{labels:['Ramp','Pescata'],mode:'AND'}),true);
+assert.equal(matchesTags(c,{labels:['Ramp','Spot removal'],mode:'AND'}),false);
+assert.equal(matchesTags(c,{labels:['Ramp','Spot removal'],mode:'OR'}),true);
+assert.equal(matchesTags(c,{labels:['Spot removal','STAP'],mode:'OR'}),false);
+assert.equal(matchesTags(undefined,{labels:['Ramp'],mode:'OR'}),false);
+assert.equal(matchesTags({role_tags:[]},{labels:['Ramp'],mode:'AND'}),false);
+console.log('8 tag filter checks passed');

@@ -30,7 +30,7 @@ from practice.persistence import SaveStore
 from practice.options import load_automation, load_options, save_options
 from practice.tokens import token_specs, fetch_related, may_have_related
 from practice.metadata import hydrate_loyalty,resolve_token_art,apply_token_art
-from services.deck_compare import commander_search,load_typical,compare_decks,payload_typical,save_typical
+from services.deck_compare import random_commander,commander_search,load_typical,compare_decks,payload_typical,save_typical
 from services.commander_similarity import discover_similar
 from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
@@ -78,6 +78,7 @@ class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
 class VisibilityForm(BaseModel):public:bool
 class DeclaredBracketForm(BaseModel):value:int|None=Field(ge=1,le=5,strict=True)
+class ComboAdd(BaseModel):combo_id:str=Field(min_length=1,max_length=256);zone:str="Maybeboard"
 class ImproveForm(BaseModel):source:str
 class ImproveApply(ImproveForm):add_id:str;cut_id:str;revision:str=Field(max_length=64)
 class SwapChoice(BaseModel):add_id:str=Field(min_length=1,max_length=128);cut_id:str=Field(min_length=1,max_length=128)
@@ -405,7 +406,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         save_layout(prefs(),settings,key)
         return settings
     def deck_analysis(did,entries,fmt,remote):
-        a=evaluate(entries,fmt,remote)
+        a=evaluate(entries,fmt,remote or spellbook.cached(entries,allow_stale=True))
         if a:
             a["scores"]=power_scores.output(did,entries,scope()=="owner")
             enriched=remote if remote and remote.get("status")=="ok" else spellbook.cached(entries,allow_stale=True)
@@ -745,7 +746,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         pairs=[(card(x.add_id),card(x.cut_id)) for x in data.swaps]
         protected=protected_combo_cards(entries,spellbook.cached(entries,allow_stale=True))
         if any(cut["id"] in protected for _,cut in pairs):raise ValueError("È stata rilevata una combo completa con una carta da tagliare: ricalcola le proposte.")
-        candidate,summary=simulate_swaps(entries,pairs,data.source,store().counts() if data.source=="Collezione" else None)
+        candidate,summary=simulate_swaps(entries,pairs,data.source,store().counts() if data.source=="Collezione" else None,spellbook.cached(entries,allow_stale=True))
         token=hashlib.sha256(json.dumps({"revision":data.revision,"source":data.source,"pairs":[(x.add_id,x.cut_id) for x in data.swaps],"summary":summary},sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         return candidate,{**summary,"preview_token":token}
     @register(app,"POST","/api/decks/{did}/improve/preview")
@@ -758,6 +759,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         with lock:
             with db.connect() as con:
                 con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
+                original=db.deck_entries(did)
                 candidate,summary=batch_analysis(con,did,data)
                 if data.preview_token!=summary["preview_token"]:raise ValueError("La simulazione è cambiata: aggiorna l'anteprima.")
                 if not summary["improves"]:raise ValueError("La selezione complessiva non migliora la stima locale.")
@@ -766,6 +768,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
                 revision_save(con,did,"Migliora mazzo (multiplo)",before)
                 record(con,did,"Migliora mazzo (multiplo)",f'{len(data.swaps)} scambi · stima {summary["before"]["value"]} → {summary["after"]["value"]} · '+", ".join(f"{p.cut_id} → {p.add_id}" for p in data.swaps))
+            spellbook.seed(candidate,spellbook.cached(original,allow_stale=True))
             return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/improve/apply")
     def apply_improvement(did:int,data:ImproveApply):
@@ -779,12 +782,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 entries=db.deck_entries(did)
                 if validate_deck(entries,"Commander")["status"]!="legal":raise ValueError("Lista non legale.")
                 candidate=improve_swap(entries,card(data.add_id),card(data.cut_id),data.source,store().counts() if data.source=="Collezione" else None)
-                old,new=local_power(entries),local_power(candidate)
+                remote=spellbook.cached(entries,allow_stale=True)
+                old,new=local_power(entries,remote),local_power(candidate,remote)
                 if validate_deck(candidate,"Commander")["status"]!="legal" or old is None or new is None or new<=old:raise ValueError("Lo scambio non migliora più la stima locale.")
                 con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
                 con.executemany("INSERT INTO entries VALUES(?,?,?,?)",[(did,c["id"],z,q) for c,z,q in candidate])
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
                 revision_save(con,did,"Migliora mazzo",before);record(con,did,"Migliora mazzo",f"{data.cut_id} → {data.add_id} · stima {old} → {new}")
+            spellbook.seed(candidate,remote)
             return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/undo")
     def undo_deck(did:int):
@@ -960,8 +965,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         d=deck(did);entries=db.deck_entries(did)
         if scope not in ("Deck","Tutte le zone",*ZONES):raise ValueError("Zona non valida.")
         selected=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
-        a=evaluate(entries,d["format"])
-        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","synergy","saltness","model_version","themes","salt_reasons")} if a else None}
+        a=evaluate(entries,d["format"],spellbook.cached(entries,allow_stale=True))
+        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","synergy","saltness","model_version","themes","salt_reasons","wincons","combo_evaluation")} if a else None}
     @register(app,"GET","/api/decks/{did}/edhrec")
     def recommendations(did:int,force:bool=False):
         d=deck(did);e=db.deck_entries(did);cmd=[c for c,z,q in e if z=="Comandante" for _ in range(q)]
@@ -970,6 +975,56 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         counts=store().counts();main={norm(c["name"]):q for c,z,q in e if z=="Mazzo"};suggest=suggestion_rows(rows,cards,e,d["format"])
         def payload(k,r,c):return {**r,"card":c,"owned":(counts.get(c["id"],0) if c else 0) if g.account else None,"in_deck":main.get(k,0)}
         return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(prefs()),"columns":{mode:edh_columns(mode) for mode in edhrec_columns},"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
+    @register(app,"POST","/api/decks/{did}/combo-add")
+    def add_combo(did:int,data:ComboAdd):
+        from services.combo_model import assess_combos
+        if data.zone not in ("Mazzo","Maybeboard"):raise ValueError("Zona non valida.")
+        with lock:
+            d=deck(did,True)
+            if d["format"]!="Commander":raise ValueError("Formato non valido.")
+            entries=db.deck_entries(did);remote=spellbook.cached(entries,allow_stale=True)
+            _,near,_=assess_combos(entries,remote)
+            combo=next((v for v in near if v["id"]==data.combo_id),None)
+            if not combo:raise ValueError("Combo non più disponibile: aggiorna l'analisi.")
+            additions=[];moves=[];candidate=list(entries)
+            for m in combo["missing"]:
+                c=db.find(m["name"])
+                if not c:
+                    found=api.resolve([m["name"]]);c=next((x for x in found if norm(x["name"])==norm(m["name"]) or norm(m["name"]) in [norm(a) for a in x.get("aliases",[])]),None)
+                    if c:db.upsert([c])
+                if not c:raise ValueError("Carta non risolta: "+m["name"])
+                n=m["quantity"]
+                if data.zone=="Mazzo":
+                    remaining=n
+                    for src in ("Sideboard","Maybeboard"):
+                        old=next((q for x,z,q in candidate if x["id"]==c["id"] and z==src),0)
+                        taken=min(old,remaining)
+                        if taken:
+                            moves.append((c,src,old-taken));remaining-=taken
+                            candidate=[(x,z,q) for x,z,q in candidate if not (x["id"]==c["id"] and z==src)]
+                            if old>taken:candidate.append((c,src,old-taken))
+                err=candidate_error(c,context_for(candidate,d["format"],data.zone),n)
+                if err:raise ValueError(err)
+                if c.get("legalities",{}).get("commander")!="legal" or not set(c.get("colors","")).issubset(set(identity([x for x,z,q in entries if z=="Comandante"]))):raise ValueError("Carta non legale per questo comandante: "+c["name"])
+                existing=next((q for x,z,q in candidate if x["id"]==c["id"] and z==data.zone),0)
+                if data.zone=="Maybeboard" and existing>=n:continue
+                delta=n-existing if data.zone=="Maybeboard" else n
+                additions.append((c,delta))
+                candidate=[(x,z,q) for x,z,q in candidate if not (x["id"]==c["id"] and z==data.zone)]+[(c,data.zone,existing+delta)]
+            with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
+                for c,src,remaining in moves:
+                    if remaining:con.execute("UPDATE entries SET qty=? WHERE deck_id=? AND card_id=? AND zone=?",(remaining,did,c["id"],src))
+                    else:con.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(did,c["id"],src))
+                for c,n in additions:con.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(did,c["id"],data.zone,n))
+                con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                revision_save(con,did,"Completa combo",before)
+                record(con,did,"Completa combo",", ".join(c["name"] for c,n in additions)+" → "+data.zone)
+            spellbook.seed(candidate,remote)
+            return entries_payload(did)
+    @register(app,"GET","/api/typical/random")
+    def typical_random(colors:str="any"):
+        return {"card":random_commander(db,api,colors)}
     @register(app,"GET","/api/typical/commanders")
     def typical_commanders(q:str=Query("",max_length=150),online:bool=True):
         if not g.account:
