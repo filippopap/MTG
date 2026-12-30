@@ -1,5 +1,14 @@
-MTG DECK STUDIO — versione 4.29
+MTG DECK STUDIO — versione 4.30
 ============================
+
+NOVITÀ 4.30
+- Grafici e statistiche personali filtrabili per formato e cartella.
+- Curva di mana e distribuzione dei colori nel singolo mazzo.
+- Calcolatore probabilistico di pescata (ipergeometrico).
+- Migliora mazzo: scambi Commander con incremento della stima locale,
+  dalla Sideboard, Maybeboard oppure dalla collezione.
+- Undo/redo persistenti delle modifiche alle carte e storico per zona.
+- Le nuove tabelle vengono create automaticamente all'avvio web.
 
 NOVITÀ 4.29
 - Ricerca carte e Dettagli/Ruling: aggiungi copie alla collezione personale.

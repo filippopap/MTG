@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
 from webapp.accounts import Preferences,AccountCollection,username
 from core.deck_folders import DeckFolders
 from core.deck_legality import validate_deck
+from core import deck_revisions as revisions
 from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
@@ -35,6 +36,7 @@ from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
 from services.rule0 import render_rule0
 from services.moxfield import fetch_deck,MAX_ROWS
+from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,SOURCES as IMPROVE_SOURCES
 from core.version import VERSION
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
@@ -71,6 +73,8 @@ class FolderMove(BaseModel):folder_id:int|None=None
 class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
 class VisibilityForm(BaseModel):public:bool
+class ImproveForm(BaseModel):source:str
+class ImproveApply(ImproveForm):add_id:str;cut_id:str;revision:str=Field(max_length=64)
 class MoxfieldForm(BaseModel):url:str=Field(max_length=1000)
 class NewListForm(DeckForm):text:str=Field(min_length=1,max_length=150000)
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
@@ -147,6 +151,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     linked=db.rows("SELECT u.username FROM meta m JOIN web_users u ON u.username=m.value WHERE m.key='web_desktop_account'")
     linked_owner=linked[0]["username"] if linked else None
     app.extensions["studio_db"]=db
+    revisions.init(db)
     def clean(now):
         for token,(expires,_) in list(sessions.items()):
             if expires<now:sessions.pop(token,None);games.pop(token,None);guest_prefs.pop(token,None)
@@ -179,6 +184,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if value:con.execute("INSERT OR IGNORE INTO web_deck_public VALUES(?)",(did,))
         else:con.execute("DELETE FROM web_deck_public WHERE deck_id=?",(did,))
         con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+    def actor_name():return g.account or ("Ospite "+g.session_key[-6:])
+    def revision_actor():return g.account or ("guest:"+g.session_key)
+    def revision_save(con,did,action,before):
+        return revisions.save(con,did,revision_actor(),action,before)
     def record(con,did,action,description,force=False):
         if force or con.execute("SELECT 1 FROM web_deck_public WHERE deck_id=? UNION SELECT 1 FROM web_deck_owner WHERE deck_id=? AND scope='common'",(did,did)).fetchone():
             actor=g.account or ("Ospite "+g.session_key[-6:])
@@ -397,7 +406,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         for zone in ZONES:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings)
-        return {**d,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
+        with db.connect() as con:undo_state=revisions.capabilities(con,did,revision_actor()) if d["editable"] else {"undo":False,"redo":False}
+        return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/server/status")
@@ -430,8 +440,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 threading.Thread(target=run,daemon=True).start()
         return catalog_status()
     @register(app,"GET","/api/decks")
-    def decks(personal_stats:bool=False):
-        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];public_count=private_count=illegal_count=0
+    def decks(personal_stats:bool=False,stats_format:str="",stats_folder:str="all"):
+        if stats_format:check_fmt(stats_format)
+        if stats_folder not in ("all","none") and not stats_folder.isdigit():raise ValueError("Cartella non valida.")
+        mapping=folders.mapping()
+        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];power_distribution=Counter();public_count=private_count=illegal_count=0
         for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
@@ -439,26 +452,29 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             art=(cmd.get("images") or [None])[0] if cmd else None
             item={**dict(d),"commander_art":art,"cards":sum(q for _,_,q in chosen),"commanders":[c["name"] for c,z,q in e if z=="Comandante"],"value":priced(chosen)}
             if personal_stats and d["personal"]:
-                unique.update(c["id"] for c,z,q in chosen)
+                included=(not stats_format or d["format"]==stats_format) and (stats_folder=="all" or stats_folder=="none" and mapping.get(d["id"]) is None or stats_folder.isdigit() and mapping.get(d["id"])==int(stats_folder))
                 cmd_cards=[c for c,z,q in chosen if z=="Comandante"]
                 colors=identity(cmd_cards if cmd_cards and d["format"] in ("Commander","Brawl") else [c for c,z,q in chosen])
                 item["colors"]=colors;item["color_known"]=bool(chosen)
                 ident=colors or ("C" if chosen else "?")
-                identities[ident]+=1
-                for symbol in colors or ident:color_counts[symbol]+=1
                 item["legality"]=legality=validate_deck(e,d["format"])
-                public_count+=int(d["public"]);private_count+=int(not d["public"])
-                illegal_count+=int(legality["status"]=="illegal")
+                if included:
+                    unique.update(c["id"] for c,z,q in chosen)
+                    identities[ident]+=1
+                    for symbol in colors or ident:color_counts[symbol]+=1
+                    public_count+=int(d["public"]);private_count+=int(not d["public"])
+                    illegal_count+=int(legality["status"]=="illegal")
                 a=evaluate(e,d["format"],spellbook.cached(e)) if d["format"]=="Commander" else None
                 if a:
                     item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
-                    if legality["status"]=="legal":brackets[str(a["bracket"])]+=1
-                    if item["assessment"]["power"] is not None:powers.append(item["assessment"]["power"])
+                    if included and legality["status"]=="legal":brackets[str(a["bracket"])]+=1
+                    if included and item["assessment"]["power"] is not None:
+                        power=item["assessment"]["power"];powers.append(power);power_distribution[str(min(10,int(power)))]+=1
                 else:item["assessment"]=None
             rows.append(item)
-        mapping=folders.mapping();visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
+        visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
-        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"power_count":len(powers),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"power_distribution":dict(power_distribution),"power_count":len(powers),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
     @register(app,"POST","/api/folders",status=201)
     def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
     @register(app,"PUT","/api/folders/{fid}")
@@ -494,7 +510,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             did=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(data.name.strip(),data.format)).lastrowid
             claim(con,did)
             if g.account and data.public:publish(con,did)
+            before=revisions.snapshot(con,did)
             con.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(did,i,z,q) for i,z,q,_ in found])
+            revision_save(con,did,"Importazione iniziale",before)
             record(con,did,"Creazione",f"Importazione lista · {sum(q for _,_,q,_ in found)} carte")
         return {"id":did}
     @register(app,"POST","/api/decks",status=201)
@@ -580,9 +598,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 err=candidate_error(c,context_for(e,d["format"],data.zone,store().counts() if data.collection_only and g.account else None),data.quantity-old)
                 if err:raise ValueError(err)
             with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
                 if data.quantity:con.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=excluded.qty",(did,c["id"],data.zone,data.quantity))
                 else:con.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(did,c["id"],data.zone))
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                revision_save(con,did,"Quantità",before)
                 if old!=data.quantity:record(con,did,"Quantità",f'{c["name"]} · {data.zone}: {old} → {data.quantity}')
             return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/move")
@@ -598,9 +618,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 error=candidate_error(c,context_for(remaining,d["format"],data.target),qty)
                 if error:raise ValueError(error)
             with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
                 con.execute("DELETE FROM entries WHERE deck_id=? AND card_id=? AND zone=?",(did,c["id"],data.source))
                 con.execute("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",(did,c["id"],data.target,qty))
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                revision_save(con,did,"Spostamento",before)
                 record(con,did,"Spostamento",f'{qty} × {c["name"]}: {data.source} → {data.target}')
             return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/import")
@@ -610,11 +632,80 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if data.commit:
             with lock,db.connect() as con:
                 deck(did,True)
+                con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
                 if data.replace:con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
                 con.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(did,i,z,q) for i,z,q,_ in found])
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                revision_save(con,did,"Importazione",before)
                 record(con,did,"Importazione",("Sostituzione lista" if data.replace else "Aggiunta lista")+f" · {sum(q for _,_,q,_ in found)} carte · "+", ".join(f"{q} × {name} ({z})" for _,z,q,name in found)[:3000])
         return {"recognized":[{"name":n,"zone":z,"quantity":q} for _,z,q,n in found],"missing":missing,"error":error,"committed":data.commit}
+    def improvement_revision(con,did):return hashlib.sha256(revisions.encode(revisions.snapshot(con,did)).encode()).hexdigest()
+    improve_lock=threading.Lock()
+    @register(app,"POST","/api/decks/{did}/improve")
+    def improve_deck(did:int,data:ImproveForm):
+        d=deck(did,True)
+        if d["format"]!="Commander" or data.source not in IMPROVE_SOURCES:raise ValueError("Disponibile per Commander e una sorgente valida.")
+        if data.source=="Collezione":require_account()
+        if not improve_lock.acquire(blocking=False):raise HTTPException(429,"Un'altra analisi è in corso.")
+        try:
+            with lock,db.connect() as con:
+                revision=improvement_revision(con,did);entries=db.deck_entries(did)
+            owned=store().counts() if data.source=="Collezione" else None
+            if owned is not None:
+                # Read only owned cards; bounded search, no full-catalog or remote scan.
+                candidates=[];ids=sorted(owned)[:3000]
+                for n in range(0,len(ids),300):
+                    chunk=ids[n:n+300]
+                    candidates.extend(json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE id IN ("+",".join("?" for _ in chunk)+")",chunk))
+            else:candidates=[c for c,z,q in entries if z==data.source]
+            result=suggest_swaps(entries,candidates,data.source,owned)
+            return {**result,"revision":revision,"source":data.source,"scanned":len(candidates),"available":len(owned) if owned is not None else len(candidates)}
+        finally:improve_lock.release()
+    @register(app,"POST","/api/decks/{did}/improve/apply")
+    def apply_improvement(did:int,data:ImproveApply):
+        with lock:
+            d=deck(did,True)
+            if d["format"]!="Commander" or data.source not in IMPROVE_SOURCES:raise ValueError("Origine o formato non validi.")
+            if data.source=="Collezione":require_account()
+            with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
+                if improvement_revision(con,did)!=data.revision:raise ValueError("Il mazzo è cambiato: ricalcola i suggerimenti.")
+                entries=db.deck_entries(did)
+                if validate_deck(entries,"Commander")["status"]!="legal":raise ValueError("Lista non legale.")
+                candidate=improve_swap(entries,card(data.add_id),card(data.cut_id),data.source,store().counts() if data.source=="Collezione" else None)
+                old,new=local_power(entries),local_power(candidate)
+                if validate_deck(candidate,"Commander")["status"]!="legal" or old is None or new is None or new<=old:raise ValueError("Lo scambio non migliora più la stima locale.")
+                con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
+                con.executemany("INSERT INTO entries VALUES(?,?,?,?)",[(did,c["id"],z,q) for c,z,q in candidate])
+                con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                revision_save(con,did,"Migliora mazzo",before);record(con,did,"Migliora mazzo",f"{data.cut_id} → {data.add_id} · stima {old} → {new}")
+            return entries_payload(did)
+    @register(app,"POST","/api/decks/{did}/undo")
+    def undo_deck(did:int):
+        with lock:
+            deck(did,True)
+            with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");action=revisions.apply(con,did,revision_actor());record(con,did,"Undo",action)
+            return entries_payload(did)
+    @register(app,"POST","/api/decks/{did}/redo")
+    def redo_deck(did:int):
+        with lock:
+            deck(did,True)
+            with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");action=revisions.apply(con,did,revision_actor(),True);record(con,did,"Redo",action)
+            return entries_payload(did)
+    @register(app,"GET","/api/decks/{did}/changes")
+    def card_changes(did:int,zone:str="",before:int|None=None):
+        d=deck(did)
+        if not (d["personal"] or d["community"]):raise HTTPException(403,"Storico dettagliato riservato al proprietario o ai mazzi Community.")
+        if zone:check_zone(zone)
+        rows=db.rows("SELECT id,actor,action,card_name,zone,old_qty,new_qty,created FROM deck_card_changes WHERE deck_id=? AND (?='' OR zone=?) AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 101",(did,zone,zone,before,before))
+        result=[]
+        for row in rows[:100]:
+            r=dict(row)
+            if r["actor"].startswith("guest:"):r["actor"]="Ospite "+r["actor"][-6:]
+            result.append(r)
+        return {"changes":result,"next_before":rows[99]["id"] if len(rows)>100 else None}
     @register(app,"GET","/api/search")
     def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name"):
         check_zone(zone);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None

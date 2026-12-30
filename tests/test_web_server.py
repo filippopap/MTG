@@ -59,6 +59,12 @@ class WebTests(unittest.TestCase):
         stats=result["statistics"]
         self.assertEqual((stats["public"],stats["private"],stats["unique"],stats["illegal"]),(1,1,3,1))
         self.assertEqual(stats["colors"]["G"],2);self.assertEqual(stats["power_count"],1)
+        folder=self.req("POST","/api/folders",{"name":"Selected"}).get_json()["id"]
+        self.assertEqual(self.req("PUT",f"/api/decks/{a}/folder",{"folder_id":folder}).status_code,200)
+        scoped=self.client.get("/api/decks",params={"personal_stats":True,"stats_format":"Commander","stats_folder":str(folder)}).get_json()["statistics"]
+        self.assertEqual((scoped["public"],scoped["private"],scoped["unique"]),(1,0,2))
+        self.assertEqual(sum(scoped["power_distribution"].values()),1)
+        self.assertEqual(scoped["identities"],{"G":1})
         rows={r["id"]:r for r in result["decks"]}
         self.assertEqual(rows[a]["legality"]["status"],"legal")
         self.assertIsNotNone(rows[a]["assessment"]["power"])
@@ -70,6 +76,53 @@ class WebTests(unittest.TestCase):
         self.assertEqual(added.get_json()["owned"],2)
         self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":1}).get_json()["owned"],3)
         self.assertEqual(guest.post("/api/collection",headers=headers,json={"card_id":"g","quantity":1}).status_code,403)
+    def test_undo_redo_and_changes(self):
+        self.login()
+        d=self.req("POST","/api/decks",{"name":"History","format":"Modern"}).get_json()["id"]
+        url=f"/api/decks/{d}"
+        def setqty(n):
+            return self.req("PUT",url+"/entries",{"card_id":"g","zone":"Mazzo","quantity":n})
+        self.assertTrue(setqty(1).get_json()["undo_state"]["undo"])
+        self.assertEqual(setqty(2).status_code,200)
+        undone=self.req("POST",url+"/undo",{}).get_json()
+        self.assertEqual(undone["entries"][0]["quantity"],1)
+        self.assertTrue(undone["undo_state"]["redo"])
+        redone=self.req("POST",url+"/redo",{}).get_json()
+        self.assertEqual(redone["entries"][0]["quantity"],2)
+        self.assertEqual(self.req("POST",url+"/undo",{}).status_code,200)
+        setqty(3)
+        self.assertEqual(self.req("POST",url+"/redo",{}).status_code,400)
+        journal=self.client.get(url+"/changes",params={"zone":"Mazzo"}).get_json()["changes"]
+        self.assertEqual(journal[0]["new_qty"],3)
+        self.assertIn("Undo",{r["action"] for r in journal})
+        self.assertIn("Redo",{r["action"] for r in journal})
+        self.assertEqual(self.client.get(url+"/changes",params={"zone":"Sideboard"}).get_json()["changes"],[])
+        self.db.write("UPDATE entries SET qty=4 WHERE deck_id=?",(d,))
+        self.assertEqual(self.req("POST",url+"/undo",{}).status_code,400)
+        self.assertEqual(self.client.get(url).get_json()["entries"][0]["quantity"],4)
+    def test_community_revision_actor_and_improve(self):
+        self.login()
+        d=self.req("POST","/api/decks",{"name":"Improve","format":"Commander"}).get_json()["id"]
+        land=legal("land","Forest","Basic Land — Forest","G")
+        cut=legal("cut","Cut","Creature","G")
+        add=legal("add","Draw","Instant","G","Draw two cards.")
+        self.db.upsert([land,cut,add]);self.db.add_many(d,[("cmd","Comandante",1),("land","Mazzo",98),("cut","Mazzo",1),("add","Maybeboard",1)])
+        url=f"/api/decks/{d}"
+        result=self.req("POST",url+"/improve",{"source":"Maybeboard"})
+        self.assertEqual(result.status_code,200,result.get_json())
+        data=result.get_json();r=data["suggestions"][0]
+        apply={"source":"Maybeboard","add_id":r["add"]["id"],"cut_id":r["cut"]["id"],"revision":data["revision"]}
+        applied=self.req("POST",url+"/improve/apply",apply)
+        self.assertEqual(applied.status_code,200,applied.get_json())
+        self.assertEqual(self.req("POST",url+"/improve/apply",apply).status_code,400)
+        self.assertTrue(applied.get_json()["undo_state"]["undo"])
+        self.assertEqual(self.req("POST",url+"/undo",{}).status_code,200)
+        # Another guest cannot undo a collaborator's edit.
+        a=self.app.test_client();b=self.app.test_client();headers={"X-MTG-Request":"1"}
+        c=a.post("/api/decks",json={"name":"Community","format":"Modern"},headers=headers).get_json()["id"]
+        self.assertEqual(a.put(f"/api/decks/{c}/entries",json={"card_id":"g","zone":"Mazzo","quantity":1},headers=headers).status_code,200)
+        self.assertEqual(b.post(f"/api/decks/{c}/undo",json={},headers=headers).status_code,400)
+        self.assertEqual(a.post(f"/api/decks/{c}/undo",json={},headers=headers).status_code,200)
     def test_folders_and_collection_export(self):
         self.assertNotEqual(self.client.get("/api/collection/export").status_code,200)
         common=self.req("POST","/api/folders",{"name":"Community"}).get_json()["id"]
@@ -126,7 +179,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.29.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.30.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

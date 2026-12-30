@@ -563,3 +563,35 @@ Maybeboard è esclusa; la Sideboard di Commander/Brawl è trattata come
 zona di pianificazione, non parte del mazzo attivo. I requisiti specifici
 dei singoli Companion, le regole speciali e Rule 0 richiedono verifica
 manuale. Per dati mancanti: Legalità da verificare. Casual non verificato.
+
+
+AGGIORNAMENTO 4.30
+Statistiche personali: filtri per formato, cartella (anche mazzi sciolti)
+e grafici dei colori singoli, delle combinazioni identitarie, dei bracket
+e delle fasce di power. Un mazzo multicolore contribuisce a più colori
+ma a una sola combinazione. Grafici del singolo mazzo: curva di mana
+non terre, identità di colore e simboli di mana.
+Calcolatore di pescata nell'editor: distribuzione ipergeometrica senza
+reinserimento, dimensione del grimorio, copie desiderate, mano, turni,
+pesche per turno ed extra, evento esatto/almeno/al massimo. Non simula
+mulligan, scry, tutori o effetti dipendenti dal risultato.
+Migliora mazzo: solo Commander completo e legale secondo i controlli
+locali. Confronta la stima locale senza combo remote prima/dopo, non
+un rating esterno o la forza reale. Analisi limitata a 3000 carte della
+collezione, 40 candidati idonei e 30 tagli non terra per prestazioni;
+non garantisce l'ottimo globale. Applica uno scambio confermato per volta.
+Il taglio va nella zona sorgente o in Maybeboard se dalla collezione.
+Le carte devono essere disponibili e lo scambio deve restare legale.
+Undo/redo: ultimi 50 passaggi della lista carte persistono nel DB.
+Una nuova modifica dopo Undo scarta il ramo Redo. Per evitare perdite,
+si può annullare solo l'ultima modifica del proprio account/sessione e
+solo se il contenuto coincide esattamente; modifiche desktop o di altri
+utenti possono bloccare l'annullamento. Non annulla nome, formato o
+visibilità. Registro Carte cambiate dalla v4.30 (anche Undo/Redo), filtro
+per zona, conservato fino all'eliminazione del mazzo. Il registro privato
+completo è riservato al proprietario; per Community è condiviso.
+I dati storici anteriori restano consultabili nel precedente storico
+quando presenti; non vengono inventati delta retroattivi.
+Il bracket resta indicativo: nessuna API può determinare l'intento del
+pilota; il pulsante di analisi Commander Spellbook già presente può
+rilevare combo e segnali aggiuntivi.

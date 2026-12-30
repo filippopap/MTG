@@ -342,3 +342,17 @@ studio-practice[hidden]{display:none!important}
 .deck-local-assessment{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:6px 12px;color:#bed3d9}
 @media(max-width:850px){.compact-deck-row{flex-wrap:wrap;gap:4px}.compact-deck-name{flex:1 1 100%;white-space:normal}.compact-deck-format,.compact-deck-cards,.compact-deck-price,.compact-deck-rating{min-width:0}.compact-deck-row .action-dots{margin-left:auto}}
 @media(pointer:coarse){.compact-deck-row{min-height:40px}.compact-deck-row .action-dots,.visibility-pill{min-height:32px}}
+
+.studio-chart{display:flex;flex-direction:column;gap:8px;min-width:0}
+.chart-column{display:grid;grid-template-columns:42px minmax(0,1fr) 32px;align-items:center;gap:6px;min-width:0;font-size:12px}
+.chart-column b{text-align:right;font-variant-numeric:tabular-nums}
+.chart-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chart-track{height:15px;background:#ffffff0b;border-radius:4px;overflow:hidden}
+.chart-fill{height:100%;border-radius:4px;transition:width .15s,height .15s}
+.studio-chart.chart-vertical{flex-direction:row;align-items:stretch;gap:4px;min-height:144px}
+.chart-vertical .chart-column{display:flex;flex:1;flex-direction:column;align-items:center;gap:5px}
+.chart-vertical .chart-track{display:flex;align-items:flex-end;justify-content:center;height:105px;width:100%;order:1}
+.chart-vertical .chart-column b{order:0}
+.chart-vertical .chart-label{order:2;font-size:10px;overflow:visible}
+.dashboard-charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+.stats-filters{align-items:flex-end}.stats-filters label{min-width:155px}

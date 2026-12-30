@@ -48,7 +48,7 @@ def main():
                 guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
-                expect(desktop.locator(".app-version")).to_have_text("v4.29.0")
+                expect(desktop.locator(".app-version")).to_have_text("v4.30.0")
                 desktop.get_by_role("button",name="Utente · admin",exact=False).click()
                 dialog=desktop.get_by_role("dialog")
                 expect(dialog.locator('input[type="password"]')).to_have_count(3)
