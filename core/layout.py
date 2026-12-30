@@ -74,9 +74,9 @@ def group_key(card,mode):
         if "Creature" in types:return (0,"Creature")
         return (1,"Non creature")
     if mode=="Tipo":
-        # Multiple card types are assigned once, to the highest-priority one.
+        # Lands take precedence; other multitype cards use the highest-priority type.
         # Unknown/legacy types stay before lands, keeping lands at the bottom.
-        primary=next((t for t in TYPE_PRIORITY if t in types),None)
+        primary="Land" if "Land" in types else next((t for t in TYPE_PRIORITY if t in types),None)
         if primary is None:return (len(TYPE_PRIORITY)-1,"Altro")
         return (TYPE_PRIORITY.index(primary)+(1 if primary=="Land" else 0),TYPE_NAMES[primary])
     if mode=="Sottotipo":
@@ -121,6 +121,7 @@ def tile_lines(card,qty,owned,visible):
     lines=[]
     if "Q.tà" in visible:lines.append(f"{qty}× nel mazzo")
     if "Possedute" in visible:lines.append(f"Possedute: {owned}")
+    if "In collezione" in visible:lines.append("✓" if owned else "○")
     if "Cardmarket €" in visible:lines.append(price_text(card.get("price_eur")))
     if "Tipo" in visible:lines.append(card.get("type") or "—")
     for col,value in zip(("Cardmarket €","Game Changer","Foil €","Stampa","Rarità","MV"),extra_values(card)):

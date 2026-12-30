@@ -100,7 +100,7 @@ class Spellbook:
             file=self.path/(self.key(entries)+".seed.json");file.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
         except OSError:pass
     def post(self,endpoint,payload):
-        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.37"},method="POST")
+        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.38"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
         with self.lock:return self._analyze(entries)
@@ -174,4 +174,4 @@ def evaluate(entries,fmt,remote=None):
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],
                 reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,
                 combos=combo_display(combos,entries),combo_status=remote.get("status","pending"),error=remote.get("error"),bracket_note=remote.get("bracket_note"),date=RULES_DATE,
-                method="Modello locale MTG Deck Studio 4.0 (1–10), basato su cinque pilastri: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. La fascia alta richiede un pacchetto competitivo di mana veloce, accesso alle carte, interazione economica e chiusure efficienti. Combo Spellbook verificabili pesate per pezzi, mana, risultati e prerequisiti; non sono probabilità di vittoria. Saltness indipendente.")
+                method="Modello locale MTG Deck Studio 4.1 (1–10), basato su cinque pilastri: flusso di carte, interazione, velocità, condizioni di vittoria e mana. Integra sinergia, affidabilità degli effetti, disponibilità marginale del mana, bilanciamento e curva non lineare. I sotto-score sono su 10 e non additivi. La velocità è graduata mediante ramp, accelerazione iniziale, curva, disponibilità del mana e combo efficienti. Il mana veloce aggiunge un bonus limitato, non determina un tetto. La preparazione competitiva combina accesso alle carte, velocità, interazione economica e chiusure efficienti. Combo Spellbook verificabili pesate per pezzi, mana, risultati e prerequisiti; non sono probabilità di vittoria. Saltness indipendente.")

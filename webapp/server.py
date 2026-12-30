@@ -392,7 +392,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         total,known,n=market_total(entries)
         return {"price":price_text(total) if known else "—","amount":float(total) if known else None,"priced":known,"total":n}
     def layout_columns(key):
-        columns=("#0","Q.tà","Nome","Tipo","Possedute",*EXTRA_COLUMNS)
+        columns=("#0","Q.tà","Nome","Tipo","In collezione" if key=="editor" else "Possedute",*EXTRA_COLUMNS)
         if key=="typical":columns=("Zona",*columns)
         return load_columns(prefs(),key,columns,[c for c in columns if c not in DEFAULT_HIDDEN])
     def persist_layout(data,key):
@@ -400,12 +400,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         settings["view"]=normalize_view(settings["view"])
         if any(v not in CHOICES[k] for k,v in settings.items()):raise ValueError("Opzioni non valide.")
         if data.columns is not None:
-            allowed={"#0","Q.tà","Nome","Tipo","Possedute",*EXTRA_COLUMNS}
+            allowed={"#0","Q.tà","Nome","Tipo","In collezione" if key=="editor" else "Possedute",*EXTRA_COLUMNS}
             if key=="typical":allowed.add("Zona")
             if not set(data.columns)<=allowed:raise ValueError("Colonna non valida.")
             save_columns(prefs(),key,list(dict.fromkeys(["Nome",*data.columns])))
         save_layout(prefs(),settings,key)
         return settings
+    def editor_ownership(card_id,counts,columns):
+        return {"owned":bool(counts.get(card_id,0)) if g.account else None,"editor_entry":True,"show_collection":"In collezione" in columns}
     def deck_analysis(did,entries,fmt,remote):
         a=evaluate(entries,fmt,remote or spellbook.cached(entries,allow_stale=True))
         if a:
@@ -419,13 +421,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if d["format"]=="Commander":entries=[({**c,"game_changer":game_changer(c),"art_crop":commander_art_url(c)},z,q) for c,z,q in entries]
         if d["format"]=="Commander" and d["editable"]:auto.request(did,entries)
         elif d["format"]!="Commander":auto.cancel(did)
-        settings=load_layout(prefs())
+        settings=load_layout(prefs());columns=layout_columns("editor")
         grouped={}
         for zone in ZONES:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings,multi_tags=True)
         with db.connect() as con:undo_state=revisions.capabilities(con,did,revision_actor()) if d["editable"] else {"undo":False,"redo":False}
-        return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
+        return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns)} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/server/status")
@@ -724,19 +726,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 except (KeyError,ValueError,TypeError,AttributeError):continue
                 if affinity:break
             result=suggest_swaps(entries,candidates,data.source,owned,remote,affinity)
-            settings=load_layout(prefs());counts=store().counts() if g.account else {}
+            settings=load_layout(prefs());counts=store().counts() if g.account else {};columns=layout_columns("editor")
             # Use exactly the editor's grouping and sorting, including added cards.
             choices={c["id"]:c for c in candidates}
-            rows={c["id"]:{"card":{**c,"game_changer":game_changer(c)},"zone":z,"quantity":q,"owned":counts.get(c["id"],0) if g.account else None} for c,z,q in entries if z=="Mazzo"}
+            rows={c["id"]:{"card":{**c,"game_changer":game_changer(c)},"zone":z,"quantity":q,**editor_ownership(c["id"],counts,columns)} for c,z,q in entries if z=="Mazzo"}
             for r in result["suggestions"]:
                 add_id,cut_id=r["add"]["id"],r["cut"]["id"]
                 if add_id not in rows:
                     c=choices[add_id]
-                    rows[add_id]={"card":{**c,"game_changer":game_changer(c)},"zone":"Mazzo","quantity":0,"owned":counts.get(add_id,0) if g.account else None}
+                    rows[add_id]={"card":{**c,"game_changer":game_changer(c)},"zone":"Mazzo","quantity":0,**editor_ownership(add_id,counts,columns)}
                 rows[add_id].update(swap_kind="add",swap_id=add_id,swap_reason=r["add_reason"])
                 rows[cut_id].update(swap_kind="cut",swap_id=add_id,swap_reason=r["cut_reason"])
             grouped=grouped_payload({i:(e["card"],"Mazzo",e["quantity"]) for i,e in rows.items()},settings)
-            return {**result,"revision":revision,"source":data.source,"scanned":len(candidates),"available":len(owned) if owned is not None else len(candidates),"preview":{"rows":list(rows.values()),"groups":grouped,"layout":settings,"columns":layout_columns("editor")}}
+            return {**result,"revision":revision,"source":data.source,"scanned":len(candidates),"available":len(owned) if owned is not None else len(candidates),"preview":{"rows":list(rows.values()),"groups":grouped,"layout":settings,"columns":columns}}
         finally:improve_lock.release()
     def batch_analysis(con,did,data):
         d=deck(did,True)

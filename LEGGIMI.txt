@@ -1086,3 +1086,21 @@ NOVITÀ VERSIONE 4.37 — INTERFACCIA COMBO E POWER
   Verde = nel Main/Commander; rosso = almeno una copia da aggiungere.
 - Recupero delle carte da catalogo locale o Scryfall in batch, solo per
   i suggerimenti visualizzati, senza scansione delle ristampe.
+
+NOVITÀ VERSIONE 4.38 — VELOCITÀ GRADUATA E COLLEZIONE
+- Modello locale 4.1: eliminato il tetto di 6,4 legato al fast mana.
+  Velocità: 30% ramp, 18% ramp iniziale a MV <= 2, 22% curva,
+  17% disponibilità mana in curva, 5% efficienza combo decisiva,
+  8% fast mana (progressivo, saturazione a sei riconoscimenti).
+  Preparazione competitiva: media ponderata di accesso, velocità,
+  interazione economica e chiusure, corretta per equilibrio.
+  Il valore finale rimane su scala 1–10; non è una probabilità di vittoria.
+- Verifiche sintetiche: stesso mazzo con 0–6 fast mana riconosciuti,
+  senza alterare altre proprietà; confronto velocità su tre archetipi
+  (landfall, pedine e combo). Calibrazione su deck reali ancora da fare.
+- Editor desktop e web: in Opzioni visualizzazione, attivare
+  "In collezione" per il simbolo ✓ (posseduta) oppure ○ (non posseduta).
+  Indicatore disattivato di default anche con preferenze precedenti;
+  la quantità posseduta rimane disponibile nella sezione Collezione.
+- Raggruppamento per Tipo: le terre artefatto compaiono solo tra le
+  Terre; anche le altre carte con tipo Terra sulla faccia principale.

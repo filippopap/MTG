@@ -5,7 +5,7 @@ from functools import lru_cache
 from collections import Counter,defaultdict
 import re,math
 
-VERSION="4.0"
+VERSION="4.1"
 from services.combo_model import assess_combos,wincons
 THEMES={
  "STAP / abilità attivate":(r"\{t\}[^:\n]*:|\{q\}[^:\n]*:",r"untap (?:up to |any number of |all |each |another |target |[a-z]+)[^.\n]*(?:creature|permanent|artifact|land)|untap [^.\n]*you control|untap [^.\n]*during each other player",""),
@@ -223,7 +223,7 @@ def measure(entries,remote=None):
     role=Counter();counts=Counter();en=Counter();pay=Counter();main_en=Counter();main_pay=Counter()
     salt=Counter();sources=Counter();commander_en=set();commander_pay=set()
     spells=lands=early=impact=mv_sum=known_sources=0;colors=set()
-    tapped=fast_mana=main_count=efficient_tutors=cheap_interaction=0;costs=Counter();commander_costs=[];demand=Counter()
+    tapped=fast_mana=main_count=efficient_tutors=cheap_interaction=early_ramp=0;costs=Counter();commander_costs=[];demand=Counter()
     for c,z,q,f in chosen:
         land,roles,a,b,s,early_card,high,p,back,mv=f
         signals=card_signals(c.get("name") or "",c.get("type") or "",c.get("oracle") or "",c.get("mana") or "",mv)
@@ -245,6 +245,7 @@ def measure(entries,remote=None):
             # Honor deliberate role removal; stax is a separate interaction function.
             if "Stax" in c.get("tag_removed",[]) and not roles.get("interaction"):raw_roles.pop("interaction",None)
             roles=raw_roles
+            if z=="Mazzo" and mv<=2:early_ramp+=q*roles.get("ramp",0)
         weight=q*(2.5 if z=="Comandante" else 1)
         if z=="Comandante":commander_en.update(a);commander_pay.update(b);colors.update(c.get("colors") or "")
         if land and z=="Mazzo":
@@ -299,12 +300,15 @@ def measure(entries,remote=None):
     curve=(.55*capped(early,12)+.45*max(0,min(1,(5.5-avg)/3.2))) if spells else 0
     flow=.72*dscore(role["draw"],10)+.20*dscore(role["tutors"],4)+.08*dscore(role["resilience"],5)
     interaction=.82*dscore(role["interaction"],10)+.18*dscore(role["protection"],5)
-    speed=.47*dscore(role["ramp"],9)+.32*curve+.21*dscore(fast_mana,4)
     complete,near,combo_score=assess_combos(entries,remote)
     wins=wincons(entries,complete)
     direct=sum(w["certainty"]=="Esplicita" for w in wins)
     potential=sum(w["certainty"]=="Potenziale" for w in wins)
     finish=.28*dscore(role["win"],12)+.12*dscore(potential,6)+.12*dscore(direct,2)+.10*dscore(efficient_tutors,5)+.38*combo_score
+    decisive=max((c["efficiency"] for c in complete if c["decisive"]),default=0)
+    # Ordinary early development and reliable casting contribute even without named accelerators.
+    fast_bonus=.08*capped(fast_mana,6)
+    speed=.30*dscore(role["ramp"],9)+.18*dscore(early_ramp,7)+.22*curve+.17*ontime+.05*decisive+fast_bonus
     mana=.38*land_fit+.27*ontime+.23*color_fit+.12*land_quality
     pillars={"Flusso di carte":flow,"Interazione":interaction,"Velocità":speed,"Condizioni di vittoria":finish,"Mana":mana}
     weights={"Flusso di carte":.16,"Interazione":.16,"Velocità":.18,"Condizioni di vittoria":.19,"Mana":.16}
@@ -313,20 +317,17 @@ def measure(entries,remote=None):
     balance=.90+.10*min(pillars.values())
     commander_factor=1 if commander_availability is None else .85+.15*min(1,commander_availability/.5)
     raw*=balance*commander_factor
-    # Upper range reserved for efficient, redundant competitive packages.
-    decisive=max((c["efficiency"] for c in complete if c["decisive"]),default=0)
+    # Graduated competitive readiness: no mandatory fast-mana gate or threshold.
     access=max(capped(efficient_tutors,6),.65*capped(role["draw"],14))
-    acceleration=capped(fast_mana,6)
     disruption=capped(cheap_interaction,12)
     plan=max(decisive,.45*capped(direct,2)+.20*capped(potential,5))
-    competitive=(access*acceleration*disruption*plan)**.25
-    ceiling=6.4+3.6*competitive
-    uncapped=1+6.2*raw**1.65+4.65*competitive**2
-    value=round(max(1,min(10,ceiling,uncapped)),2)
+    competitive=(.28*access+.23*speed+.22*disruption+.27*plan)*(.65+.35*min(access,disruption,plan))
+    uncapped=1+6.2*raw**1.65+5.0*competitive**2
+    value=round(max(1,min(10,uncapped)),2)
     # The parts are normalized sub-scores (0–10), not additive power points.
     parts={k:round(v*10,3) for k,v in pillars.items()}
     parts["Sinergia"]=synergy
     saltness=round(10*(1-math.exp(-sum(salt.values())/14)),2)
     return {"value":value,"combo_evaluation":{"score":round(combo_score*10,2),"complete":complete,"near":near},"wincons":wins,"components":parts,"counts":{k:counts[k] for k in ("ramp","draw","interaction","tutors","protection","resilience","win")},
             "synergy":synergy,"saltness":saltness,"themes":themes[:12],"affinity":affinity,"salt_reasons":[{"label":k,"weight":round(v,2)} for k,v in salt.most_common()],
-            "model_version":VERSION,"pillars":parts,"score_factors":{"balance":round(balance,3),"commander_factor":round(commander_factor,3),"competitive_ceiling":round(ceiling,2),"uncapped":round(uncapped,2),"fast_mana":fast_mana,"competitive_readiness":round(competitive*100,1),"efficient_tutors":efficient_tutors,"cheap_interaction":cheap_interaction},"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if known else None,"on_time":round(100*ontime,1),"commander_availability":round(100*commander_availability,1) if commander_availability is not None else None,"land_quality":round(land_quality*100,1),"tapped_lands":round(tapped,1)}}
+            "model_version":VERSION,"pillars":parts,"score_factors":{"balance":round(balance,3),"commander_factor":round(commander_factor,3),"effective_speed":round(speed*10,2),"early_ramp":round(early_ramp,2),"fast_mana_contribution":round(fast_bonus*10,2),"uncapped":round(uncapped,2),"fast_mana":fast_mana,"competitive_readiness":round(competitive*100,1),"efficient_tutors":efficient_tutors,"cheap_interaction":cheap_interaction},"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if known else None,"on_time":round(100*ontime,1),"commander_availability":round(100*commander_availability,1) if commander_availability is not None else None,"land_quality":round(land_quality*100,1),"tapped_lands":round(tapped,1)}}

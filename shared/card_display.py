@@ -7,7 +7,7 @@ from tkinter import ttk,messagebox
 
 EXTRA_COLUMNS=("Cardmarket €","Game Changer","Foil €","Stampa","Rarità","MV")
 EXTRA_WIDTHS=(110,108,90,90,90,60)
-DEFAULT_HIDDEN={"Foil €","Stampa","Rarità","MV"}
+DEFAULT_HIDDEN={"Foil €","Stampa","Rarità","MV","In collezione"}
 PRICE_KEYS=("price_eur","price_foil_eur","price_etched_eur")
 PRICE_SCOPE="oracle_min_positive"
 PRICE_MAX_AGE=7*86400
@@ -208,7 +208,7 @@ def column_dialog(app,tree,layout_key=None,on_change=None):
             ttk.Combobox(r,textvariable=v,values=CHOICES[key],state="readonly",width=21).pack(side="right",padx=(14,0))
         ttk.Separator(f).pack(fill="x",pady=8)
     ttk.Label(f,text="Informazioni da mostrare",style="Head.TLabel").pack(anchor="w",pady=(0,8))
-    if editor_vars:ttk.Label(f,text="Elenco compatto mostra solo quantità, nome, mana, possedute e prezzo. Gli altri dati sono nella vista dettagliata.",style="Muted.TLabel",wraplength=390).pack(anchor="w",pady=(0,5))
+    if editor_vars:ttk.Label(f,text="Elenco compatto mostra quantità, nome, mana, indicatore di collezione (o quantità nei mazzi tipici) e prezzo.",style="Muted.TLabel",wraplength=390).pack(anchor="w",pady=(0,5))
     current=set(tree["displaycolumns"])
     if str(tree["show"]).find("tree")>=0:current.add("#0")
     vars={}

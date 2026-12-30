@@ -25,6 +25,26 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_editor_ownership_opt_in(self):
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Ownership","format":"Commander"}).get_json()["id"]
+        for cid,z in (("cmd","Comandante"),("g","Mazzo")):
+            self.req("PUT",f"/api/decks/{did}/entries",{"card_id":cid,"zone":z,"quantity":1})
+        self.req("POST","/api/collection",{"card_id":"g","quantity":20})
+        def get():return self.client.get(f"/api/decks/{did}").get_json()
+        d=get()
+        self.assertNotIn("In collezione",d["columns"])
+        self.assertNotIn("Possedute",d["columns"])
+        self.assertTrue(all(not e["show_collection"] for e in d["entries"]))
+        settings={**d["layout"],"columns":["Nome","In collezione"]}
+        self.assertEqual(self.req("PUT","/api/layout",settings).status_code,200)
+        d=get()
+        self.assertIn("In collezione",d["columns"])
+        amounts={e["card"]["id"]:e["owned"] for e in d["entries"]}
+        self.assertIs(amounts["g"],True);self.assertIs(amounts["cmd"],False)
+        self.assertTrue(all(e["show_collection"] for e in d["entries"]))
+        self.assertEqual(self.req("PUT","/api/layout",{**settings,"columns":["Nome"]}).status_code,200)
+        self.assertNotIn("In collezione",get()["columns"])
     def test_random_commander_exact_colors(self):
         self.api.request.return_value={"id":"p","oracle_id":"rand","name":"Random Leader","type_line":"Legendary Creature — Elf","color_identity":["G"],"legalities":{"commander":"legal"},"cmc":2,"oracle_text":""}
         r=self.client.get("/api/typical/random",params={"colors":"G"})
@@ -352,7 +372,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.37.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.38.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

@@ -460,3 +460,9 @@ studio-practice[hidden]{display:none!important}
 .combo-legend .present:before{background:#70dcb0}.combo-legend .missing:before{background:#ed8996}
 .combo-legend .present{color:#a7e8c5}.combo-legend .missing{color:#ffb1b8}
 .combo-content .combo-action-row{margin-top:8px;flex-wrap:wrap}
+
+/* Optional binary collection indicator in the deck editor. */
+.ownership-check{display:inline-flex;align-items:center;justify-content:center;min-width:1.1em;font-size:1.05em;line-height:1;font-weight:700;color:#9aa9bd}
+.ownership-check.owned{color:#6edbc0}
+.art-button{position:relative}
+.ownership-overlay{position:absolute;top:6px;left:6px;display:grid;place-items:center;background:#172431e8;border:1px solid #536576;border-radius:5px;width:24px;height:24px;pointer-events:none}

@@ -62,3 +62,48 @@ class ComboModelTest(unittest.TestCase):
         self.assertLess(measure(casual)["value"],6)
         self.assertGreater(measure(turbo,evidence)["value"],9)
         self.assertGreater(measure(turbo,evidence)["value"],measure(turbo)["value"])
+
+        # Isolate the recognizer from actual deck contents: every other feature is unchanged.
+        from services.power_model import card_signals
+        results=[]
+        for recognized in range(7):
+            def signals(name,*args):
+                v=card_signals(name,*args)
+                return (*v[:3],int(name in fast[:recognized]),*v[4:])
+            with patch("services.power_model.card_signals",side_effect=signals):
+                result=measure(turbo,evidence)
+            self.assertEqual(result["score_factors"]["fast_mana"],recognized)
+            results.append(result["value"])
+        self.assertGreater(results[0],6.4)
+        self.assertEqual(results,sorted(results))
+        self.assertLessEqual(max(b-a for a,b in zip(results,results[1:])),.4)
+        print("Fast mana recognition 0–6:",results)
+
+    def test_strategy_speed_without_fast_mana(self):
+        def card(i,name,kind,oracle,mv=2):
+            c=legal(i,name,kind,"G",oracle,cmc=mv);c["mana"]="{G}" if mv==1 else "{"+str(mv-1)+"}{G}";return c
+        land=legal("land","Forest","Basic Land — Forest","G",cmc=0);land["produced_mana"]=["G"]
+        def deck(strategy,slow=False):
+            leaders={"landfall":"Whenever a land enters the battlefield under your control, draw a card.",
+                     "tokens":"Whenever you create a token, draw a card.",
+                     "combo":"Whenever you cast a spell, draw a card."}
+            base=[(card("cmd",strategy,"Legendary Creature",leaders[strategy],3),"Comandante",1),(land,"Mazzo",36)]
+            slots=[("Creature","{T}: Add {G}.",1)]*10
+            slots += [("Instant","Destroy target artifact or enchantment.",2)]*10
+            slots += [("Sorcery","Search your library for a card, put it into your hand, then shuffle.",2)]*6
+            roles={"landfall":[("Sorcery","Search your library for a basic land card, put it onto the battlefield, then shuffle.",2),("Creature","Whenever a land enters the battlefield under your control, draw a card.",2)],
+                   "tokens":[("Creature","Create a creature token.",2),("Creature","Whenever you create a token, draw a card.",2)],
+                   "combo":[("Creature","Draw two cards.",2),("Creature","Whenever you draw a card, create a token.",2)]}
+            slots += [roles[strategy][i%2] for i in range(35)]
+            base += [(card(str(i),strategy+str(i),kind,oracle,6 if slow else mv),"Mazzo",1) for i,(kind,oracle,mv) in enumerate(slots)]
+            base += [(self.a,"Mazzo",1),(self.b,"Mazzo",1)]
+            return base
+        for strategy in ("landfall","tokens","combo"):
+            with self.subTest(strategy=strategy):
+                remote={"combos":[self.combo]} if strategy=="combo" else None
+                quick=measure(deck(strategy),remote);slow=measure(deck(strategy,True),remote)
+                self.assertEqual(quick["score_factors"]["fast_mana"],0)
+                self.assertGreater(quick["score_factors"]["effective_speed"],slow["score_factors"]["effective_speed"])
+                self.assertGreater(quick["value"],slow["value"])
+                if strategy=="combo":self.assertGreater(quick["value"],6.4)
+                print(strategy,quick["value"],slow["value"])

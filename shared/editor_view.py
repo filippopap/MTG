@@ -88,6 +88,10 @@ class CardGrid(ttk.Frame):
                     cv.create_text(x+self.W/2,top+self.H/2,text=card.get("name","")+"\nImmagine non disponibile" if image_key in self.failed or card.get("unresolved") else "Caricamento…",fill="#9aa9bd",tags=(tag,),width=self.W-10)
                 image=cv.create_image(x+self.W/2,top+4,anchor="n",image=photo or "",tags=(tag,))
                 self.image_items[key]=image
+                if not self.detailed and "In collezione" in self.visible:
+                    owned=self.counts.get(card.get("id"),0)>0
+                    cv.create_rectangle(x+5,top+6,x+28,top+29,fill="#192230",outline="",tags=(tag,))
+                    cv.create_text(x+16,top+17,text="✓" if owned else "○",fill="#6edbc0" if owned else "#a9bacb",font=("Segoe UI",12,"bold"),tags=(tag,))
                 if self.detailed:
                     title=card.get("name","")
                     # Keep two lines for long names; full name remains in details/hover.
@@ -131,6 +135,9 @@ class CardGrid(ttk.Frame):
                         price=price_text(card.get("price_eur"))
                         cv.create_text(right,mid,text=price,anchor="e",font=font,fill="#c9ded9",tags=(tag,));right-=font.measure("€ 9999,99")+3
                     # Reserve fixed slots for ownership and recommendations, before mana.
+                    if "In collezione" in self.visible:
+                        owned=self.counts.get(card.get("id"),0)>0
+                        cv.create_text(right,mid,text="✓" if owned else "○",anchor="e",font=font,fill="#6edbc0" if owned else "#9aa9bd",tags=(tag,));right-=18
                     if "Possedute" in self.visible:
                         owned=str(self.counts.get(card.get("id"),0))
                         cv.create_text(right,mid,text=owned,anchor="e",font=font,fill="#9aa9bd",tags=(tag,));right-=font.measure("9999")+3

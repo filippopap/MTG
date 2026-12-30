@@ -336,7 +336,7 @@ class Studio(tk.Tk):
             cb=ttk.Combobox(layout_row,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
         for zone in ZONES:
             page=self.frame(self.zone_tabs,padding=4);self.zone_pages[zone]=page;self.zone_tabs.add(page,text=ZONE_LABELS[zone]+" (0)")
-            tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","Possedute"),(55,260,110,220,75),"editor",True)
+            tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","In collezione"),(55,260,110,220,100),"editor",True)
             tree.column("Nome",stretch=True);tree.column("Tipo",stretch=True)
             tree.bind("<<TreeviewSelect>>",lambda e,t=tree:self.detail_from_deck() if t is self.deck_cards else None)
             self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)
@@ -774,7 +774,7 @@ class Studio(tk.Tk):
         for n,(label,rows) in enumerate(groups):
             if label:tree.insert("","end",iid="group:"+str(n),values=("",f"{label}  ·  {sum(q for _,_,q in rows)}",*[""]*(len(tree["columns"])-2)),tags=("group",))
             for k,card,qty in rows:
-                self.card_insert(tree,card,(qty,card["name"],card["mana"],card["type"],counts.get(card["id"],0)),iid=k,image=self.icons.strip(card["mana"]))
+                self.card_insert(tree,card,(qty,card["name"],card["mana"],card["type"],"✓" if counts.get(card["id"],0)>0 else "○"),iid=k,image=self.icons.strip(card["mana"]))
         if selected in self.entries:
             tree.selection_set(selected);tree.focus(selected);self.show_card(self.entries[selected][0])
         else:self.preview.clear()

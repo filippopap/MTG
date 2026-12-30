@@ -7,11 +7,11 @@ import {Cards,Details} from './cards';
 @Component({selector:'studio-layout',standalone:true,imports:[CommonModule,FormsModule],template:`
  <div class="row g-2">@for(k of keys;track k){<label class="col-6">{{labels[k]}}<select class="form-select" [(ngModel)]="prefs[k]">@for(v of layouts[k];track v){<option>{{v}}</option>}</select></label>}</div>
  <h4 class="mt-3">Informazioni da mostrare</h4><div class="row g-2">@for(c of allColumns;track c){<label class="col-6 form-check"><input class="form-check-input" type="checkbox" [(ngModel)]="visible[c]" [disabled]="c==='Nome'"> {{c==='#0'?'Costo mana (icone)':c}}</label>}</div>
- <p class="small text-secondary mt-2">Elenco compatto mostra quantità, nome, mana, possedute e prezzo secondo le opzioni selezionate. Per tutti gli altri dati usa Elenco dettagliato o Griglia dettagliata.</p>
+ <p class="small text-secondary mt-2">Elenco compatto: quantità, nome, mana, {{typical?"possedute":"indicatore di collezione"}} e prezzo, secondo le opzioni selezionate.</p>
  <div class="d-flex justify-content-end"><button class="btn btn-primary" (click)="save()">Salva</button></div>
 `})
 export class LayoutDialog implements OnInit{
- @Input() layout:any;@Input() columns:string[]=[];@Input() typical=false;@Output() saved=new EventEmitter<void>();ui=inject(Studio);layouts=LAYOUTS;keys=Object.keys(LAYOUTS);labels:any={view:'Vista',group:'Suddivisione',sort:'Ordinamento',direction:'Direzione'};prefs:any={};visible:Record<string,boolean>={};get allColumns(){return this.typical?['Zona',...COLUMNS]:COLUMNS}
+ @Input() layout:any;@Input() columns:string[]=[];@Input() typical=false;@Output() saved=new EventEmitter<void>();ui=inject(Studio);layouts=LAYOUTS;keys=Object.keys(LAYOUTS);labels:any={view:'Vista',group:'Suddivisione',sort:'Ordinamento',direction:'Direzione'};prefs:any={};visible:Record<string,boolean>={};get allColumns(){return this.typical?['Zona',...COLUMNS]:COLUMNS.map(c=>c==='Possedute'?'In collezione':c)}
  ngOnInit(){this.prefs={...this.layout};for(const c of this.allColumns)this.visible[c]=c==='Nome'||this.columns.includes(c)}
  save(){this.ui.run(async()=>{await this.ui.api(this.typical?'/typical/layout':'/layout','PUT',{...this.prefs,columns:this.allColumns.filter(c=>this.visible[c])});this.ui.close();this.saved.emit()})}
 }

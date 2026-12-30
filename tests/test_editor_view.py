@@ -45,10 +45,15 @@ class EditorLayoutTests(unittest.TestCase):
         c=self.cards[0]
         self.assertEqual(tile_lines(c,1,2,{"Cardmarket €","Possedute"}),["Possedute: 2","€ 4,25"])
         self.assertEqual(tile_lines(c,1,2,{"Nome"}),[])
+        self.assertEqual(tile_lines(c,1,20,{"In collezione"}),["✓"])
+        self.assertEqual(tile_lines(c,1,0,{"In collezione"}),["○"])
 
     def test_type_priority_both_sort_directions(self):
         cards=[card(t,t) for t in ("Land","Enchantment","Artifact","Instant","Sorcery","Creature","Battle","Planeswalker")]
         cards.append(card("Hybrid","Artifact Creature"))
+        cards.append(card("Bridge","Artifact Land"))
+        cards.append(card("Tree","Artifact Land — Forest"))
+        cards.append(card("MDFC","Instant // Land"))
         entries={c["id"]:(c,"Mazzo",1) for c in cards}
         expected=["Planeswalker","Battle","Creature","Stregonerie","Istantanei","Artefatti","Incantesimi","Terre"]
         for direction in ("Crescente","Decrescente"):
@@ -56,6 +61,8 @@ class EditorLayoutTests(unittest.TestCase):
             self.assertEqual([label for label,rows in groups],expected)
             self.assertEqual(sum(len(rows) for label,rows in groups),len(cards))
             self.assertIn("Hybrid",[key for key,_,_ in groups[2][1]])
+            self.assertEqual(set(key for key,_,_ in groups[-1][1]),{"Bridge","Tree","Land"})
+            self.assertIn("MDFC",[key for key,_,_ in groups[4][1]])
     def test_grid_preference_migration(self):
         with tempfile.TemporaryDirectory() as d:
             db=DB(Path(d)/"db.sqlite")
