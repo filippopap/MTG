@@ -17,7 +17,7 @@ class WebTests(unittest.TestCase):
         self.green=legal("g","Green","Creature — Elf","G")
         self.red=legal("r","Red","Creature","R")
         self.db.upsert([self.cmd,self.green,self.red])
-        self.api=Mock();self.app=create_app(self.db,credential("correct horse battery"),api=self.api)
+        self.api=Mock();self.app=create_app(self.db,credential("correct horse battery"),auto_bracket=False,api=self.api)
         self.app.test_client_class=TestClient;self.ctx=self.app.test_client();self.client=self.ctx.__enter__()
     def tearDown(self):
         self.ctx.__exit__(None,None,None);self.app.extensions["studio_preview"].shutdown();self.temp.cleanup()
@@ -107,6 +107,32 @@ class WebTests(unittest.TestCase):
         self.assertFalse(self.req("PUT",url+"/bracket",{"value":1}).get_json()["analysis"]["brackets"]["declared_stale"])
         self.assertIsNone(self.req("PUT",url+"/bracket",{"value":None}).get_json()["analysis"]["brackets"]["declared"])
 
+    def test_auto_bracket_after_edit_and_status(self):
+        import time
+        auto=self.app.extensions["studio_auto_bracket"];auto.enabled=True;auto.delay=.03
+        self.login()
+        self.db.upsert([legal("forest","Forest","Basic Land — Forest","G")])
+        did=self.req("POST","/api/decks",{"name":"Auto","format":"Commander","public":True}).get_json()["id"]
+        url=f"/api/decks/{did}"
+        self.db.add_many(did,[("cmd","Comandante",1),("forest","Mazzo",99)])
+        try:
+            with patch.object(auto.spellbook,"post",side_effect=[{"results":{"included":[]}},{"twoCardCombos":True}]) as post:
+                reply=self.req("PUT",url+"/entries",{"card_id":"forest","zone":"Mazzo","quantity":98}).get_json()
+                self.assertEqual(reply["analysis"]["bracket_auto"]["state"],"pending")
+                until=time.monotonic()+3
+                while time.monotonic()<until:
+                    status=self.req("GET",url+"/analysis/status").get_json()
+                    if status["state"]!="pending":break
+                    time.sleep(.03)
+                self.assertEqual(status["state"],"ready",status)
+                self.assertEqual(status["analysis"]["brackets"]["suggested"],4)
+                self.assertEqual(status["analysis"]["brackets"]["estimated"],2)
+                self.assertEqual(post.call_count,2)
+                self.assertEqual(self.req("GET",url).get_json()["analysis"]["brackets"]["suggested"],4)
+        finally:
+            auto.shutdown()
+            if auto.thread:auto.thread.join(2)
+
     def test_undo_redo_and_changes(self):
         self.login()
         d=self.req("POST","/api/decks",{"name":"History","format":"Modern"}).get_json()["id"]
@@ -142,6 +168,15 @@ class WebTests(unittest.TestCase):
         result=self.req("POST",url+"/improve",{"source":"Maybeboard"})
         self.assertEqual(result.status_code,200,result.get_json())
         data=result.get_json();r=data["suggestions"][0]
+        preview=data["preview"];marks={e["card"]["id"]:e for e in preview["rows"]}
+        self.assertEqual(marks["cut"]["swap_kind"],"cut")
+        self.assertTrue(marks["cut"]["swap_reason"])
+        self.assertEqual(marks["add"]["swap_kind"],"add")
+        self.assertEqual(marks["add"]["quantity"],0)
+        self.assertEqual(marks["land"]["quantity"],98)
+        self.assertNotIn("swap_kind",marks["land"])
+        ids=[i for g in preview["groups"] for i in g["ids"]]
+        self.assertEqual(len(ids),len(set(ids)))
         apply={"source":"Maybeboard","add_id":r["add"]["id"],"cut_id":r["cut"]["id"],"revision":data["revision"]}
         applied=self.req("POST",url+"/improve/apply",apply)
         self.assertEqual(applied.status_code,200,applied.get_json())
@@ -210,7 +245,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.31.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.32.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
@@ -393,7 +428,7 @@ class WebTests(unittest.TestCase):
         self.assertFalse(other.get("/api/session").get_json()["authenticated"])
         auth=self.db.path.parent/"web_auth.json"
         config=json.loads(auth.read_text());self.assertNotIn(new,auth.read_text())
-        app=create_app(self.db,config,api=Mock())
+        app=create_app(self.db,config,auto_bracket=False,api=Mock())
         try:
             client=app.test_client()
             self.assertEqual(client.post("/api/login",json={"username":"admin","password":old},headers=headers).status_code,401)
@@ -484,7 +519,7 @@ class WebTests(unittest.TestCase):
         with self.db.connect() as con:con.executescript("PRAGMA foreign_keys = ON;"+block+"COMMIT;")
         self.assertEqual(CollectionStore(self.db).counts()["g"],5)
         self.assertFalse(self.db.rows("SELECT * FROM web_deck_owner WHERE deck_id=?",(added,)))
-        app=create_app(self.db,credential("correct horse battery"),api=self.api)
+        app=create_app(self.db,credential("correct horse battery"),auto_bracket=False,api=self.api)
         try:
             client=app.test_client()
             r=client.post("/api/login",headers={"X-MTG-Request":"1"},json={"username":"filippo","password":"long password 123"})

@@ -52,7 +52,7 @@ class Practice420(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             db=DB(Path(t)/"test.sqlite3");db.upsert([A,B,C])
             a=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"));db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)])
-            app=create_app(db,credential("correct horse battery"),api=Mock())
+            app=create_app(db,credential("correct horse battery"),auto_bracket=False,api=Mock())
             try:
                 with app.test_client() as c:
                     def post(path,data,code=200):

@@ -35,6 +35,7 @@ from services.commander_similarity import discover_similar
 from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
 from services import brackets as bracket_service
+from services.auto_bracket import AutoBracket
 from services.rule0 import render_rule0
 from services.moxfield import fetch_deck,MAX_ROWS
 from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,SOURCES as IMPROVE_SOURCES
@@ -133,17 +134,19 @@ class PracticeSaveForm(BaseModel):
     faces:dict[int,int]=Field(default_factory=dict,max_length=1000)
     draft:list[GhostSlot]=Field(default_factory=list,max_length=MAX_GHOSTS)
 
-def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True,auth_file=None):
+def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile=STANDARD,allow_guests=True,allow_registration=True,auth_file=None,auto_bracket=True):
     api=api or Scryfall(interval=profile.request_interval,cache_limit=profile.price_cache_limit)
     if isinstance(api,Scryfall):api.price_db=db
     legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api,workers=profile.preview_workers)
     spellbook=Spellbook(db.path.parent/"spellbook_cache")
+    auto=AutoBracket(spellbook,enabled=auto_bracket and os.environ.get("MTG_AUTO_BRACKET","1")!="0")
     power_scores=PowerScores(db);saved_games=SaveStore(db)
     app=Flask(__name__,static_folder=None)
     app.config["MAX_CONTENT_LENGTH"]=MAX_BODY
     if allowed_hosts:app.config["TRUSTED_HOSTS"]=allowed_hosts
-    atexit.register(preview.shutdown)
+    atexit.register(preview.shutdown);atexit.register(auto.shutdown)
+    app.extensions["studio_auto_bracket"]=auto
     app.extensions["studio_preview"]=preview
     lock=threading.RLock();auth_lock=threading.Lock();credential_lock=threading.Lock()
     auth_file=Path(auth_file) if auth_file is not None else db.path.parent/"web_auth.json"
@@ -402,10 +405,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             a["scores"]=power_scores.output(did,entries,scope()=="owner")
             enriched=remote if remote and remote.get("status")=="ok" else spellbook.cached(entries,allow_stale=True)
             a["brackets"]=bracket_service.details(db,did,entries,fmt,enriched)
+            a["bracket_auto"]=auto.status(did,entries)
         return a
     def entries_payload(did):
         d=deck(did);entries=db.deck_entries(did);owned=store().counts()
         if d["format"]=="Commander":entries=[({**c,"game_changer":game_changer(c),"art_crop":commander_art_url(c)},z,q) for c,z,q in entries]
+        if d["format"]=="Commander" and d["editable"]:auto.request(did,entries)
+        elif d["format"]!="Commander":auto.cancel(did)
         settings=load_layout(prefs())
         grouped={}
         for zone in ZONES:
@@ -475,6 +481,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
                     b=bracket_service.details(db,d["id"],e,d["format"],remote)
                     item["assessment"]["brackets"]=b
+                    item["assessment"]["bracket_auto"]=auto.status(d["id"],e)
                     if included:
                         for k in distributions:
                             value=b[k] if k=="declared" or legality["status"]=="legal" else None
@@ -527,6 +534,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             con.executemany("INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty",[(did,i,z,q) for i,z,q,_ in found])
             revision_save(con,did,"Importazione iniziale",before)
             record(con,did,"Creazione",f"Importazione lista · {sum(q for _,_,q,_ in found)} carte")
+        if data.format=="Commander":auto.request(did,db.deck_entries(did))
         return {"id":did}
     @register(app,"POST","/api/decks",status=201)
     def create_deck(data:DeckForm):
@@ -551,6 +559,12 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
                     record(con,did,"Bracket dichiarato","Rimosso" if data.value is None else f"Bracket {data.value} confermato",True)
             return entries_payload(did)
+    @register(app,"GET","/api/decks/{did}/analysis/status")
+    def bracket_status(did:int):
+        d=deck(did);entries=db.deck_entries(did)
+        if d["format"]!="Commander":raise ValueError("Disponibile solo per Commander.")
+        status=auto.status(did,entries)
+        return {**status,"fingerprint":fingerprint(entries),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)) if status["state"]!="pending" else None}
     @register(app,"POST","/api/decks/{did}/analysis")
     def analyze_deck(did:int):
         d=deck(did);entries=db.deck_entries(did)
@@ -604,6 +618,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             elif not deck(did)["can_delete"]:raise HTTPException(403,"Solo l’amministratore può eliminare mazzi Community. Gli altri mazzi possono essere rimossi dal proprietario o dall’amministratore.")
             with db.connect() as c:
                 c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(did),));c.execute("DELETE FROM decks WHERE id=?",(did,))
+        auto.cancel(did)
         return {"ok":True}
     @register(app,"POST","/api/decks/{did}/duplicate")
     def duplicate(did:int):
@@ -614,6 +629,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             claim(con,new)
             con.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,did))
             record(con,new,"Creazione","Duplicato da "+d["name"])
+        if d["format"]=="Commander":auto.request(new,db.deck_entries(new))
         return {"id":new}
     @register(app,"PUT","/api/decks/{did}/entries")
     def set_entry(did:int,data:EntryForm):
@@ -664,6 +680,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
                 revision_save(con,did,"Importazione",before)
                 record(con,did,"Importazione",("Sostituzione lista" if data.replace else "Aggiunta lista")+f" · {sum(q for _,_,q,_ in found)} carte · "+", ".join(f"{q} × {name} ({z})" for _,z,q,name in found)[:3000])
+        if data.commit and deck(did)["format"]=="Commander":auto.request(did,db.deck_entries(did))
         return {"recognized":[{"name":n,"zone":z,"quantity":q} for _,z,q,n in found],"missing":missing,"error":error,"committed":data.commit}
     def improvement_revision(con,did):return hashlib.sha256(revisions.encode(revisions.snapshot(con,did)).encode()).hexdigest()
     improve_lock=threading.Lock()
@@ -685,7 +702,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     candidates.extend(json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE id IN ("+",".join("?" for _ in chunk)+")",chunk))
             else:candidates=[c for c,z,q in entries if z==data.source]
             result=suggest_swaps(entries,candidates,data.source,owned)
-            return {**result,"revision":revision,"source":data.source,"scanned":len(candidates),"available":len(owned) if owned is not None else len(candidates)}
+            settings=load_layout(prefs());counts=store().counts() if g.account else {}
+            # Use exactly the editor's grouping and sorting, including added cards.
+            choices={c["id"]:c for c in candidates}
+            rows={c["id"]:{"card":{**c,"game_changer":game_changer(c)},"zone":z,"quantity":q,"owned":counts.get(c["id"],0) if g.account else None} for c,z,q in entries if z=="Mazzo"}
+            for r in result["suggestions"]:
+                add_id,cut_id=r["add"]["id"],r["cut"]["id"]
+                if add_id not in rows:
+                    c=choices[add_id]
+                    rows[add_id]={"card":{**c,"game_changer":game_changer(c)},"zone":"Mazzo","quantity":0,"owned":counts.get(add_id,0) if g.account else None}
+                rows[add_id].update(swap_kind="add",swap_id=add_id,swap_reason=r["add_reason"])
+                rows[cut_id].update(swap_kind="cut",swap_id=add_id,swap_reason=r["cut_reason"])
+            grouped=grouped_payload({i:(e["card"],"Mazzo",e["quantity"]) for i,e in rows.items()},settings)
+            return {**result,"revision":revision,"source":data.source,"scanned":len(candidates),"available":len(owned) if owned is not None else len(candidates),"preview":{"rows":list(rows.values()),"groups":grouped,"layout":settings,"columns":layout_columns("editor")}}
         finally:improve_lock.release()
     @register(app,"POST","/api/decks/{did}/improve/apply")
     def apply_improvement(did:int,data:ImproveApply):

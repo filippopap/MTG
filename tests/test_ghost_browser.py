@@ -15,7 +15,7 @@ def main():
         for name,card in (("Main Deck","a"),("Ghost Deck","b")):
             did=db.write("INSERT INTO decks(name,format) VALUES(?,?)",(name,"Commander"))
             db.add_many(did,[(card,"Mazzo",30),("c","Comandante",1)])
-        api=Mock();app=create_app(db,credential("correct horse battery"),api=api)
+        api=Mock();app=create_app(db,credential("correct horse battery"),auto_bracket=False,api=api)
         app.extensions["studio_preview"].load_art=Mock(return_value=[])
         server=make_server("127.0.0.1",0,app,threaded=True)
         threading.Thread(target=server.serve_forever,daemon=True).start()

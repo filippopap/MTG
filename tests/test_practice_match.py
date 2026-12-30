@@ -63,7 +63,7 @@ class MatchTests(unittest.TestCase):
             b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
             db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)])
             db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
-            app=create_app(db,credential("correct horse battery"),api=Mock())
+            app=create_app(db,credential("correct horse battery"),auto_bracket=False,api=Mock())
             try:
                 with app.test_client() as c:
                     def post(path,data,code=200):
@@ -106,7 +106,7 @@ class MatchTests(unittest.TestCase):
             b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
             db.add_many(a,[("aura","Mazzo",30),("c","Comandante",1)])
             db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
-            app=create_app(db,credential("correct horse battery"),api=Mock())
+            app=create_app(db,credential("correct horse battery"),auto_bracket=False,api=Mock())
             try:
                 with app.test_client() as c:
                     def post(path,data,code=200):
@@ -155,7 +155,7 @@ class MatchTests(unittest.TestCase):
             b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
             db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)])
             db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
-            app=create_app(db,credential("correct horse battery"),api=Mock())
+            app=create_app(db,credential("correct horse battery"),auto_bracket=False,api=Mock())
             try:
                 with app.test_client() as c,patch("webapp.server.load_typical",return_value={"name":"Mazzo tipico · Commander","format":"Commander","entries":spec("Typical",A)[2]}) as average:
                     headers={"X-MTG-Request":"1"}
@@ -188,7 +188,7 @@ class MatchTests(unittest.TestCase):
             b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
             db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)])
             db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
-            app=create_app(db,credential("correct horse battery"),api=Mock())
+            app=create_app(db,credential("correct horse battery"),auto_bracket=False,api=Mock())
             try:
                 with app.test_client() as c:
                     def post(path,data,code=200):

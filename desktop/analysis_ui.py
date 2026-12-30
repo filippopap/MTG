@@ -25,7 +25,13 @@ class AnalysisWindow(tk.Toplevel):
         self.nb=ttk.Notebook(self);self.nb.pack(fill="both",expand=True,padx=10,pady=(0,10))
         self.power=studio.frame(self.nb,padding=10);self.bracket=studio.frame(self.nb,padding=10);self.combo=studio.frame(self.nb,padding=10)
         self.nb.add(self.power,text="Power level");self.nb.add(self.bracket,text="Bracket");self.nb.add(self.combo,text="Combo");self.rule0=studio.frame(self.nb,padding=10);self.nb.add(self.rule0,text="Rule 0")
-        self.build_power();self.build_bracket();self.build_combos();self.build_rule0();self.refresh()
+        self.build_power();self.build_bracket();self.build_combos();self.build_rule0();self.refresh();self.after(1500,self.watch_auto)
+    def watch_auto(self):
+        if not self.winfo_exists():return
+        if not self.working:
+            remote=self.studio.spellbook.cached(self.entries)
+            if remote and remote!=self.remote:self.remote=remote;self.refresh()
+        self.after(2000,self.watch_auto)
     def button(self,parent,text,fn,accent=False):return self.studio.button(parent,text,fn,accent)
     def text(self,parent):
         f=self.studio.frame(parent);f.pack(fill="both",expand=True)

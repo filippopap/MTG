@@ -1,7 +1,7 @@
 """Shared Commander deck assessment. The score is a transparent local heuristic,
 not an official rating. Bracket rules snapshot: Wizards, 14 December 2026."""
 from collections import Counter
-import hashlib,json,re,time,urllib.request,urllib.parse,uuid
+import hashlib,json,re,time,urllib.request,urllib.parse,uuid,threading
 from core.collection_data import norm,commander_group_valid,identity,copy_limit
 
 RULES_DATE="2026-12-14"
@@ -77,7 +77,7 @@ def combo_display(combos,entries):
     return result
 
 class Spellbook:
-    def __init__(self,path):self.path=path
+    def __init__(self,path):self.path=path;self.lock=threading.Lock()
     def key(self,entries):return hashlib.sha256(json.dumps(deck_payload(entries),sort_keys=True).encode()).hexdigest()
     def cached(self,entries,allow_stale=False):
         try:
@@ -91,6 +91,8 @@ class Spellbook:
         req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.4"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
+        with self.lock:return self._analyze(entries)
+    def _analyze(self,entries):
         cached=self.cached(entries)
         if cached:return cached
         payload=deck_payload(entries)

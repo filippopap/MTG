@@ -1,5 +1,16 @@
-MTG DECK STUDIO — versione 4.31
+MTG DECK STUDIO — versione 4.32
 ============================
+
+NOVITÀ 4.32
+- Bracket suggerito aggiornato automaticamente in background all'apertura
+  di un Commander modificabile o dopo modifiche di Main + Commander.
+  Attesa di 2,5 s, cache per lista, una sola analisi automatica per processo.
+  Nessuna modifica al bracket dichiarato; supporto desktop e web.
+- Migliora mazzo (web): anteprima Main con la vista, i gruppi, le colonne
+  e l'ordinamento dell'editor; verde per aggiunte, rosso per tagli.
+  Proposte con carte distinte, spiegazioni basate sul modello locale,
+  conferma/rifiuto singoli e ricalcolo dopo ogni scambio.
+- Nessuna migrazione manuale del database.
 
 NOVITÀ 4.31
 - Bracket stimato: modello locale; suggerito: modello locale con dati

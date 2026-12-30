@@ -45,16 +45,32 @@ def suggest(entries,candidates,source,owned=None):
     cuts=[c for c,z,q in entries if z=="Mazzo" and "Land" not in type_front(c).split(" — ")[0]]
     ranked=sorted(eligible,key=lambda c:(-rank_card(c),c["name"]))[:MAX_CANDIDATES]
     cuts=sorted(cuts,key=lambda c:(rank_card(c),c["name"]))[:MAX_CUTS]
-    out=[]
+    edges=[]
     for add in ranked:
-        best=None
         for cut in cuts:
             if add["id"]==cut["id"]:continue
             try:new=swap(entries,add,cut,source,owned)
             except ValueError:continue
             if validate_deck(new,"Commander")["status"]!="legal":continue
             value=score(new)
-            if value is not None and value>base and (not best or value>best["after"]):
-                best={"add":{"id":add["id"],"name":add["name"]},"cut":{"id":cut["id"],"name":cut["name"]},"before":base,"after":value,"delta":round(value-base,2)}
-        if best:out.append(best)
-    return {"base":base,"suggestions":sorted(out,key=lambda r:(-r["delta"],r["add"]["name"]))[:15],"tested_candidates":len(ranked),"eligible":len(eligible),"tested_cuts":len(cuts)}
+            if value is not None and value>base:
+                edges.append((value,add,cut))
+    # Prefer the largest individual gains, with distinct adds and cuts.
+    # No card can participate in two simultaneous proposals, even as the opposite action.
+    out=[];used=set();before=evaluate(entries,"Commander")
+    for value,add,cut in sorted(edges,key=lambda r:(-r[0],r[1]["name"].casefold(),r[2]["name"].casefold(),r[1]["id"],r[2]["id"])):
+        if add["id"] in used or cut["id"] in used:continue
+        used.update((add["id"],cut["id"]))
+        after=evaluate(swap(entries,add,cut,source,owned),"Commander")
+        gains=[f"{label}: +{round(after['components'][label]-old,2):g}" for label,old in before["components"].items() if after["components"][label]>old]
+        losses=[f"{label}: {round(after['components'][label]-old,2):g}" for label,old in before["components"].items() if after["components"][label]<old]
+        benefit="; ".join(gains) or "aumento del punteggio complessivo"
+        explanation=f"Nello scambio con {add['name']}, la stima locale migliora di {round(value-base,2):g} ({benefit})."
+        if losses:explanation+=" Compromessi: "+"; ".join(losses)+"."
+        cut_metrics=evaluate([(cut,"Mazzo",1)],"Commander")
+        supported=[k for k,n in cut_metrics["counts"].items() if n]
+        if not supported and not cut_metrics["gc"]:explanation+=" Il modello non rileva in questa carta ramp, pescata, interazione, tutor o Game Changer."
+        else:explanation+=" Il taglio è proposto per il vantaggio netto dello scambio, non perché la carta sia necessariamente debole."
+        out.append({"add":{"id":add["id"],"name":add["name"]},"cut":{"id":cut["id"],"name":cut["name"]},"before":base,"after":value,"delta":round(value-base,2),"cut_reason":explanation,"add_reason":f"Al posto di {cut['name']}: {benefit}. Incremento stimato +{round(value-base,2):g}."})
+        if len(out)>=15:break
+    return {"base":base,"suggestions":out,"tested_candidates":len(ranked),"eligible":len(eligible),"tested_cuts":len(cuts)}

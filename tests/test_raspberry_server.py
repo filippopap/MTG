@@ -15,7 +15,7 @@ class RaspberryTests(unittest.TestCase):
         self.temp.cleanup()
     def test_private_profile(self):
         host='https://mtg.example.ts.net'
-        app=create_app(self.db,credential('a secure password'),api=Mock(),secure=True,
+        app=create_app(self.db,credential('a secure password'),auto_bracket=False,api=Mock(),secure=True,
             allowed_hosts=['mtg.example.ts.net','127.0.0.1'],profile=RASPBERRY_PI,
             allow_guests=False,allow_registration=False)
         self.addCleanup(app.extensions['studio_preview'].shutdown)

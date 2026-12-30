@@ -52,7 +52,7 @@ class ServerProfiles(unittest.TestCase):
         with self.assertRaises(SystemExit):
             main(["--profile","server-lite","--local-http","--listen-host","0.0.0.0"])
     def test_private_performance_auth(self):
-        app=create_app(DB(self.root/"studio.sqlite3"),credential("secure test password"),api=Mock(),profile=SERVER_PERFORMANCE,allow_guests=False,allow_registration=False)
+        app=create_app(DB(self.root/"studio.sqlite3"),credential("secure test password"),auto_bracket=False,api=Mock(),profile=SERVER_PERFORMANCE,allow_guests=False,allow_registration=False)
         try:
             with app.test_client() as c:
                 self.assertEqual(c.get("/api/session").json["profile"],"server-performance")

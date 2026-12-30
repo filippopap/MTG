@@ -356,3 +356,36 @@ studio-practice[hidden]{display:none!important}
 .chart-vertical .chart-label{order:2;font-size:10px;overflow:visible}
 .dashboard-charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
 .stats-filters{align-items:flex-end}.stats-filters label{min-width:155px}
+
+/* Swap preview reuses editor cards, but marks proposed copies, never the saved list. */
+.swap-legend-add,.swap-add .card-name,.swap-add .compact-name,.swap-add .swap-tile-label,.swap-add .art-caption strong {color:#81e7a0!important}
+.swap-legend-cut,.swap-cut .card-name,.swap-cut .compact-name,.swap-cut .swap-tile-label,.swap-cut .art-caption strong {color:#ff929d!important;text-decoration:line-through}
+.swap-mark{display:inline-block;font-size:11px;font-weight:700;text-decoration:none!important;margin-left:4px}
+.swap-add{--bs-table-bg:#1a3b30;background-color:#1a3b30}
+.swap-cut{--bs-table-bg:#3e252f;background-color:#3e252f}
+.art-tile.swap-add{border-color:#5fc986}
+.art-tile.swap-cut{border-color:#d16c7b}
+.art-tile.swap-cut studio-art{opacity:.68}
+.swap-tile-label{padding:3px 6px;font-size:12px;font-weight:600;text-align:center}
+.swap-row-actions{display:inline-flex;gap:3px;flex-shrink:0;align-items:center;margin-left:auto}
+.swap-row-actions .btn{min-height:26px;min-width:28px;line-height:1;padding:3px 7px;font-size:15px}
+.swap-accept{color:#8df1a9;border:1px solid #46986a;background:#223c32}
+.swap-reject{color:#ff9da7;border:1px solid #a85864;background:#422b35}
+.swap-accept:hover,.swap-reject:hover{color:white;background:#34495a;border-color:#7893a4}
+.swap-actions-cell{white-space:nowrap;width:1%}
+.art-tile .swap-row-actions{display:flex;justify-content:center;padding-bottom:4px}
+.swap-hover-reason{font-size:12px;line-height:1.35;margin:5px 0 0;padding-top:6px;border-top:1px solid var(--line);max-height:150px;overflow:hidden;color:var(--ink)}
+.swap-explanation{position:sticky;top:0;z-index:3;box-shadow:0 4px 12px #0005;margin-bottom:8px}
+.swap-explanation p{margin:0;font-size:13px}
+.swap-explanation .toolbar{margin:0 0 5px}
+.swap-summary{gap:12px}
+.swap-deck-preview .compact-card-row{min-height:32px}
+@media(pointer:coarse){.swap-row-actions .btn{min-width:36px;min-height:36px}}
+@media(max-width:575px){.swap-explanation{position:static}.swap-deck-preview .compact-card-row{gap:3px}.swap-row-actions .btn{padding:4px;min-width:30px}}
+
+.swap-deck-preview.compact-mode{columns:2 460px}
+.swap-deck-preview .compact-card-row .swap-row-actions{margin-left:0;flex:0 0 59px;justify-content:flex-end}
+.art-tile .swap-empty-actions{display:none}
+.swap-add .compact-name,.swap-cut .compact-name{font-weight:650}
+@media(pointer:coarse){.swap-deck-preview .compact-card-row .swap-row-actions{flex-basis:75px}}
+@media(max-width:575px){.swap-deck-preview.compact-mode{columns:1}.swap-deck-preview .compact-card-row .swap-row-actions{flex-basis:64px}}

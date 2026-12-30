@@ -27,7 +27,7 @@ import {Details,CardArt,Mana} from './cards';
  <div class="sticky-dialog-footer"><button type="button" class="btn btn-secondary" (click)="ui.close()">Annulla</button><button class="btn btn-primary" [disabled]="formPending">{{d.submitLabel}}</button></div></form>}}
  </div></section></div>}
  @if(ui.menu();as m){<div class="context-scrim" (click)="ui.menu.set(null)" (contextmenu)="$event.preventDefault();ui.menu.set(null)"><div class="context-menu" role="menu" [style.left.px]="menuX(m.x)" [style.top.px]="menuY(m.y,m.items.length)" (click)="$event.stopPropagation()"><div class="context-title">{{m.title}}</div>@for(item of m.items;track item.label){<button type="button" role="menuitem" [disabled]="item.disabled" [class.text-danger]="item.danger" (click)="ui.choose(item)">{{item.label}} @if(item.children?.length){<span class="submenu-arrow">›</span>}</button>}<button type="button" class="context-cancel" (click)="ui.menu.set(null)">Annulla</button></div></div>}
- @if(ui.preview();as p){<div class="hover-preview" [style.left.px]="previewX(p.x)" [style.top.px]="previewY(p.y)"><studio-art [card]="p.card"></studio-art><strong>{{p.card.name}}</strong><studio-mana [value]="p.card.mana"></studio-mana></div>}
+ @if(ui.preview();as p){<div class="hover-preview" [style.left.px]="previewX(p.x)" [style.top.px]="previewY(p.y,!!p.reason)"><studio-art [card]="p.card"></studio-art><strong>{{p.card.name}}</strong><studio-mana [value]="p.card.mana"></studio-mana>@if(p.reason){<p class="swap-hover-reason">{{p.reason}}</p>}</div>}
  @if(ui.notice()){<div class="studio-toast" role="status" [class.error]="ui.error()">{{ui.notice()}} <button class="btn-close" aria-label="Chiudi" (click)="ui.notice.set('')"></button></div>}
 `})
 export class App implements OnInit{
@@ -35,6 +35,6 @@ export class App implements OnInit{
  showServer(t:TemplateRef<any>){this.ui.run(async()=>this.ui.open('Stato server',t,await this.ui.api('/server/status')))}
  login(){this.ui.run(async()=>{await this.ui.login(this.username,this.password,this.register);this.password=''})}
  submit(d:any){if(this.formPending)return;this.formPending=true;this.ui.run(async()=>{try{await d.submit(d.data)}finally{this.formPending=false}})}
- menuX(x:number){return Math.max(8,Math.min(x,innerWidth-310))}menuY(y:number,n:number){return Math.max(8,Math.min(y,innerHeight-Math.min(520,65+n*42)))}previewX(x:number){return x+260<innerWidth?x+20:Math.max(4,x-245)}previewY(y:number){return Math.max(4,Math.min(y,innerHeight-370))}
+ menuX(x:number){return Math.max(8,Math.min(x,innerWidth-310))}menuY(y:number,n:number){return Math.max(8,Math.min(y,innerHeight-Math.min(520,65+n*42)))}previewX(x:number){return x+260<innerWidth?x+20:Math.max(4,x-245)}previewY(y:number,reason=false){return Math.max(4,Math.min(y,innerHeight-(reason?530:370)))}
  @HostListener('document:keydown',['$event']) key(e:KeyboardEvent){if(e.key==='Escape'){if(this.ui.menu())this.ui.menu.set(null);else if(this.ui.dialogs().length)this.ui.close();this.ui.preview.set(null)}}
 }

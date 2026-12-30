@@ -597,7 +597,29 @@ pilota; il pulsante di analisi Commander Spellbook già presente può
 rilevare combo e segnali aggiuntivi.
 
 4.31 — Bracket: apri Analisi > Bracket, oppure usa Dichiarato in I Miei Mazzi.
-Stimato = locale; Suggerito = locale + Commander Spellbook (calcolo su richiesta);
+Stimato = locale; Suggerito = locale + Commander Spellbook (automatico dalla v4.32);
 Dichiarato = scelta del proprietario. — significa non disponibile/non dichiarato.
 * indica dichiarazione da riconfermare; † suggerimento da cache non recente.
 I grafici personali hanno tre distribuzioni e ordinamenti separati.
+
+
+4.32 — Bracket automatico e anteprima scambi
+Il server avvia l'analisi di una lista Commander modificabile dopo 2,5
+secondi di attesa dall'ultima modifica di Main/Commander, o all'apertura
+se non esiste una cache recente. Sideboard e Maybeboard non alterano la
+firma della lista. Una sola analisi automatica per processo, coda limitata,
+cache per lista di 24 ore. Se Spellbook non risponde viene mostrato lo
+stato di errore; nuova apertura/modifica dopo 5 minuti riprova. La coda
+non è persistente: dopo un riavvio basta riaprire il mazzo. La dichiarazione
+personale non viene modificata. Invia esclusivamente nomi e quantità
+delle carte (anche se il mazzo è privato) a Commander Spellbook.
+Per disabilitare l'automatismo, impostare MTG_AUTO_BRACKET=0 nell'ambiente
+del processo e riavviare; l'analisi manuale resta disponibile.
+
+Migliora mazzo mostra il Main non modificato insieme alle proposte.
+Le aggiunte sono verdi, i tagli rossi barrati; +1/−1 indica una copia.
+La motivazione è consultabile passando il mouse o selezionando la riga.
+Ogni carta partecipa al massimo a uno scambio proposto; non è una
+garanzia di ottimo globale. Gli incrementi del power sono stime
+individuali, non cumulabili: dopo aver applicato uno scambio le proposte
+sono ricalcolate. Scartare una proposta non modifica il mazzo.

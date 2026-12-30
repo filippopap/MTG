@@ -1,4 +1,4 @@
-import { Injectable, TemplateRef, signal } from '@angular/core';
+import { Injectable, TemplateRef, signal, effect } from '@angular/core';
 import {VERSION} from './version';
 export const ZONES = {Mazzo:'Main',Sideboard:'Sideboard',Comandante:'Commander',Companion:'Companion',Maybeboard:'Maybeboard'};
 export const FORMATS=['Commander','Modern','Standard','Pioneer','Pauper','Legacy','Vintage','Brawl','Casual'];
@@ -27,7 +27,16 @@ export class Studio {
  deckStats=signal<any>(null);collectionRevision=signal(0);
  page=signal('dashboard'); folders=signal<any[]>([]); researchSeed=signal<any>(null); typicalSeed=signal<any[]>([]); catalogCards=signal<Record<string,any>>({}); historyBack=signal<any[]>([]); historyForward=signal<any[]>([]); deck=signal<any>(null); deckList=signal<any[]>([]); catalog=signal(0);
  dialogs=signal<Dialog[]>([]); menu=signal<{x:number;y:number;title:string;items:MenuItem[]}|null>(null);
- preview=signal<{card:any;x:number;y:number}|null>(null);
+ preview=signal<{card:any;x:number;y:number;reason?:string}|null>(null);
+ constructor(){
+  effect(onCleanup=>{
+   const d=this.deck();if(this.page()!=='editor'||d?.analysis?.bracket_auto?.state!=='pending')return;
+   let stopped=false,timer:any,errors=0;
+   const tick=async()=>{try{const r=await this.api('/decks/'+d.id+'/analysis/status','GET',undefined,true);if(stopped)return;if(r.fingerprint!==d.analysis.scores.fingerprint){this.run(()=>this.refreshDeck());return}if(r.state==='pending'){timer=setTimeout(tick,2000);return}if(r.analysis)this.deck.update(current=>current===d&&current.analysis?.scores?.fingerprint===r.fingerprint?{...current,analysis:r.analysis}:current)}catch{if(!stopped){if(++errors<3)timer=setTimeout(tick,5000);else this.deck.update(current=>current===d?{...current,analysis:{...current.analysis,bracket_auto:{state:'failed',error:'Connessione non disponibile. Riapri il mazzo per aggiornare.'}}}:current)}}};
+   timer=setTimeout(tick,2000);onCleanup(()=>{stopped=true;clearTimeout(timer)});
+  });
+  effect(onCleanup=>{if(this.page()!=='my-decks'||!this.deckList().some(d=>d.assessment?.bracket_auto?.state==='pending'))return;let stopped=false,timer:any;const tick=async()=>{try{await this.loadDecks(true)}catch{if(!stopped)timer=setTimeout(tick,7000)}};timer=setTimeout(tick,6000);onCleanup(()=>{stopped=true;clearTimeout(timer)})});
+ }
  private noticeTimer:any;
  async api(path:string,method='GET',data?:any,background=false):Promise<any>{
   if(!background)this.busy.update(n=>n+1);
@@ -88,7 +97,7 @@ export class Studio {
  async refreshCards(rows:any[]){const cards=rows.flatMap(e=>e.partners?.length?e.partners:[e.card||e]).filter(c=>c?.id&&!c.unresolved&&!c.is_token);const ids=[...new Set(cards.map(c=>c.id))];if(!ids.length)return;let n=0,partial=false;try{for(let i=0;i<ids.length;i+=200){const r=await this.api("/cards/refresh","POST",{ids:ids.slice(i,i+200)});this.mergeCatalog(r.cards);for(const c of cards){const fresh=r.cards.find((x:any)=>x.id===c.id&&(!c.printing_id||x.printing_id===c.printing_id));if(fresh)Object.assign(c,fresh)}n+=r.cards.length;partial||=!!r.error}this.toast(n+" / "+ids.length+" carte aggiornate"+(partial?" · parziale":""),partial)}catch(e:any){this.toast(e.message,true)}}
  async getView(section:string,fallback:string){return (await this.api('/preferences'+params({section}))).view||fallback}
  saveView(section:string,view:string){this.run(()=>this.api('/preferences','PUT',{section,view}))}
- async loadDecks(){const d=await this.api('/decks'+(this.page()==='my-decks'?'?personal_stats=true':''));this.deckList.set(d.decks);this.folders.set(d.folders||[]);this.catalog.set(d.catalog);this.deckStats.set(d.statistics||null)}
+ async loadDecks(background=false){const page=this.page();const d=await this.api('/decks'+(page==='my-decks'?'?personal_stats=true':''),'GET',undefined,background);if(background&&page!==this.page())return;this.deckList.set(d.decks);this.folders.set(d.folders||[]);this.catalog.set(d.catalog);this.deckStats.set(d.statistics||null)}
  async openDeck(id:number){this.deck.set(await this.api('/decks/'+id));this.navigate('editor')}
  async refreshDeck(){if(this.deck())this.deck.set(await this.api('/decks/'+this.deck().id))}
  open(title:string,template:TemplateRef<any>,data?:any){this.preview.set(null);this.menu.set(null);this.dialogs.update(d=>[...d,{title,kind:'template',template,data}])}

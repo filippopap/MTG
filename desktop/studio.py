@@ -25,6 +25,7 @@ from desktop.loading_ui import JobTracker, LoadingBanner
 from shared.deck_stats import DeckStatsWindow
 from services.deck_power import Spellbook,evaluate,land_back,game_changer
 from services import brackets as bracket_service
+from services.auto_bracket import AutoBracket
 from services.power_scores import PowerScores
 from desktop.analysis_ui import AnalysisWindow
 from shared.image_render import render_photo
@@ -47,7 +48,7 @@ class Studio(tk.Tk):
         if isinstance(api,Scryfall):api.price_db=db
         self.folders=DeckFolders(db);self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set();self.price_grids=[];self.price_panels=[];self.price_updater=VisiblePriceUpdater(db,api);self.price_future=None;self.price_retry_until=0;self.price_retry_ids={}
         self.title(APP+" · v"+VERSION);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
-        self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll);self.after(900,self.poll_visible_prices)
+        self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache");self.auto_bracket=AutoBracket(self.spellbook,enabled=os.environ.get("MTG_AUTO_BRACKET","1")!="0");self.bracket_poll=None;self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll);self.after(900,self.poll_visible_prices)
     def secondary_navigation(self,parent):
         bar=self.frame(parent,padding=(4,2));bar.pack(fill="x",side="top")
         for label,target in (("MTG Deck Studio",self.dashboard),("Editor mazzo",self.editor),("Collezione",self.collection_tab),("Ricerca carte",self.research_tab),("Mazzi tipici",self.typical_tab)):
@@ -601,7 +602,7 @@ class Studio(tk.Tk):
     def close(self):
         if self.busy:
             messagebox.showinfo(APP,"Attendi il completamento delle operazioni in corso.",parent=self);return
-        self.preview_service.shutdown();self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
+        self.auto_bracket.shutdown();self.preview_service.shutdown();self.pool.shutdown(wait=False,cancel_futures=True);self.destroy()
     def refresh_decks(self,select=None):
         existing=select if select is not None else self.deck
         self.deck_map={str(d["id"]):d for d in self.db.rows("SELECT * FROM decks WHERE id NOT IN (SELECT deck_id FROM web_deck_owner) ORDER BY name COLLATE NOCASE")}
@@ -702,6 +703,15 @@ class Studio(tk.Tk):
             grid.set_data(groups,counts,visible,selected,reset,detailed=self.editor_layout["view"]=="Griglia dettagliata",compact=self.editor_layout["view"]=="Elenco compatto")
         else:
             grid.pack_forget();tree.master.pack(fill="both",expand=True)
+    def watch_auto_bracket(self,did,cards):
+        if self.bracket_poll is not None:self.after_cancel(self.bracket_poll);self.bracket_poll=None
+        def poll():
+            self.bracket_poll=None
+            if self.deck!=did:return
+            status=self.auto_bracket.status(did,cards)["state"]
+            if status=="pending":self.bracket_poll=self.after(2000,poll)
+            else:self.refresh_entries()
+        self.bracket_poll=self.after(2000,poll)
     def refresh_entries(self):
         tree=self.deck_cards;context=(self.deck,self.active_zone)
         reset=context!=self.rendered_deck_zone;self.rendered_deck_zone=context
@@ -728,9 +738,13 @@ class Studio(tk.Tk):
             self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
         a=evaluate(cards,d["format"],self.spellbook.cached(cards))
         if a:
+            auto=self.auto_bracket.request(self.deck,cards)
+            if auto["state"]=="pending":self.watch_auto_bracket(self.deck,cards)
             self.assessment.pack(fill="x",pady=(0,5),after=self.stats)
             b=bracket_service.details(self.db,self.deck,cards,d["format"],self.spellbook.cached(cards,allow_stale=True))
             self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
+            if auto["state"]=="pending":self.assessment_label["text"]+=" · Aggiornamento bracket…"
+            elif auto["state"]=="failed":self.assessment_label["text"]+=" · Bracket online non disponibile"
             scores=self.power_scores.output(self.deck,cards)
             value=scores["consistency"]["value"]
             if value is not None:self.assessment_label["text"]+=f" · Consistenza {value}/10"

@@ -58,7 +58,7 @@ class SavedMatchTests(unittest.TestCase):
             a=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("A","Commander"));b=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("B","Commander"))
             db.add_many(a,[("a","Mazzo",30),("c","Comandante",1)]);db.add_many(b,[("b","Mazzo",30),("c","Comandante",1)])
             config=credential("correct horse battery")
-            def app():return create_app(DB(path),config,api=Mock())
+            def app():return create_app(DB(path),config,auto_bracket=False,api=Mock())
             def req(client,path,data=None,method="POST",code=200):
                 r=client.open(path,method=method,json=data if data is not None else {},headers={"X-MTG-Request":"1"})
                 self.assertEqual(r.status_code,code,r.get_data(as_text=True));return r.json
@@ -101,7 +101,7 @@ class SavedMatchTests(unittest.TestCase):
     def test_guest_cookie_restart_and_browser_isolation(self):
         with tempfile.TemporaryDirectory() as t:
             path=Path(t)/"studio.sqlite3";db=DB(path);db.upsert([A]);config=credential("correct horse battery")
-            def app():return create_app(DB(path),config,api=Mock())
+            def app():return create_app(DB(path),config,auto_bracket=False,api=Mock())
             def post(c,path,data=None):
                 r=c.post(path,json=data or {},headers={"X-MTG-Request":"1"});self.assertIn(r.status_code,(200,201),r.text);return r.json
             first=app()
