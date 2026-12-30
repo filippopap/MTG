@@ -149,7 +149,7 @@ class AnalysisWindow(tk.Toplevel):
         a=self.a;v=self.scores["consistency"];external=self.scores["external"]
         def score(x,scale=10):return "—" if x is None else f"{x:g}/{scale:g}"
         self.score_rows["local"][0]["text"]=score(a["power"])
-        self.score_rows["local"][3]["text"]=a["method"]+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
+        self.score_rows["local"][3]["text"]=a["method"]+f"\nSinergia: {a['synergy']} /10 · Saltness: {a['saltness']} /10\nTemi: "+", ".join(t["name"] for t in a["themes"])+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
         self.score_rows["consistency"][0]["text"]=score(v["value"])
         self.score_rows["consistency"][3]["text"]=v["method"]+f"\n2–4 terre: {v['opening_lands']}% · Ramp: {v['early_ramp']}% · Giocate: {v['early_play']}%"
         for k,name in PROVIDERS.items():

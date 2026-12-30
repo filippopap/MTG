@@ -1,7 +1,7 @@
 """Deck-local statistics plus cache-first EDHREC comparison, without invented data."""
 from __future__ import annotations
 from collections import Counter
-from services.deck_power import land_back
+from services.deck_power import land_back,evaluate
 import math,re,time,webbrowser,urllib.parse
 from shared.card_display import enrich_cards,market_total,price_text
 import tkinter as tk
@@ -213,6 +213,7 @@ class DeckStatsWindow(tk.Toplevel):
             cell=self.app.frame(self.summary,padding=7);cell.pack(side="left",fill="x",expand=True)
             ttk.Label(cell,text=title,style="Muted.TLabel").pack(anchor="w")
             v=ttk.Label(cell,text="—",style="Hero.TLabel");v.pack(anchor="w");self.metrics.append(v)
+        self.analysis_summary=ttk.Label(p,text="",style="Muted.TLabel",wraplength=1050);self.analysis_summary.pack(anchor="w",pady=(0,8))
         charts=self.app.frame(p);charts.pack(fill="x")
         self.curve=tk.Canvas(charts,height=200,bg="#15202d",highlightthickness=0);self.curve.pack(side="left",fill="both",expand=True,padx=(0,5))
         self.color=tk.Canvas(charts,height=200,bg="#15202d",highlightthickness=0);self.color.pack(side="left",fill="both",expand=True,padx=(5,0))
@@ -226,6 +227,8 @@ class DeckStatsWindow(tk.Toplevel):
     def render_local(self):
         scope=next((z for z,label in LABELS.items() if label==self.scope.get()),self.scope.get())
         self.m=deck_metrics(self.entries,self.owned,scope);m=self.m
+        a=evaluate(self.entries,self.deck["format"])
+        self.analysis_summary["text"]=("Main + Commander · Power "+str(a["power"] if a["power"] is not None else "—")+" /10 · Sinergia "+str(a["synergy"] if a["synergy"] is not None else "—")+" /10 · Saltness "+str(a["saltness"] if a["saltness"] is not None else "—")+" /10 (stime locali, non EDHREC)") if a else ""
         value,known,total=market_total([(c,z,q) for c,z,q in self.entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope])
         for label,v in zip(self.metrics,(m["total"],m["distinct"],str(m["lands"])+(f" (+{m['mdfc_lands']})" if m["mdfc_lands"] else ""),f'{m["avg"]:.2f}',f'{m["covered"]}/{m["total"]}', (price_text(value) if known else "—")+f" ({known}/{total})")):label["text"]=str(v)
         for t in (self.breakdown,self.missing):t.delete(*t.get_children())

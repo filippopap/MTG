@@ -1,5 +1,21 @@
-MTG DECK STUDIO — versione 4.32
+MTG DECK STUDIO — versione 4.33
 ============================
+
+NOVITÀ 4.33
+- Scambi multipli: seleziona/deseleziona, accetta e rifiuta tutti. Simulazione
+  esatta dell'intera selezione (Power, Sinergia, Saltness) prima di applicare.
+  Un'unica transazione, un unico undo/redo; controllo della versione del mazzo.
+- Power locale v2.0: 12 componenti, ruoli pesati per costo e qualità,
+  mana base e curva, protezione, resilienza, chiusure, sinergia direzionale.
+  Il modello è indipendente dai risultati online, per confronti coerenti.
+- Suggerimenti basati sui guadagni marginali del mazzo effettivo, non sulla
+  sola forza individuale della carta; le combo complete in cache sono
+  protette, l'affinità EDHREC (se in cache) risolve i pari merito.
+- Sinergia e saltness locali /10: statistiche del mazzo, statistiche
+  aggregate e grafici, ordinamento, analisi desktop e Rule 0.
+- Saltness non è un punteggio EDHREC, né contribuisce direttamente al power.
+  Tutti i valori sono stime euristiche; possono cambiare rispetto alla 4.32.
+- Nessuna migrazione manuale del database.
 
 NOVITÀ 4.32
 - Bracket suggerito aggiornato automaticamente in background all'apertura

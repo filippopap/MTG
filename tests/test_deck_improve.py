@@ -30,3 +30,8 @@ class ImproveTests(unittest.TestCase):
         self.assertEqual(len(rows),2)
         self.assertEqual(len({r["cut"]["id"] for r in rows}),2)
         self.assertEqual(len({r["add"]["id"] for r in rows}),2)
+    def test_known_combo_is_protected(self):
+        remote={"status":"ok","combos":[{"uses":[{"name":"Cut"},{"name":"Leader"}],"templates":[]}]}
+        r=suggest(self.entries,[self.add],"Maybeboard",remote=remote)
+        self.assertEqual(r["suggestions"],[])
+        self.assertEqual(r["protected_combo_cards"],1)

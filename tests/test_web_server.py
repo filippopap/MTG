@@ -189,6 +189,43 @@ class WebTests(unittest.TestCase):
         self.assertEqual(a.put(f"/api/decks/{c}/entries",json={"card_id":"g","zone":"Mazzo","quantity":1},headers=headers).status_code,200)
         self.assertEqual(b.post(f"/api/decks/{c}/undo",json={},headers=headers).status_code,400)
         self.assertEqual(a.post(f"/api/decks/{c}/undo",json={},headers=headers).status_code,200)
+    def test_apply_multiple_swaps_atomic_preview_and_undo(self):
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Batch","format":"Commander"}).get_json()["id"]
+        land=legal("forest","Forest","Basic Land — Forest","G")
+        a=legal("a","Weak A","Creature","G");b=legal("b","Weak B","Creature","G")
+        x=legal("x","Draw A","Sorcery","G","Draw two cards.");y=legal("y","Draw B","Sorcery","G","Draw two cards.")
+        self.db.upsert([land,a,b,x,y]);self.db.add_many(did,[("cmd","Comandante",1),("forest","Mazzo",97),("a","Mazzo",1),("b","Mazzo",1),("x","Maybeboard",1),("y","Maybeboard",1)])
+        url=f"/api/decks/{did}"
+        result=self.req("POST",url+"/improve",{"source":"Maybeboard"}).get_json()
+        self.assertEqual(len(result["suggestions"]),2)
+        swaps=[{"add_id":r["add"]["id"],"cut_id":r["cut"]["id"]} for r in result["suggestions"]]
+        body={"source":"Maybeboard","revision":result["revision"],"swaps":swaps}
+        initial=self.req("GET",url).get_json()
+        preview=self.req("POST",url+"/improve/preview",body)
+        self.assertEqual(preview.status_code,200,preview.get_json())
+        p=preview.get_json();self.assertTrue(p["improves"]);self.assertEqual(p["count"],2)
+        self.assertEqual(p["before"]["value"],initial["analysis"]["power"])
+        self.assertEqual(self.req("GET",url).get_json()["entries"],initial["entries"])
+        bad={**body,"swaps":[swaps[0],swaps[0]]}
+        self.assertEqual(self.req("POST",url+"/improve/preview",bad).status_code,400)
+        self.assertEqual(self.req("POST",url+"/improve/apply-batch",{**body,"preview_token":"0"*64}).status_code,400)
+        self.assertEqual(self.req("GET",url).get_json()["entries"],initial["entries"])
+        valid={**body,"preview_token":p["preview_token"]}
+        applied=self.req("POST",url+"/improve/apply-batch",valid)
+        self.assertEqual(applied.status_code,200,applied.get_json())
+        d=applied.get_json()
+        self.assertEqual(d["analysis"]["power"],p["after"]["value"])
+        self.assertEqual(d["analysis"]["synergy"],p["after"]["synergy"])
+        self.assertEqual(d["analysis"]["saltness"],p["after"]["saltness"])
+        self.assertEqual(self.req("POST",url+"/improve/apply-batch",valid).status_code,400)
+        personal=self.client.get("/api/decks",params={"personal_stats":True}).get_json()["statistics"]
+        self.assertEqual(personal["average_synergy"],p["after"]["synergy"])
+        self.assertEqual(personal["average_saltness"],p["after"]["saltness"])
+        undo=self.req("POST",url+"/undo",{}).get_json()
+        self.assertEqual(undo["entries"],initial["entries"])
+        self.assertEqual(undo["analysis"]["power"],p["before"]["value"])
+
     def test_folders_and_collection_export(self):
         self.assertNotEqual(self.client.get("/api/collection/export").status_code,200)
         common=self.req("POST","/api/folders",{"name":"Community"}).get_json()["id"]
@@ -245,7 +282,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.32.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.33.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

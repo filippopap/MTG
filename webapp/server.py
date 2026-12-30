@@ -23,7 +23,7 @@ from core.layout import group_entries, grouped_payload, load_layout, save_layout
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
 from services.card_research import research,cardtrader_link,search_cards
 from shared.card_display import marketplace_links
-from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
+from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, edhrec_slug_candidates, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
 from practice.match import PracticeMatch, MAX_GHOSTS, PUBLIC_ZONES
 from practice.persistence import SaveStore
@@ -38,7 +38,7 @@ from services import brackets as bracket_service
 from services.auto_bracket import AutoBracket
 from services.rule0 import render_rule0
 from services.moxfield import fetch_deck,MAX_ROWS
-from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,SOURCES as IMPROVE_SOURCES
+from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,simulate as simulate_swaps,protected_combo_cards,SOURCES as IMPROVE_SOURCES
 from core.version import VERSION
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
@@ -78,6 +78,9 @@ class VisibilityForm(BaseModel):public:bool
 class DeclaredBracketForm(BaseModel):value:int|None=Field(ge=1,le=5,strict=True)
 class ImproveForm(BaseModel):source:str
 class ImproveApply(ImproveForm):add_id:str;cut_id:str;revision:str=Field(max_length=64)
+class SwapChoice(BaseModel):add_id:str=Field(min_length=1,max_length=128);cut_id:str=Field(min_length=1,max_length=128)
+class ImproveBatch(ImproveForm):revision:str=Field(min_length=64,max_length=64);swaps:list[SwapChoice]=Field(min_length=1,max_length=15)
+class ImproveBatchApply(ImproveBatch):preview_token:str=Field(min_length=64,max_length=64)
 class MoxfieldForm(BaseModel):url:str=Field(max_length=1000)
 class NewListForm(DeckForm):text:str=Field(min_length=1,max_length=150000)
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
@@ -455,7 +458,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if stats_format:check_fmt(stats_format)
         if stats_folder not in ("all","none") and not stats_folder.isdigit():raise ValueError("Cartella non valida.")
         mapping=folders.mapping()
-        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];power_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0
+        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];synergies=[];saltnesses=[];power_distribution=Counter();synergy_distribution=Counter();salt_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0
         for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
@@ -481,6 +484,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
                     b=bracket_service.details(db,d["id"],e,d["format"],remote)
                     item["assessment"]["brackets"]=b
+                    item["assessment"]["synergy"]=a["synergy"] if legality["status"]=="legal" else None
+                    item["assessment"]["saltness"]=a["saltness"] if legality["status"]=="legal" else None
                     item["assessment"]["bracket_auto"]=auto.status(d["id"],e)
                     if included:
                         for k in distributions:
@@ -490,11 +495,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     if included and legality["status"]=="legal":brackets[str(a["bracket"])]+=1
                     if included and item["assessment"]["power"] is not None:
                         power=item["assessment"]["power"];powers.append(power);power_distribution[str(min(10,int(power)))]+=1
+                        if a["synergy"] is not None:synergies.append(a["synergy"]);synergy_distribution[str(min(10,int(a["synergy"])))]+=1
+                        if a["saltness"] is not None:saltnesses.append(a["saltness"]);salt_distribution[str(min(10,int(a["saltness"])))]+=1
                 else:item["assessment"]=None
             rows.append(item)
         visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
-        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"average_synergy":round(sum(synergies)/len(synergies),2) if synergies else None,"average_saltness":round(sum(saltnesses)/len(saltnesses),2) if saltnesses else None,"synergy_distribution":dict(synergy_distribution),"salt_distribution":dict(salt_distribution),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
     @register(app,"POST","/api/folders",status=201)
     def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
     @register(app,"PUT","/api/folders/{fid}")
@@ -701,7 +708,18 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     chunk=ids[n:n+300]
                     candidates.extend(json.loads(r["data"]) for r in db.rows("SELECT data FROM cards WHERE id IN ("+",".join("?" for _ in chunk)+")",chunk))
             else:candidates=[c for c,z,q in entries if z==data.source]
-            result=suggest_swaps(entries,candidates,data.source,owned)
+            # Cache-only external synergy signals, never a request per candidate.
+            remote=spellbook.cached(entries,allow_stale=True)
+            affinity={}
+            for slug in edhrec_slug_candidates([c for c,z,q in entries if z=="Comandante"]):
+                cached=edhrec.read("deckstats_"+slug+".json")
+                if not cached:continue
+                try:
+                    parsed,_,_=parse_edhrec(cached["data"])
+                    affinity={k:v["synergy"] for k,v in parsed.items() if isinstance(v.get("synergy"),(int,float)) and -100<=v["synergy"]<=100}
+                except (KeyError,ValueError,TypeError,AttributeError):continue
+                if affinity:break
+            result=suggest_swaps(entries,candidates,data.source,owned,remote,affinity)
             settings=load_layout(prefs());counts=store().counts() if g.account else {}
             # Use exactly the editor's grouping and sorting, including added cards.
             choices={c["id"]:c for c in candidates}
@@ -716,6 +734,37 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             grouped=grouped_payload({i:(e["card"],"Mazzo",e["quantity"]) for i,e in rows.items()},settings)
             return {**result,"revision":revision,"source":data.source,"scanned":len(candidates),"available":len(owned) if owned is not None else len(candidates),"preview":{"rows":list(rows.values()),"groups":grouped,"layout":settings,"columns":layout_columns("editor")}}
         finally:improve_lock.release()
+    def batch_analysis(con,did,data):
+        d=deck(did,True)
+        if d["format"]!="Commander" or data.source not in IMPROVE_SOURCES:raise ValueError("Origine o formato non validi.")
+        if data.source=="Collezione":require_account()
+        if improvement_revision(con,did)!=data.revision:raise ValueError("Il mazzo è cambiato: ricalcola i suggerimenti.")
+        entries=db.deck_entries(did)
+        pairs=[(card(x.add_id),card(x.cut_id)) for x in data.swaps]
+        protected=protected_combo_cards(entries,spellbook.cached(entries,allow_stale=True))
+        if any(cut["id"] in protected for _,cut in pairs):raise ValueError("È stata rilevata una combo completa con una carta da tagliare: ricalcola le proposte.")
+        candidate,summary=simulate_swaps(entries,pairs,data.source,store().counts() if data.source=="Collezione" else None)
+        token=hashlib.sha256(json.dumps({"revision":data.revision,"source":data.source,"pairs":[(x.add_id,x.cut_id) for x in data.swaps],"summary":summary},sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+        return candidate,{**summary,"preview_token":token}
+    @register(app,"POST","/api/decks/{did}/improve/preview")
+    def preview_improvements(did:int,data:ImproveBatch):
+        with lock,db.connect() as con:
+            _,summary=batch_analysis(con,did,data)
+            return summary
+    @register(app,"POST","/api/decks/{did}/improve/apply-batch")
+    def apply_improvements(did:int,data:ImproveBatchApply):
+        with lock:
+            with db.connect() as con:
+                con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
+                candidate,summary=batch_analysis(con,did,data)
+                if data.preview_token!=summary["preview_token"]:raise ValueError("La simulazione è cambiata: aggiorna l'anteprima.")
+                if not summary["improves"]:raise ValueError("La selezione complessiva non migliora la stima locale.")
+                con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
+                con.executemany("INSERT INTO entries VALUES(?,?,?,?)",[(did,c["id"],z,q) for c,z,q in candidate])
+                con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                revision_save(con,did,"Migliora mazzo (multiplo)",before)
+                record(con,did,"Migliora mazzo (multiplo)",f'{len(data.swaps)} scambi · stima {summary["before"]["value"]} → {summary["after"]["value"]} · '+", ".join(f"{p.cut_id} → {p.add_id}" for p in data.swaps))
+            return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/improve/apply")
     def apply_improvement(did:int,data:ImproveApply):
         with lock:
@@ -890,10 +939,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return edh_columns(data.mode)
     @register(app,"GET","/api/decks/{did}/statistics")
     def statistics(did:int,scope:str="Deck"):
-        deck(did);entries=db.deck_entries(did)
+        d=deck(did);entries=db.deck_entries(did)
         if scope not in ("Deck","Tutte le zone",*ZONES):raise ValueError("Zona non valida.")
         selected=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
-        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected)}
+        a=evaluate(entries,d["format"])
+        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","synergy","saltness","model_version","themes","salt_reasons")} if a else None}
     @register(app,"GET","/api/decks/{did}/edhrec")
     def recommendations(did:int,force:bool=False):
         d=deck(did);e=db.deck_entries(did);cmd=[c for c,z,q in e if z=="Comandante" for _ in range(q)]

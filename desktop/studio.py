@@ -742,7 +742,7 @@ class Studio(tk.Tk):
             if auto["state"]=="pending":self.watch_auto_bracket(self.deck,cards)
             self.assessment.pack(fill="x",pady=(0,5),after=self.stats)
             b=bracket_service.details(self.db,self.deck,cards,d["format"],self.spellbook.cached(cards,allow_stale=True))
-            self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
+            self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Sinergia {a['synergy']}/10 · Salt {a['saltness']}/10  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
             if auto["state"]=="pending":self.assessment_label["text"]+=" · Aggiornamento bracket…"
             elif auto["state"]=="failed":self.assessment_label["text"]+=" · Bracket online non disponibile"
             scores=self.power_scores.output(self.deck,cards)

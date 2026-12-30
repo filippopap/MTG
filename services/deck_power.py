@@ -1,6 +1,7 @@
 """Shared Commander deck assessment. The score is a transparent local heuristic,
 not an official rating. Bracket rules snapshot: Wizards, 14 December 2026."""
 from collections import Counter
+from services.power_model import measure
 import hashlib,json,re,time,urllib.request,urllib.parse,uuid,threading
 from core.collection_data import norm,commander_group_valid,identity,copy_limit
 
@@ -121,7 +122,7 @@ def evaluate(entries,fmt,remote=None):
     count=sum(q for _,_,q in chosen)
     quantities=Counter()
     for c,z,q in chosen:quantities[c["id"]]+=q
-    tally=Counter();gc=[];fast=[];extra=[];denial=[];banned=[];mv=0;nonland=0
+    gc=[];fast=[];extra=[];denial=[];banned=[]
     for c,z,q in chosen:
         keys=card_keys(c);name=c["name"];oracle=(c.get("oracle") or "").lower();head=c.get("type","").split(" // ")[0].split(" — ")[0]
         if keys&GC:gc.extend([name]*q)
@@ -129,12 +130,6 @@ def evaluate(entries,fmt,remote=None):
         if c.get("legalities",{}).get("commander") in ("banned","not_legal"):banned.append(name)
         if re.search(r"take (?:an|one|two|three|\d+) extra turns?",oracle):extra.append(name)
         if re.search(r"destroy all lands|destroy all nonbasic lands|each player sacrifices (?:all|their) lands|lands? (?:don't|do not|can't|cannot) untap",oracle):denial.append(name)
-        if "Land" in head:continue
-        nonland+=q;mv+=q*float(c.get("cmc") or 0)
-        if re.search(r"add \{|search your library for (?:up to [^,]+ )?(?:a |an |two |any number of )?(?:basic |snow )?land|create [^.]*treasure token|costs? [^.]*less to cast",oracle):tally["ramp"]+=q
-        if re.search(r"\bdraw (?:a|one|two|three|four|five|x|\d+) cards?\b",oracle):tally["draw"]+=q
-        if re.search(r"counter target|destroy target|exile target|return target [^.]*to (?:its|their) owner's hand|destroy all|exile all",oracle):tally["interaction"]+=q
-        if re.search(r"search your library for",oracle) and not re.search(r"search your library for [^.]*\bland cards?\b",oracle):tally["tutors"]+=q
     remote=remote or {};combos=remote.get("combos",[]);signals=remote.get("signals",{})
     pairs=[v for v in combos if sum(int(u.get("quantity",1)) for u in v["uses"])==2 and not v.get("templates")]
     n=2;reasons=[]
@@ -147,7 +142,6 @@ def evaluate(entries,fmt,remote=None):
     if len(gc)>6 or len(fast)>3 or denial or any(signals.get(k) for k in ("massLandDenialCards","massLandDenialTemplates","massLandDenialCombos")):
         n=5
         if denial or any(signals.get(k) for k in ("massLandDenialCards","massLandDenialTemplates","massLandDenialCombos")):reasons.append("Possibile mass land denial")
-    avg=mv/max(1,nonland)
     complete=count==100 and commander_group_valid(commanders)
     illegal_identity=[c["name"] for c,z,q in chosen if commander_group_valid(commanders) and not set(c.get("colors","")).issubset(set(identity(commanders)))]
     excess=[c["name"] for c,z,q in chosen if quantities[c["id"]]>copy_limit(c,"Commander")]
@@ -157,5 +151,11 @@ def evaluate(entries,fmt,remote=None):
     if illegal_identity:warnings.append("Identità colore non compatibile: "+", ".join(illegal_identity))
     if excess:warnings.append("Limite copie superato: "+", ".join(dict.fromkeys(excess)))
     if banned:warnings.append("Carte non legali: "+", ".join(banned))
-    parts={"Base":2,"Ramp":round(min(tally["ramp"]/10,1)*1.35,2),"Pescata":round(min(tally["draw"]/10,1)*1.25,2),"Interazione":round(min(tally["interaction"]/10,1)*1.1,2),"Tutor":round(min(tally["tutors"]/6,1)*1.0,2),"Curva":round(max(0,min((5-avg)/3,1))*.8,2),"Game Changer":round(min(len(gc)/6,1)*1.4,2),"Combo":round(min(len(pairs)/3,1)*1.1,2)}
-    return dict(power=round(min(10,sum(parts.values())),1) if complete and legal else None,warnings=warnings,components=parts,counts={k:tally[k] for k in ("ramp","draw","interaction","tutors")},complete=complete,bracket=n,bracket_name=BRACKETS[n],reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,combos=combo_display(combos,entries),combo_status=remote.get("status","pending"),error=remote.get("error"),bracket_note=remote.get("bracket_note"),date=RULES_DATE,method="Stima 1–10 locale: ramp, pescata, interazione, tutor, curva, Game Changer e combo note. Non è un punteggio ufficiale. Il bracket è un'indicazione prudenziale basata sui segnali rilevati, non una certificazione: intenzione, velocità e piano di gioco richiedono verifica; Exhibition è una scelta tematica.")
+    model=measure(entries)
+    valid=complete and legal
+    return dict(power=model["value"] if valid else None,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
+                model_version=model["model_version"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],
+                warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],
+                reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,
+                combos=combo_display(combos,entries),combo_status=remote.get("status","pending"),error=remote.get("error"),bracket_note=remote.get("bracket_note"),date=RULES_DATE,
+                method="Modello locale 2.0 (1–10): mana effettivo, curva, qualità di ramp, vantaggio carte, interazione, tutor, protezione, resilienza, chiusure, impatto e sinergia fra enablers/payoff e comandante. Saltness 0–10 separata: effetti potenzialmente frustranti rilevati dal testo, non score EDHREC. Il power resta indipendente dalle combo online per rendere confrontabili tutte le simulazioni. Non è un punteggio ufficiale né una probabilità di vittoria; bracket e sinergie richiedono verifica di gioco.")

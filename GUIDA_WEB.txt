@@ -623,3 +623,31 @@ Ogni carta partecipa al massimo a uno scambio proposto; non è una
 garanzia di ottimo globale. Gli incrementi del power sono stime
 individuali, non cumulabili: dopo aver applicato uno scambio le proposte
 sono ricalcolate. Scartare una proposta non modifica il mazzo.
+
+
+4.33 — Migliora mazzo
+Clicca la spunta su ogni proposta per selezionare lo scambio (su aggiunta o
+taglio è lo stesso scambio). Accetta tutti seleziona le proposte rimaste,
+Rifiuta tutti le scarta. Nessuna modifica fino a Conferma. Il server
+ricostruisce la lista selezionata e valuta simultaneamente Power, Sinergia
+e Saltness; non somma i delta individuali. Se il risultato non migliora
+il Power locale, la conferma è disabilitata. La conferma è atomica,
+verifica revisione e anteprima, e genera una singola azione Undo/Redo.
+Una carta partecipa al massimo a uno scambio; le terre sono escluse.
+Se disponibili, le combo complete già in cache sono protette dai tagli
+e la sinergia EDHREC del comandante (cache) è usata come discriminante
+a parità di incremento locale; nessuna interrogazione per ogni carta.
+
+Power locale v2.0, Commander, 1–10: Base 1; Mana 1.2; Ramp 1;
+Pescata 1; Interazione 1; Tutor 0.5; Protezione 0.5; Resilienza 0.5;
+Chiusura 0.8; Sinergia 1.7; Efficienza 0.5; Impatto 0.3.
+Ruoli pesati per valore di mana e segnali testuali; rendimenti decrescenti
+per non premiare soltanto l'accumulo di ramp/pescata. Temi direzionali
+(abilitatrici e payoff distinti) e affinità con il comandante.
+Sinergia 0–10: copertura dei collegamenti fra carte e con il comandante.
+Saltness 0–10: intensità delle restrizioni, blocchi, turni extra,
+rimozioni di massa, furti e altri effetti potenzialmente frustranti,
+con saturazione non lineare; non è il voto EDHREC e non aumenta il power.
+Nessuna stima garantisce una combo, un turno di vittoria o una percentuale
+di vittoria. I risultati online/Bracket restano separati. Statistiche
+aggregate limitate ai Commander legali e filtrabili per cartella/formato.

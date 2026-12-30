@@ -55,9 +55,12 @@ def main():
                 dialog.locator(".swap-explanation").get_by_role("button",name="Scarta proposta").click()
                 expect(dialog.locator(".compact-card-row.swap-cut")).to_have_count(1)
                 expect(dialog.locator(".compact-card-row.swap-add")).to_have_count(1)
+                dialog.locator(".compact-card-row.swap-add").first.get_by_role("button",name="Seleziona scambio").click()
+                confirm=dialog.get_by_role("button",name="Conferma 1 scambi")
+                expect(confirm).to_be_enabled(timeout=12000)
                 p.once("dialog",lambda d:d.accept())
-                dialog.locator(".compact-card-row.swap-add").first.get_by_role("button",name="Applica questo scambio").click()
-                expect(p.get_by_role("status").filter(has_text="Scambio applicato")).to_be_visible(timeout=12000)
+                confirm.click()
+                expect(p.get_by_role("status").filter(has_text="1 scambi applicati")).to_be_visible(timeout=12000)
                 assert not errors,errors
                 browser.close()
         finally:
