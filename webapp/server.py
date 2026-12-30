@@ -1,7 +1,7 @@
 """Account-aware web companion sharing the desktop SQLite catalog and owner data."""
 from __future__ import annotations
 import re, argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
-from collections import defaultdict, deque
+from collections import defaultdict, deque, Counter
 import atexit,sys,shutil,tempfile
 from io import BytesIO
 from pathlib import Path
@@ -9,6 +9,7 @@ from flask import Flask, Request, request, g, jsonify, send_file, send_from_dire
 from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
 from webapp.accounts import Preferences,AccountCollection,username
 from core.deck_folders import DeckFolders
+from core.deck_legality import validate_deck
 from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
@@ -345,7 +346,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def set_pref(data:ViewForm):
         get_pref(data.section)
         view=data.view if data.section in ("dashboard","deck-search","my-decks") else normalize_view(data.view)
-        if view not in (("Griglia","Elenco") if data.section in ("dashboard","deck-search","my-decks") else CHOICES["view"]):raise ValueError("Vista non valida.")
+        if view not in (("Griglia","Elenco","Elenco compatto") if data.section=="my-decks" else ("Griglia","Elenco") if data.section in ("dashboard","deck-search") else CHOICES["view"]):raise ValueError("Vista non valida.")
         prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,view))
         return {"view":view}
     @register(app,"GET","/api/practice/display")
@@ -396,7 +397,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         for zone in ZONES:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings)
-        return {**d,"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
+        return {**d,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,"owned":owned.get(c["id"],0) if g.account else None} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":load_layout(prefs()),"columns":layout_columns("editor")}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/server/status")
@@ -429,17 +430,35 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 threading.Thread(target=run,daemon=True).start()
         return catalog_status()
     @register(app,"GET","/api/decks")
-    def decks():
-        rows=[]
+    def decks(personal_stats:bool=False):
+        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];public_count=private_count=illegal_count=0
         for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
             cmd=next((c for c,z,q in e if z=="Comandante"),None)
             art=(cmd.get("images") or [None])[0] if cmd else None
-            rows.append({**dict(d),"commander_art":art,"cards":sum(q for _,_,q in chosen),"commanders":[c["name"] for c,z,q in e if z=="Comandante"],"value":priced(chosen)})
+            item={**dict(d),"commander_art":art,"cards":sum(q for _,_,q in chosen),"commanders":[c["name"] for c,z,q in e if z=="Comandante"],"value":priced(chosen)}
+            if personal_stats and d["personal"]:
+                unique.update(c["id"] for c,z,q in chosen)
+                cmd_cards=[c for c,z,q in chosen if z=="Comandante"]
+                colors=identity(cmd_cards if cmd_cards and d["format"] in ("Commander","Brawl") else [c for c,z,q in chosen])
+                item["colors"]=colors;item["color_known"]=bool(chosen)
+                ident=colors or ("C" if chosen else "?")
+                identities[ident]+=1
+                for symbol in colors or ident:color_counts[symbol]+=1
+                item["legality"]=legality=validate_deck(e,d["format"])
+                public_count+=int(d["public"]);private_count+=int(not d["public"])
+                illegal_count+=int(legality["status"]=="illegal")
+                a=evaluate(e,d["format"],spellbook.cached(e)) if d["format"]=="Commander" else None
+                if a:
+                    item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
+                    if legality["status"]=="legal":brackets[str(a["bracket"])]+=1
+                    if item["assessment"]["power"] is not None:powers.append(item["assessment"]["power"])
+                else:item["assessment"]=None
+            rows.append(item)
         mapping=folders.mapping();visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
-        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None}
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"power_count":len(powers),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
     @register(app,"POST","/api/folders",status=201)
     def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
     @register(app,"PUT","/api/folders/{fid}")
@@ -684,7 +703,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         require_account();response=send_file(BytesIO(export_manabox(db,scope()).encode("utf-8-sig")),mimetype="text/csv",as_attachment=True,download_name="collezione_manabox.csv");response.headers["Cache-Control"]="private, no-store";return response
     @register(app,"POST","/api/collection")
     def add_collection(data:CollectionForm):
-        require_account();c=card(data.card_id);store().add([(c,printing_metadata(c,data.quantity))]);return {"ok":True}
+        require_account();c=card(data.card_id);inventory=store();inventory.add([(c,printing_metadata(c,data.quantity))]);return {"ok":True,"owned":inventory.counts().get(c["id"],0)}
     @register(app,"GET","/api/collection/{cid}/lots")
     def lots(cid:str):
         require_account();card(cid);return [{"id":i,"details":m,"quantity":q} for i,m,q in store().lots(cid)]

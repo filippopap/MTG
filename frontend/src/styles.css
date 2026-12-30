@@ -319,3 +319,26 @@ studio-practice[hidden]{display:none!important}
 .deck-owner-meta strong{color:inherit;font-weight:600;overflow-wrap:anywhere}
 .deck-list-mode .deck-owner-meta{padding:4px 8px;flex:0 1 190px;min-width:0;border-bottom:0}
 @media(max-width:700px){.deck-list-mode .deck-owner-meta{flex:1 1 100%;padding:4px}}
+
+/* Personal deck browser: collapsed folders, compact rows, overview */
+.my-decks-tabs{margin-bottom:12px}
+.folder-tiles{margin-bottom:12px}
+.folder-tile{display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:0;padding:4px}
+.folder-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0;border:0;background:transparent;color:inherit;text-align:left;padding:14px}
+.folder-open strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.folder-open small{white-space:nowrap;color:#aabdc8}.folder-symbol{font-size:24px}.folder-open:hover{background:#ffffff09}.folder-open:focus-visible{outline:2px solid var(--accent)}
+.compact-folders .folder-open{padding:5px 8px}.compact-folders .folder-symbol{font-size:17px}
+.folder-breadcrumb{margin-bottom:10px}
+.my-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin-bottom:12px}
+.my-stat-grid h3{font-size:16px;margin:0 0 8px}
+.my-decks-statistics .metric-strip{flex-wrap:wrap}
+.compact-deck-list{display:flex;flex-direction:column;gap:3px}
+.compact-deck-row{display:flex;align-items:center;gap:8px;padding:3px 6px;min-height:32px;font-size:12px;min-width:0}
+.compact-deck-name{display:flex;align-items:baseline;gap:6px;flex:1 1 200px;min-width:100px;border:0;background:transparent;color:inherit;padding:2px;text-align:left;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.compact-deck-name small{font-weight:400;color:#b1bfcb;overflow:hidden;text-overflow:ellipsis}
+.compact-deck-format,.compact-deck-cards,.compact-deck-price,.compact-deck-rating{white-space:nowrap;flex-shrink:0}.compact-deck-format{min-width:64px}.compact-deck-price{min-width:58px;text-align:right}
+.compact-deck-rating{color:#c6d9e3;min-width:76px;text-align:center}.compact-external{display:flex;flex-wrap:wrap;gap:5px;color:#c6d9e3}
+.visibility-pill{border:1px solid var(--deck-edge);border-radius:4px;background:transparent;color:var(--deck-label);font-size:12px;padding:3px 6px;white-space:nowrap}
+.illegal-deck-label{border:1px solid #ad6d56;border-radius:4px;background:#572f2f;color:#ffd2be;font-weight:600;font-size:11px;padding:3px 5px;text-align:center}
+.deck-local-assessment{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:6px 12px;color:#bed3d9}
+@media(max-width:850px){.compact-deck-row{flex-wrap:wrap;gap:4px}.compact-deck-name{flex:1 1 100%;white-space:normal}.compact-deck-format,.compact-deck-cards,.compact-deck-price,.compact-deck-rating{min-width:0}.compact-deck-row .action-dots{margin-left:auto}}
+@media(pointer:coarse){.compact-deck-row{min-height:40px}.compact-deck-row .action-dots,.visibility-pill{min-height:32px}}

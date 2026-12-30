@@ -1,4 +1,4 @@
-import {Component,inject,ViewChild,TemplateRef,OnInit,OnDestroy} from '@angular/core';
+import {Component,inject,ViewChild,TemplateRef,OnInit,OnDestroy,effect,untracked} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {Studio,params,VIEWS,listValue} from './state';
@@ -18,6 +18,8 @@ import {SearchDialog,ImportDialog} from './dialogs';
 export class Collection implements OnInit,OnDestroy{
  ui=inject(Studio);query='';view='Elenco dettagliato';views=VIEWS;rows:any[]=[];next:number|null=null;status='Caricamento…';pending=false;seq=0;loadingAll=false;refreshing=false;activeQuery='';private stats:any[]=[];get columns(){return ['#0','Nome','Tipo',...(this.ui.auth()?['Possedute']:[]),'Cardmarket €','Game Changer']};rankQ='';rankOwned=true;rankView='Elenco dettagliato';rankRows:any[]=[];rankStatus='';rankNext:number|null=null;rankCols=['Nome','Identità','Mazzi','Tag','Fonte','Cardmarket €'];
  @ViewChild('importTpl') importTpl!:TemplateRef<any>;@ViewChild('lotTpl') lotTpl!:TemplateRef<any>;@ViewChild('rankingTpl') rankingTpl!:TemplateRef<any>;
+ private lastCollectionRevision=this.ui.collectionRevision();
+ constructor(){effect(()=>{const revision=this.ui.collectionRevision();if(revision!==this.lastCollectionRevision){this.lastCollectionRevision=revision;untracked(()=>this.load())}})}
  ngOnInit(){this.rankOwned=this.ui.auth();this.ui.run(async()=>{this.view=await this.ui.getView("collection",this.view);this.rankView=await this.ui.getView("ranking",this.rankView)});this.load()}
  ngOnDestroy(){this.seq++;this.loadingAll=false}
  get value(){return listValue(this.rows.map(e=>({...e,card:this.ui.currentCard(e.card)})),this.ui.auth()?'owned':'single')}

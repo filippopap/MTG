@@ -47,6 +47,29 @@ class WebTests(unittest.TestCase):
         self.assertEqual(cm.status_code,201);c=guest.get(f"/api/decks/{cm.get_json()['id']}").get_json()
         self.assertTrue(c["community"]);self.assertEqual(c["owner"],"Community");self.assertFalse(c["public"])
         self.assertNotIn("editor_key",c)
+    def test_personal_statistics_and_collection_add(self):
+        headers={"X-MTG-Request":"1"}
+        self.assertEqual(self.req("POST","/api/register",{"username":"alice","password":"long password 123"}).status_code,201)
+        land=legal("forest","Forest","Basic Land — Forest","G");self.db.upsert([land])
+        a=self.req("POST","/api/decks",{"name":"Green Deck","format":"Commander","public":True}).get_json()["id"]
+        b=self.req("POST","/api/decks",{"name":"Incomplete","format":"Commander"}).get_json()["id"]
+        self.db.add_many(a,[("cmd","Comandante",1),("forest","Mazzo",99)])
+        self.db.add_many(b,[("cmd","Comandante",1),("g","Mazzo",1)])
+        result=self.client.get("/api/decks",params={"personal_stats":True}).get_json()
+        stats=result["statistics"]
+        self.assertEqual((stats["public"],stats["private"],stats["unique"],stats["illegal"]),(1,1,3,1))
+        self.assertEqual(stats["colors"]["G"],2);self.assertEqual(stats["power_count"],1)
+        rows={r["id"]:r for r in result["decks"]}
+        self.assertEqual(rows[a]["legality"]["status"],"legal")
+        self.assertIsNotNone(rows[a]["assessment"]["power"])
+        self.assertEqual(rows[b]["legality"]["status"],"illegal")
+        self.assertEqual(self.req("PUT","/api/preferences",{"section":"my-decks","view":"Elenco compatto"}).status_code,200)
+        guest=self.app.test_client();shared=guest.get("/api/decks?personal_stats=true").get_json()
+        self.assertIsNone(shared["statistics"]);self.assertNotIn("assessment",shared["decks"][0])
+        added=self.req("POST","/api/collection",{"card_id":"g","quantity":2})
+        self.assertEqual(added.get_json()["owned"],2)
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":1}).get_json()["owned"],3)
+        self.assertEqual(guest.post("/api/collection",headers=headers,json={"card_id":"g","quantity":1}).status_code,403)
     def test_folders_and_collection_export(self):
         self.assertNotEqual(self.client.get("/api/collection/export").status_code,200)
         common=self.req("POST","/api/folders",{"name":"Community"}).get_json()["id"]
@@ -103,7 +126,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.28.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.29.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

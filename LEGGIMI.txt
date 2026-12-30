@@ -1,5 +1,12 @@
-MTG DECK STUDIO — versione 4.28
+MTG DECK STUDIO — versione 4.29
 ============================
+
+NOVITÀ 4.29
+- Ricerca carte e Dettagli/Ruling: aggiungi copie alla collezione personale.
+- I Miei Mazzi: cartelle chiuse e navigabili, elenco compatto, statistiche
+  aggregate e ordinamento per prezzo, bracket e Power.
+- Verifica locale di composizione e legalità, con dettaglio dei problemi.
+- Nessuna migrazione manuale del database.
 
 NOVITÀ 4.28
 - Ricerca mazzo: proprietario, ultima modifica e ricerca avanzata con

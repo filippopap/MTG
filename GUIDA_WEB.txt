@@ -542,3 +542,24 @@ Importazione Moxfield (Ricerca mazzo o I Miei Mazzi):
 - Il mazzo viene creato solo se tutte le carte sono risolte. Da account è
   privato per default e pubblicabile; da ospite è Community. La copia non
   è sincronizzata con Moxfield. Il formato non supportato diventa Casual.
+
+
+AGGIORNAMENTO 4.29
+Con login puoi aggiungere copie alla collezione da Ricerca carte e da
+Dettagli e ruling, indicando la quantità. Viene usata la stampa corrente
+nel catalogo locale; non sono aggiunti i token simulati.
+I Miei Mazzi mostra prima le cartelle chiuse, poi i mazzi sciolti. Apri
+una cartella con un click; Torna ai miei mazzi riporta alla radice.
+Vista Elenco compatto e ordinamento per prezzo, bracket e power.
+Statistiche: conteggi dei mazzi attualmente pubblici/privati, carte uniche
+nel Main + Commander (ID Oracle, senza duplicati), colori e combinazioni
+di identità, bracket indicativi e power locale, punteggi esterni salvati
+ancora validi. Nessun calcolo remoto automatico. Il power medio e la
+distribuzione bracket includono soltanto i Commander senza problemi
+di legalità rilevati. I punteggi non sono una certificazione ufficiale.
+Legalità: controllo locale del formato, dimensioni, carte vietate e
+limiti copie, comando e identità colore nei formati singleton. La
+Maybeboard è esclusa; la Sideboard di Commander/Brawl è trattata come
+zona di pianificazione, non parte del mazzo attivo. I requisiti specifici
+dei singoli Companion, le regole speciali e Rule 0 richiedono verifica
+manuale. Per dati mancanti: Legalità da verificare. Casual non verificato.
