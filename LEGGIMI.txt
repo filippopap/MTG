@@ -1133,3 +1133,24 @@ NOVITÀ VERSIONE 4.40 — FILTRI COMBO, BULK E POWER PROVVISORIO
   Zero combo rilevate da analisi riuscita non equivale a non analizzato.
   Media e distribuzioni nella dashboard distinguono i due gruppi.
   Il modello numerico 4.1 non cambia.
+
+NOVITÀ VERSIONE 4.41 — ANALISI MASSIVA E MODELLO 4.2
+- I Miei Mazzi: pulsante di aggiornamento di tutti i Commander legali
+  con Power locale provvisorio, anche nelle cartelle non aperte. Un
+  worker sequenziale sul server, indipendente dalla pagina aperta,
+  con avanzamento e conteggi aggiornati/falliti/saltati per account.
+  Esclusi Community, mazzi di altri utenti e liste senza punteggio.
+  Le richieste restano attive fino al riavvio del processo; nessuna
+  modifica al mazzo. Se una lista cambia durante l'analisi, è da ripetere.
+- Modello 4.2: il pilastro vittoria usa copertura complementare delle
+  chiusure autonome e delle combo, senza quote fisse per tipologia.
+  Rilevamento di chiusure alternative, libreria, veleno, danno, turni,
+  combattimento e grandi quantità di pedine. Ultimate pesate per
+  vulnerabilità, costo e supporto (proliferare, loyalty, extra attivazioni).
+  Le linee di combo distinte possono condividere il commander; duplicati
+  o linee senza nuovi componenti non vengono sommati.
+  Pure risorse infinite non equivalgono a una vittoria. Accesso alle
+  chiusure e compressione morbida della fascia alta; nessuna probabilità
+  di vittoria garantita. Dettaglio del pilastro in analisi.
+- La lista Jace allegata contiene nomi, non testo Oracle e risposte
+  Spellbook: il punteggio effettivo va ricalcolato nel catalogo reale.

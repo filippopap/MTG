@@ -5,8 +5,8 @@ from functools import lru_cache
 from collections import Counter,defaultdict
 import re,math
 
-VERSION="4.1"
-from services.combo_model import assess_combos,wincons
+VERSION="4.2"
+from services.combo_model import assess_combos,wincons,wincon_coverage
 THEMES={
  "STAP / abilità attivate":(r"\{t\}[^:\n]*:|\{q\}[^:\n]*:",r"untap (?:up to |any number of |all |each |another |target |[a-z]+)[^.\n]*(?:creature|permanent|artifact|land)|untap [^.\n]*you control|untap [^.\n]*during each other player",""),
  "TAP / inneschi":(r"(?<!un)\btap (?:target|another|an untapped|all|each) [^.\n]*(?:creature|permanent|artifact)|\{t\}[^:\n]*:",r"whenever [^.\n]*(?:becomes tapped|become tapped)|whenever you tap [^.\n]*",""),
@@ -302,9 +302,13 @@ def measure(entries,remote=None):
     interaction=.82*dscore(role["interaction"],10)+.18*dscore(role["protection"],5)
     complete,near,combo_score=assess_combos(entries,remote)
     wins=wincons(entries,complete)
-    direct=sum(w["certainty"]=="Esplicita" for w in wins)
-    potential=sum(w["certainty"]=="Potenziale" for w in wins)
-    finish=.28*dscore(role["win"],12)+.12*dscore(potential,6)+.12*dscore(direct,2)+.10*dscore(efficient_tutors,5)+.38*combo_score
+    standalone,route_count=wincon_coverage(wins)
+    access=max(capped(efficient_tutors,6),.65*capped(role["draw"],14))
+    # Standalone and combo closure are complementary routes, not mandatory
+    # fixed quotas. A strong noncombo strategy can score well on its own.
+    closure=1-(1-standalone)*(1-combo_score)
+    finish=closure*(.84+.16*access)
+    wincon_evaluation={"standalone":round(standalone*10,3),"combo":round(combo_score*10,3),"access":round(access*10,3),"coverage":round(closure*10,3),"routes":route_count,"score":round(finish*10,3)}
     decisive=max((c["efficiency"] for c in complete if c["decisive"]),default=0)
     # Ordinary early development and reliable casting contribute even without named accelerators.
     fast_bonus=.08*capped(fast_mana,6)
@@ -318,16 +322,17 @@ def measure(entries,remote=None):
     commander_factor=1 if commander_availability is None else .85+.15*min(1,commander_availability/.5)
     raw*=balance*commander_factor
     # Graduated competitive readiness: no mandatory fast-mana gate or threshold.
-    access=max(capped(efficient_tutors,6),.65*capped(role["draw"],14))
     disruption=capped(cheap_interaction,12)
-    plan=max(decisive,.45*capped(direct,2)+.20*capped(potential,5))
+    plan=max(decisive,.70*standalone,.78*combo_score)
     competitive=(.28*access+.23*speed+.22*disruption+.27*plan)*(.65+.35*min(access,disruption,plan))
     uncapped=1+6.2*raw**1.65+5.0*competitive**2
-    value=round(max(1,min(10,uncapped)),2)
+    # Smooth top-end only; avoid flattening efficient decks at exactly 10.
+    scaled=uncapped if uncapped<=8 else 8+2*(1-math.exp(-(uncapped-8)/2))
+    value=round(max(1,min(10,scaled)),2)
     # The parts are normalized sub-scores (0–10), not additive power points.
     parts={k:round(v*10,3) for k,v in pillars.items()}
     parts["Sinergia"]=synergy
     saltness=round(10*(1-math.exp(-sum(salt.values())/14)),2)
-    return {"value":value,"combo_evaluation":{"score":round(combo_score*10,2),"complete":complete,"near":near},"wincons":wins,"components":parts,"counts":{k:counts[k] for k in ("ramp","draw","interaction","tutors","protection","resilience","win")},
+    return {"value":value,"combo_evaluation":{"score":round(combo_score*10,2),"complete":complete,"near":near},"wincons":wins,"wincon_evaluation":wincon_evaluation,"components":parts,"counts":{k:counts[k] for k in ("ramp","draw","interaction","tutors","protection","resilience","win")},
             "synergy":synergy,"saltness":saltness,"themes":themes[:12],"affinity":affinity,"salt_reasons":[{"label":k,"weight":round(v,2)} for k,v in salt.most_common()],
             "model_version":VERSION,"pillars":parts,"score_factors":{"balance":round(balance,3),"commander_factor":round(commander_factor,3),"effective_speed":round(speed*10,2),"early_ramp":round(early_ramp,2),"fast_mana_contribution":round(fast_bonus*10,2),"uncapped":round(uncapped,2),"fast_mana":fast_mana,"competitive_readiness":round(competitive*100,1),"efficient_tutors":efficient_tutors,"cheap_interaction":cheap_interaction},"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if known else None,"on_time":round(100*ontime,1),"commander_availability":round(100*commander_availability,1) if commander_availability is not None else None,"land_quality":round(land_quality*100,1),"tapped_lands":round(tapped,1)}}

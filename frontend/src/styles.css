@@ -481,3 +481,7 @@ studio-practice[hidden]{display:none!important}
 .power-provisional{display:inline-block;color:#ffcf80!important;font-size:11px;font-weight:600;line-height:1.3}
 .combo-owned-filter{gap:10px;flex-wrap:wrap}
 .combo-owned-filter .form-check{font-size:13px}
+
+.spellbook-batch{margin-top:4px;flex-wrap:wrap}
+.spellbook-batch progress{accent-color:#6edbc0;max-width:180px;height:7px;min-width:80px}
+.spellbook-batch details{flex-basis:100%;font-size:12px}

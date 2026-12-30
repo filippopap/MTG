@@ -270,7 +270,7 @@ class AnalysisWindow(tk.Toplevel):
         a=self.a;v=self.scores["consistency"];external=self.scores["external"]
         def score(x,scale=10):return "—" if x is None else f"{x:g}/{scale:g}"
         self.score_rows["local"][0]["text"]=score(a["power"])+(" · Provvisorio" if a["power"] is not None and a["power_provisional"] else "")
-        self.score_rows["local"][3]["text"]=a["power_status"]+"\n"+a["method"]+f"\nSinergia: {a['synergy']} /10 · Saltness: {a['saltness']} /10\nTemi: "+", ".join(t["name"] for t in a["themes"])+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
+        self.score_rows["local"][3]["text"]=a["power_status"]+"\n"+a["method"]+f"\nChiusure autonome: {a['wincon_evaluation']['standalone']}/10 · Combo: {a['wincon_evaluation']['combo']}/10 · Accesso: {a['wincon_evaluation']['access']}/10"+f"\nSinergia: {a['synergy']} /10 · Saltness: {a['saltness']} /10\nTemi: "+", ".join(t["name"] for t in a["themes"])+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
         self.score_rows["consistency"][0]["text"]=score(v["value"])
         self.score_rows["consistency"][3]["text"]=v["method"]+f"\n2–4 terre: {v['opening_lands']}% · Ramp: {v['early_ramp']}% · Giocate: {v['early_play']}%"
         for k,name in PROVIDERS.items():

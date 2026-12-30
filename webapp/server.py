@@ -36,6 +36,7 @@ from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
 from services import brackets as bracket_service
 from services.auto_bracket import AutoBracket
+from services.batch_spellbook import BatchSpellbook
 from services.rule0 import render_rule0
 from services.moxfield import fetch_deck,MAX_ROWS
 from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,simulate as simulate_swaps,protected_combo_cards,SOURCES as IMPROVE_SOURCES
@@ -148,12 +149,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     preview=PreviewService(db.path.parent/"preview_cache",api,workers=profile.preview_workers)
     spellbook=Spellbook(db.path.parent/"spellbook_cache")
     auto=AutoBracket(spellbook,enabled=auto_bracket and os.environ.get("MTG_AUTO_BRACKET","1")!="0")
+    batch_spellbook=BatchSpellbook(db,spellbook)
     power_scores=PowerScores(db);saved_games=SaveStore(db)
     app=Flask(__name__,static_folder=None)
     app.config["MAX_CONTENT_LENGTH"]=MAX_BODY
     if allowed_hosts:app.config["TRUSTED_HOSTS"]=allowed_hosts
-    atexit.register(preview.shutdown);atexit.register(auto.shutdown)
+    atexit.register(preview.shutdown);atexit.register(auto.shutdown);atexit.register(batch_spellbook.shutdown)
     app.extensions["studio_auto_bracket"]=auto
+    app.extensions["studio_batch_spellbook"]=batch_spellbook
     app.extensions["studio_preview"]=preview
     lock=threading.RLock();auth_lock=threading.Lock();credential_lock=threading.Lock()
     auth_file=Path(auth_file) if auth_file is not None else db.path.parent/"web_auth.json"
@@ -576,6 +579,12 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
                     record(con,did,"Bracket dichiarato","Rimosso" if data.value is None else f"Bracket {data.value} confermato",True)
             return entries_payload(did)
+    @register(app,"GET","/api/spellbook/batch")
+    def spellbook_batch_status():
+        require_account();return batch_spellbook.status(scope())
+    @register(app,"POST","/api/spellbook/batch")
+    def spellbook_batch_start():
+        require_account();return batch_spellbook.start(scope())
     @register(app,"GET","/api/decks/{did}/analysis/status")
     def bracket_status(did:int):
         d=deck(did);entries=db.deck_entries(did)
@@ -973,7 +982,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if scope not in ("Deck","Tutte le zone",*ZONES):raise ValueError("Zona non valida.")
         selected=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
         a=evaluate(entries,d["format"],spellbook.cached(entries,allow_stale=True))
-        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","power_provisional","power_status","synergy","saltness","model_version","themes","salt_reasons","wincons","combo_evaluation")} if a else None}
+        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","power_provisional","power_status","synergy","saltness","model_version","themes","salt_reasons","wincons","wincon_evaluation","combo_evaluation")} if a else None}
     @register(app,"GET","/api/decks/{did}/edhrec")
     def recommendations(did:int,force:bool=False):
         d=deck(did);e=db.deck_entries(did);cmd=[c for c,z,q in e if z=="Comandante" for _ in range(q)]

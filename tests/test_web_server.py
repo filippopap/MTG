@@ -20,11 +20,51 @@ class WebTests(unittest.TestCase):
         self.api=Mock();self.app=create_app(self.db,credential("correct horse battery"),auto_bracket=False,api=self.api)
         self.app.test_client_class=TestClient;self.ctx=self.app.test_client();self.client=self.ctx.__enter__()
     def tearDown(self):
-        self.ctx.__exit__(None,None,None);self.app.extensions["studio_preview"].shutdown();self.temp.cleanup()
+        self.ctx.__exit__(None,None,None);self.app.extensions["studio_preview"].shutdown();batch=self.app.extensions["studio_batch_spellbook"];batch.shutdown();batch.thread.join(2) if batch.thread else None;self.temp.cleanup()
     def req(self,method,path,data=None):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_spellbook_batch_background_and_account_isolation(self):
+        import time,threading
+        from services.deck_power import Spellbook
+        self.assertEqual(self.req("POST","/api/spellbook/batch",{}).status_code,403)
+        self.login()
+        land=legal("land","Forest","Basic Land — Forest","G");self.db.upsert([land])
+        def make(name,qty=99):
+            did=self.req("POST","/api/decks",{"name":name,"format":"Commander","public":True}).get_json()["id"]
+            self.db.add_many(did,[("cmd","Comandante",1),("land","Mazzo",qty)])
+            return did
+        did=make("First");second=make("Second");bad=make("Incomplete",3)
+        other=self.app.test_client();headers={"X-MTG-Request":"1"}
+        self.assertEqual(other.post("/api/register",headers=headers,json={"username":"other-batch","password":"long password 123"}).status_code,201)
+        other_did=other.post("/api/decks",headers=headers,json={"name":"Foreign","format":"Commander","public":True}).get_json()["id"]
+        self.db.add_many(other_did,[("cmd","Comandante",1),("land","Mazzo",99)])
+        entered=threading.Event();release=threading.Event()
+        def post(self,endpoint,payload):
+            if endpoint=="find-my-combos":
+                entered.set();release.wait(3)
+                return {"results":{"included":[]}}
+            return {}
+        batch=self.app.extensions["studio_batch_spellbook"];batch.delay=.01
+        with patch.object(Spellbook,"post",post):
+            try:
+                response=self.req("POST","/api/spellbook/batch",{})
+                self.assertEqual(response.status_code,200);self.assertTrue(entered.wait(2))
+                status=self.client.get("/api/spellbook/batch").get_json()
+                self.assertEqual(status["state"],"running");self.assertEqual(status["total"],2)
+                self.assertEqual(other.get("/api/spellbook/batch").get_json()["state"],"idle")
+                self.assertEqual(self.req("POST","/api/spellbook/batch",{}).get_json()["started_at"],status["started_at"])
+            finally:release.set()
+            for _ in range(100):
+                r=self.client.get("/api/spellbook/batch").get_json()
+                if r["state"]=="done":break
+                time.sleep(.025)
+            self.assertEqual((r["total"],r["processed"],r["success"],r["failed"]), (2,2,2,0))
+            # Both identical lists share one cached analysis; after completion no eligible decks remain.
+            self.assertFalse(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["power_provisional"])
+            self.assertFalse(self.client.get(f"/api/decks/{second}").get_json()["analysis"]["power_provisional"])
+            self.assertIsNone(self.client.get(f"/api/decks/{bad}").get_json()["analysis"]["power"])
     def test_editor_ownership_opt_in(self):
         self.login()
         did=self.req("POST","/api/decks",{"name":"Ownership","format":"Commander"}).get_json()["id"]
@@ -392,7 +432,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.40.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.41.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

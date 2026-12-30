@@ -69,6 +69,46 @@ class ComboModelTest(unittest.TestCase):
                 a=evaluate(entries,"Commander",remote)
                 self.assertIsNotNone(a["power"]);self.assertEqual(a["power_provisional"],expected)
                 self.assertTrue(a["power_status"])
+    def test_overlap_distinct_routes_and_duplicate_variants(self):
+        c=legal("c","Piece C","Artifact","G",cmc=5)
+        b={**self.b,"cmc":6};a={**self.a,"cmc":6}
+        entries=[(self.cmd,"Comandante",1),(a,"Mazzo",1),(b,"Mazzo",1),(c,"Mazzo",1)]
+        def v(i,names,result="Win the game"):return {"id":i,"uses":[{"name":n} for n in names],"results":[result]}
+        first=v("first",["Leader","Piece A","Piece B"])
+        duplicate=v("duplicate",["Leader","Piece A","Piece B"])
+        alt=v("alt",["Leader","Piece A","Piece C"])
+        one=assess_combos(entries,{"combos":[first]})[2]
+        same=assess_combos(entries,{"combos":[first,duplicate]})[2]
+        two=assess_combos(entries,{"combos":[first,alt]})[2]
+        self.assertEqual(one,same);self.assertGreater(two,one);self.assertLess(two,1)
+        engine=v("engine",["Leader","Piece A","Piece B"],"Infinite mana")
+        self.assertLess(assess_combos(entries,{"combos":[engine]})[2],one)
+        turns=v("turns",["Leader","Piece A","Piece B"],"Infinite turns")
+        self.assertGreater(assess_combos(entries,{"combos":[turns]})[2],assess_combos(entries,{"combos":[engine]})[2])
+    def test_planeswalker_closures_context_and_alternative_paths(self):
+        from services.combo_model import wincons
+        def c(i,oracle,mv=5,typ="Legendary Planeswalker"):
+            return legal(i,i,typ,"G",oracle,cmc=mv)
+        walkers=[c("alt","−8: Each opponent who doesn't control a legendary creature or planeswalker loses the game."),
+                 c("mill","−12: Exile all cards from target player's library, then that player shuffles their hand into their library."),
+                 c("poison","−9: If target player has fewer than nine poison counters, they get a number of poison counters equal to the difference."),
+                 c("drain","+2: Each opponent loses 3 life and you gain 3 life."),
+                 c("tokens","−7: Create X 2/2 creature tokens."),
+                 c("neutral","+1: Draw a card.")]
+        supports=[c("support"+str(i),"Proliferate.",2,"Artifact") for i in range(5)]
+        base=[(self.cmd,"Comandante",1),(self.land,"Mazzo",36)]+[(x,"Mazzo",1) for x in walkers]
+        low=measure(base);high=measure(base+[(x,"Mazzo",1) for x in supports])
+        self.assertGreater(high["wincon_evaluation"]["standalone"],low["wincon_evaluation"]["standalone"])
+        self.assertGreater(high["components"]["Condizioni di vittoria"],4)
+        self.assertGreaterEqual(high["wincon_evaluation"]["routes"],5)
+        self.assertFalse(any("neutral" in w["card_ids"] for w in high["wincons"]))
+        self.assertTrue(any(w["label"]=="Vittoria alternativa" and w["loyalty_ultimate"] for w in high["wincons"]))
+        self.assertTrue(any(w["label"]=="Veleno" for w in high["wincons"]))
+        self.assertFalse(any(w["label"]=="Veleno" for w in wincons([(c("remove","Remove all poison counters from yourself."),"Mazzo",1)],[])))
+        combo={"id":"closure","uses":[{"name":"alt"},{"name":"support0"},{"name":"support1"}],"results":["Infinite damage"]}
+        combo_score=measure(base+[(x,"Mazzo",1) for x in supports],{"combos":[combo]})
+        self.assertGreater(combo_score["components"]["Condizioni di vittoria"],high["components"]["Condizioni di vittoria"])
+        print("Planeswalker synthetic standalone / with combo:",high["components"]["Condizioni di vittoria"],combo_score["components"]["Condizioni di vittoria"])
     def test_quality_and_templates(self):
         new=[*self.entries,(self.b,"Mazzo",1)]
         cheap=assess_combos(new,self.remote)[2]
@@ -119,6 +159,7 @@ class ComboModelTest(unittest.TestCase):
         self.assertGreater(results[0],6.4)
         self.assertEqual(results,sorted(results))
         self.assertLessEqual(max(b-a for a,b in zip(results,results[1:])),.4)
+        self.assertGreater(results[-1],results[0]);self.assertLess(results[-1],10)
         print("Fast mana recognition 0–6:",results)
 
     def test_strategy_speed_without_fast_mana(self):
