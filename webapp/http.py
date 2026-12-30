@@ -39,7 +39,11 @@ def register(app,method,path,status=200):
             except (ValidationError,ValueError,TypeError):
                 return jsonify(detail="Dati della richiesta non validi."),422
             result=func(**args)
-            if isinstance(result,(dict,list)):return jsonify(result),status
+            if isinstance(result,(dict,list)):
+                from core.card_tags import annotate,overrides_for
+                db=app.extensions.get("studio_db")
+                annotate(result,overrides_for(db,result) if db else None)
+                return jsonify(result),status
             return result
         app.add_url_rule(route,endpoint=func.__name__,view_func=view,methods=[method])
         return func

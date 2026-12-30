@@ -5,8 +5,11 @@ from functools import lru_cache
 from collections import Counter,defaultdict
 import re,math
 
-VERSION="2.0"
+VERSION="2.1"
 THEMES={
+ "STAP / abilità attivate":(r"\{t\}[^:\n]*:|\{q\}[^:\n]*:",r"untap (?:up to |any number of |all |each |another |target |[a-z]+)[^.\n]*(?:creature|permanent|artifact|land)|untap [^.\n]*you control|untap [^.\n]*during each other player",""),
+ "TAP / inneschi":(r"(?<!un)\btap (?:target|another|an untapped|all|each) [^.\n]*(?:creature|permanent|artifact)|\{t\}[^:\n]*:",r"whenever [^.\n]*(?:becomes tapped|become tapped)|whenever you tap [^.\n]*",""),
+ "Segnalini generici":(r"put [^.\n]*counters? on|enters with [^.\n]*counters?",r"proliferate|remove [^.\n]*counters? from|for each [^.\n]*counter|whenever [^.\n]*counter is put|twice that many [^.\n]*counters?",""),
  "Artefatti":(r"create [^.\n]*artifact tokens?|create [^.\n]*(?:treasure|clue|food|powerstone) tokens?|artifact enters",r"(?:whenever|for each|number of|sacrifice|affinity for|artifacts you control|artifact spells|target artifact)[^.\n]*artifacts?|artifacts? you control|artifact spells|sacrifice an artifact|affinity for artifacts", "Artifact"),
  "Pedine":(r"create [^.\n]*tokens?|populate",r"tokens? you control|whenever [^.\n]*token|for each [^.\n]*token|number of [^.\n]*tokens|double [^.\n]*tokens|populate",""),
  "Sacrificio":(r"create [^.\n]*tokens?|return [^.\n]*creature cards? from your graveyard|sacrifice (?:a|another|an|one or more) (?:creature|permanent|artifact|token)",r"whenever [^.\n]*(?:dies|sacrifice)|if [^.\n]*died|sacrifice another|sacrifice a creature:|sacrifice an artifact:",""),
@@ -90,7 +93,22 @@ def features(c):
     if not math.isfinite(mv):mv=0
     typ=c.get("type") or "";faces=c.get("face_types") or typ.split(" // ")
     back=c.get("layout")=="modal_dfc" and len(faces)>1 and "Land" in faces[1] and "Land" not in faces[0]
-    return _features(c.get("name") or "",typ,c.get("oracle") or "",mv,c.get("mana") or "",tuple(c.get("produced_mana") or ()), " ".join(c.get("keywords") or ()),back)
+    f=_features(c.get("name") or "",typ,c.get("oracle") or "",mv,c.get("mana") or "",tuple(c.get("produced_mana") or ()), " ".join(c.get("keywords") or ()),back)
+    from core.card_tags import effective,automatic
+    if not c.get("tag_added") and not c.get("tag_removed"):return f
+    land,roles,en,pay,salt,early,impact,p,back_land,mv=f
+    roles=dict(roles);en=set(en);pay=set(pay)
+    auto=set(automatic(c));tags=set(effective(c));added=tags-auto;removed=auto-tags
+    mapping={"ramp":{"Ramp"},"draw":{"Pescata","Vantaggio carte"},"interaction":{"Spot removal","Rimozione di massa","Counterspell"},"tutors":{"Tutor"},"protection":{"Protezione"},"resilience":{"Recursion","Rianimazione"},"win":{"Vittoria alternativa","Danno diretto","Combattimento extra"}}
+    if not land:
+        for role,labels in mapping.items():
+            if labels&added:roles.setdefault(role,1.0 if mv<=4 else .65)
+            if labels&removed and not labels&tags:roles.pop(role,None)
+    directional={"Abilità TAP":(en,"STAP / abilità attivate"),"Abilità STAP":(en,"STAP / abilità attivate"),"STAP":(pay,"STAP / abilità attivate"),"TAP":(en,"TAP / inneschi"),"Segnalini":(en,"Segnalini generici"),"Proliferare":(pay,"Segnalini generici"),"Rimuove segnalini":(pay,"Segnalini generici"),"Pedine":(en,"Pedine"),"Blink":(pay,"ETB / Blink"),"ETB":(en,"ETB / Blink")}
+    for label,(target,theme) in directional.items():
+        if label in added:target.add(theme)
+        if label in removed and not any(l in tags and t is target and th==theme for l,(t,th) in directional.items()):target.discard(theme)
+    return land,roles,en,pay,salt,bool(not land and mv<=2 and roles),impact,p,back_land,mv
 
 def measure(entries):
     """Same deterministic raw model for analysis and previews, independent of external combos."""

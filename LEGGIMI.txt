@@ -1038,3 +1038,11 @@ NOVITÀ VERSIONE 3.0 — MTG DECK STUDIO WEB
   protetto tramite Tailscale o Cloudflare Tunnel.
 - Leggi GUIDA_WEB.txt per installazione, indirizzo LAN, sicurezza,
   funzioni Web disponibili e percorso futuro multiutente.
+
+v4.34 — Etichette funzionali (multi-ruolo)
+- Classificazione locale del testo Oracle, senza aggiornare il catalogo: pallini gialli nei nomi delle liste web, tooltip e gestione in Dettagli/Ruling.
+- Gli utenti registrati modificano le etichette condivise del catalogo. Ospiti in sola lettura. Storico per carta con autore, data, valori prima/dopo. Override conservati su Oracle ID anche dopo aggiornamento.
+- Editor web e mazzo tipico: filtro etichette e raggruppamento multiplo; una carta può apparire più volte nei gruppi, senza alterare la quantità reale. Gli scambi suggeriti mantengono una sola riga per carta. Nelle altre liste il filtro riguarda i risultati caricati.
+- Desktop: gestione etichette in anteprima condivisa, sintassi tag:"Nome etichetta" per ricerca locale / editor e raggruppamento principale.
+- Power Model 2.1: interazioni TAP/STAP, segnalini generici e override di ruoli rilevanti. Riconoscimento euristico (non è un motore di regole).
+- Undo/Redo: solo frecce, evidenziazione 3 secondi delle quantità cambiate e riepilogo anche nel popup. Nello storico carte cambiate colori e filtro aggiunte/rimozioni.

@@ -8,7 +8,7 @@ DETAIL_VIEW="Elenco dettagliato"
 COMPACT_VIEW="Elenco compatto"
 VIEWS=(DETAIL_VIEW,COMPACT_VIEW,"Griglia","Griglia dettagliata")
 LAYOUT_VERSION=2
-GROUPS=("Nessuno","Default","Tipo","Sottotipo","Mana value","Colore")
+GROUPS=("Nessuno","Default","Tipo","Sottotipo","Mana value","Colore","Etichetta")
 SORTS=("Nome","Mana value","Prezzo","Rarità","Colore")
 DIRECTIONS=("Crescente","Decrescente")
 DEFAULTS=dict(view=DETAIL_VIEW,group="Default",sort="Nome",direction="Crescente")
@@ -64,6 +64,10 @@ def mana_value(card):
 
 def group_key(card,mode):
     if mode=="Nessuno":return (0,"")
+    if mode=="Etichetta":
+        from core.card_tags import effective
+        labels=effective(card);label=labels[0] if labels else "Senza etichetta"
+        return (label.casefold(),label)
     types=card_types(card)
     if mode=="Default":
         if "Land" in types:return (2,"Terre")
@@ -91,10 +95,15 @@ def sort_value(card,mode):
     if mode=="Colore":return color_key(card)
     return card.get("name","").casefold()
 
-def group_entries(entries,mode,sort,direction="Crescente"):
+def group_entries(entries,mode,sort,direction="Crescente",multi_tags=False):
     """Each entry is represented once; multitype cards use the highest-priority type."""
     groups=defaultdict(list)
-    for k,(card,zone,qty) in entries.items():groups[group_key(card,mode)].append((k,card,qty))
+    for k,(card,zone,qty) in entries.items():
+        if mode=="Etichetta" and multi_tags:
+            from core.card_tags import effective
+            labels=effective(card) or ["Senza etichetta"]
+            for label in labels:groups[(label.casefold(),label)].append((k,card,qty))
+        else:groups[group_key(card,mode)].append((k,card,qty))
     result=[]
     for (_,label),rows in sorted(groups.items(),key=lambda g:g[0]):
         rows.sort(key=lambda r:r[1].get("name","").casefold())
@@ -104,9 +113,9 @@ def group_entries(entries,mode,sort,direction="Crescente"):
         result.append((label,known+unknown))
     return result
 
-def grouped_payload(entries,prefs):
+def grouped_payload(entries,prefs,multi_tags=False):
     return [{"label":label,"ids":[k for k,c,q in group],"quantity":sum(q for k,c,q in group)}
-            for label,group in group_entries(entries,prefs["group"],prefs["sort"],prefs["direction"])]
+            for label,group in group_entries(entries,prefs["group"],prefs["sort"],prefs["direction"],multi_tags)]
 
 def tile_lines(card,qty,owned,visible):
     lines=[]

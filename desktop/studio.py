@@ -97,6 +97,13 @@ class Studio(tk.Tk):
         if show_refresh:self.button(tools,"Aggiorna prezzi / dati",lambda:self.refresh_market(tree,True)).pack(side="right",padx=5)
         return tree
     def card_insert(self,tree,card,values,iid=None,image=None):
+        from core.card_tags import effective
+        labels=effective(card) if card else []
+        values=list(values)
+        if labels:
+            for i,v in enumerate(values):
+                if v==card.get("name"):
+                    values[i]=str(v)+" "+"●"*len(labels);break
         opts={"values":tuple(values)+extra_values(card)}
         if iid is not None:opts["iid"]=iid
         if image is not None:opts["image"]=image

@@ -30,6 +30,10 @@ def compile_query(query):
                 if op==":":return (not actual if not wanted else wanted<=actual) if f in ("c","color") else actual<=wanted
                 return OPS[op](actual,wanted)
             return colors
+        if f in ("tag","label","etichetta"):
+            from core.card_tags import effective
+            if op not in (":","=","!="):raise ValueError("Operatore etichetta non valido.")
+            return lambda c:(any(v==t.casefold() for t in effective(c))) != (op=="!=")
         fields={"t":"type","type":"type","o":"oracle","oracle":"oracle","name":"name","n":"name","r":"rarity","rarity":"rarity","s":"set","set":"set","k":"keywords","keyword":"keywords","m":"mana","mana":"mana","produces":"produced_mana"}
         if f in ("f","format","legal"):return lambda c:c.get("legalities",{}).get(v) in ("legal","restricted")
         if f not in fields:raise ValueError("Operatore locale non supportato: "+f)
