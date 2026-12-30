@@ -24,6 +24,7 @@ from desktop.collection_ui import CollectionPanel
 from desktop.loading_ui import JobTracker, LoadingBanner
 from shared.deck_stats import DeckStatsWindow
 from services.deck_power import Spellbook,evaluate,land_back,game_changer
+from services import brackets as bracket_service
 from services.power_scores import PowerScores
 from desktop.analysis_ui import AnalysisWindow
 from shared.image_render import render_photo
@@ -728,7 +729,8 @@ class Studio(tk.Tk):
         a=evaluate(cards,d["format"],self.spellbook.cached(cards))
         if a:
             self.assessment.pack(fill="x",pady=(0,5),after=self.stats)
-            self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Bracket indicativo {a['bracket']} ({a['bracket_name']})  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
+            b=bracket_service.details(self.db,self.deck,cards,d["format"],self.spellbook.cached(cards,allow_stale=True))
+            self.assessment_label["text"]=f"Power (stima): {str(a['power'])+'/10' if a['power'] is not None else '—'}  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
             scores=self.power_scores.output(self.deck,cards)
             value=scores["consistency"]["value"]
             if value is not None:self.assessment_label["text"]+=f" · Consistenza {value}/10"

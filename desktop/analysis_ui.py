@@ -1,9 +1,10 @@
 """Desktop counterpart of the web deck analysis panel."""
 import tkinter as tk
-from tkinter import ttk,messagebox,filedialog
+from tkinter import ttk,messagebox,filedialog,simpledialog
 import webbrowser
 from datetime import datetime
-from services.deck_power import evaluate
+from services.deck_power import evaluate,BRACKETS
+from services import brackets as bracket_service
 from services.power_scores import PROVIDERS,PROVIDER_URLS,PROVIDER_MAX, fingerprint
 from services.rule0 import render_rule0
 from io import BytesIO
@@ -85,7 +86,30 @@ class AnalysisWindow(tk.Toplevel):
                 with open(path,"wb") as file:file.write(self.rule_bytes)
                 self.status["text"]="Etichetta PNG salvata"
             except OSError as exc:messagebox.showerror("Rule 0",str(exc),parent=self)
-    def build_bracket(self):self.bracket_text=self.text(self.bracket)
+    def build_bracket(self):
+        top=self.studio.frame(self.bracket);top.pack(fill="x",pady=(0,8))
+        self.button(top,"Calcola bracket suggerito",self.fetch,True).pack(side="left",padx=4)
+        owner=self.studio.db.rows("SELECT scope FROM web_deck_owner WHERE deck_id=?",(self.did,))
+        if not owner or owner[0]["scope"]=="owner":
+            self.button(top,"Imposta / riconferma dichiarato",self.declare_bracket).pack(side="left",padx=4)
+            self.button(top,"Rimuovi dichiarato",lambda:self.save_bracket(None)).pack(side="left",padx=4)
+        self.bracket_text=self.text(self.bracket)
+    def declare_bracket(self):
+        value=simpledialog.askinteger("Bracket dichiarato","Scegli il bracket (1–5):\n"+"\n".join(f"{n} · {name}" for n,name in BRACKETS.items()),parent=self,minvalue=1,maxvalue=5,initialvalue=self.a["brackets"]["declared"] or 2)
+        if value is not None:self.save_bracket(value)
+    def save_bracket(self,value):
+        db=self.studio.db
+        with db.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            owner=con.execute("SELECT scope FROM web_deck_owner WHERE deck_id=?",(self.did,)).fetchone()
+            fmt=con.execute("SELECT format FROM decks WHERE id=?",(self.did,)).fetchone()
+            if (owner and owner["scope"]!="owner") or not fmt or fmt["format"]!="Commander" or fingerprint(db.deck_entries(self.did))!=fingerprint(self.entries):
+                messagebox.showwarning("Bracket","Mazzo cambiato o non appartenente al proprietario desktop. Riapri l'analisi.",parent=self);return
+            if bracket_service.save(con,self.did,value,self.entries,"Desktop (proprietario)"):
+                con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(self.did,))
+                con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(self.did,"Desktop (proprietario)","Bracket dichiarato","Rimosso" if value is None else f"Bracket {value} confermato"))
+        self.refresh()
+        if self.studio.deck==self.did:self.studio.refresh_entries()
     def build_combos(self):
         top=self.studio.frame(self.combo);top.pack(fill="x",pady=(0,6))
         self.fetch_btn=self.button(top,"Cerca combo online",self.fetch,True);self.fetch_btn.pack(side="left",padx=(0,8))
@@ -111,7 +135,10 @@ class AnalysisWindow(tk.Toplevel):
         self.link_btn=self.button(right,"Apri su Commander Spellbook",self.open_combo);self.link_btn.pack(anchor="e",pady=(0,4))
         self.combo_text=self.text(right)
     def refresh(self):
-        self.a=evaluate(self.entries,"Commander",self.remote);self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_bracket();self.fill_combo_list();self.update_rule0()
+        self.a=evaluate(self.entries,"Commander",self.remote)
+        enriched=self.remote if self.remote and self.remote.get("status")=="ok" else self.studio.spellbook.cached(self.entries,allow_stale=True)
+        self.a["brackets"]=bracket_service.details(self.studio.db,self.did,self.entries,"Commander",enriched)
+        self.scores=self.service.output(self.did,self.entries);self.update_power();self.update_bracket();self.fill_combo_list();self.update_rule0()
     def update_power(self):
         a=self.a;v=self.scores["consistency"];external=self.scores["external"]
         def score(x,scale=10):return "—" if x is None else f"{x:g}/{scale:g}"
@@ -131,7 +158,14 @@ class AnalysisWindow(tk.Toplevel):
                 if value is not None:lines.append(key+": "+str(value)[:1000])
             row[3]["text"]="\n".join(lines)
     def update_bracket(self):
-        a=self.a;lines=[(f"Bracket indicativo {a['bracket']} · {a['bracket_name']}","title"),(a["method"],None),("Regole: "+a["date"],None)]
+        a=self.a;b=a["brackets"];lines=[]
+        for k,label in (("estimated","Stimato"),("suggested","Suggerito"),("declared","Dichiarato")):
+            lines.append((f"Bracket {label.lower()}: "+(f"{b[k]} · {b[k+'_name']}" if b[k] is not None else "—"),"title"))
+            if b.get(k+"_stale"):lines.append(("Da riconfermare" if k=="declared" else "Cache non recente",None))
+            if k=="suggested":
+                lines.append(("Analisi locale + Commander Spellbook"+(" (parziale)" if b["suggested_partial"] else ""),None))
+            lines.extend(("• "+r,None) for r in b.get(k+"_reasons",[]))
+        lines.extend([(a["method"],None),("Regole: "+a["date"],None)])
         lines.extend((w,None) for w in a["warnings"]);lines.append(("Motivi del bracket","heading"))
         lines.extend(("• "+r,None) for r in a["reasons"])
         for k,label in [("gc","Game Changer"),("fast","Mana veloce"),("extra_turns","Turni extra"),("mass_land_denial","Mass land denial")]:lines.append((label+": "+(", ".join(a[k]) or "Nessuno rilevato"),None))

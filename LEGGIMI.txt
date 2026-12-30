@@ -1,5 +1,13 @@
-MTG DECK STUDIO — versione 4.30
+MTG DECK STUDIO — versione 4.31
 ============================
+
+NOVITÀ 4.31
+- Bracket stimato: modello locale; suggerito: modello locale con dati
+  Commander Spellbook per Main + Commander; dichiarato: scelta del proprietario.
+- Dichiarato persistente, 1–5 o non dichiarato. Da riconfermare se cambia la lista.
+- I Miei Mazzi: distribuzioni, valori e ordinamenti separati per i tre bracket.
+- Nessun valore automatico certificato; il suggerito può non essere disponibile.
+- Rule 0 e analisi desktop aggiornati. Tabella SQLite creata automaticamente.
 
 NOVITÀ 4.30
 - Grafici e statistiche personali filtrabili per formato e cartella.

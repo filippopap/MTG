@@ -79,10 +79,12 @@ def combo_display(combos,entries):
 class Spellbook:
     def __init__(self,path):self.path=path
     def key(self,entries):return hashlib.sha256(json.dumps(deck_payload(entries),sort_keys=True).encode()).hexdigest()
-    def cached(self,entries):
+    def cached(self,entries,allow_stale=False):
         try:
             d=json.loads((self.path/(self.key(entries)+".json")).read_text(encoding="utf-8"))
-            if time.time()-d["at"]<86400:return d["data"]
+            stale=time.time()-d["at"]>=86400
+            if allow_stale:return {**d["data"],"cached_at":d["at"],"cache_stale":stale}
+            if not stale:return {**d["data"],"cached_at":d["at"],"cache_stale":False}
         except (OSError,ValueError,KeyError,TypeError):pass
         return None
     def post(self,endpoint,payload):
@@ -103,11 +105,12 @@ class Spellbook:
             if isinstance(raw,dict):
                 result["signals"]={k:bool(raw.get(k)) for k in ("massLandDenialCards","massLandDenialTemplates","massLandDenialCombos","extraTurnCards","extraTurnTemplates","extraTurnsCombos","lockCombos","twoCardCombos")}
         except Exception:result["bracket_note"]="Segnali avanzati Spellbook non disponibili; valutazione locale."
+        at=time.time()
         try:
             self.path.mkdir(parents=True,exist_ok=True)
-            file=self.path/(self.key(entries)+".json");tmp=file.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps({"at":time.time(),"data":result},ensure_ascii=False),encoding="utf-8");tmp.replace(file)
+            file=self.path/(self.key(entries)+".json");tmp=file.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps({"at":at,"data":result},ensure_ascii=False),encoding="utf-8");tmp.replace(file)
         except OSError:pass
-        return result
+        return {**result,"cached_at":at,"cache_stale":False}
 
 def evaluate(entries,fmt,remote=None):
     if fmt!="Commander":return None

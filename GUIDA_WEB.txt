@@ -595,3 +595,9 @@ quando presenti; non vengono inventati delta retroattivi.
 Il bracket resta indicativo: nessuna API può determinare l'intento del
 pilota; il pulsante di analisi Commander Spellbook già presente può
 rilevare combo e segnali aggiuntivi.
+
+4.31 — Bracket: apri Analisi > Bracket, oppure usa Dichiarato in I Miei Mazzi.
+Stimato = locale; Suggerito = locale + Commander Spellbook (calcolo su richiesta);
+Dichiarato = scelta del proprietario. — significa non disponibile/non dichiarato.
+* indica dichiarazione da riconfermare; † suggerimento da cache non recente.
+I grafici personali hanno tre distribuzioni e ordinamenti separati.

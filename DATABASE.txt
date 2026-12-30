@@ -270,3 +270,7 @@ i mazzi propri pubblici e privati. Il proprietario può cambiare visibilità
 in entrambe le direzioni; nessun altro può farlo. L'admin può eliminare
 qualsiasi mazzo, incluso Community, con il relativo storico. La struttura
 del database è invariata. Le regole precedenti incompatibili sono superate.
+
+4.31: deck_bracket_declarations conserva il valore dichiarato, la firma della
+lista Main + Commander, autore e data. Creazione automatica; nessuna migrazione
+manuale. La dichiarazione viene rimossa eliminando il mazzo.

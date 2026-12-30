@@ -33,6 +33,7 @@ class DB:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript("""
             CREATE TABLE IF NOT EXISTS decks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS deck_bracket_declarations(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE,value INTEGER NOT NULL CHECK(value BETWEEN 1 AND 5),fingerprint TEXT NOT NULL,actor TEXT NOT NULL,updated TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
             CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL, type TEXT, oracle TEXT, colors TEXT, cmc REAL, rarity TEXT, data TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS card_key ON cards(key);
             CREATE TABLE IF NOT EXISTS aliases(key TEXT, card_id TEXT REFERENCES cards(id), PRIMARY KEY(key,card_id));
@@ -270,7 +271,7 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.30 (desktop deck manager)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.31 (desktop deck manager)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.TextIOWrapper(response,encoding="utf-8") as source:
                 yield from iter_json_rows(source)

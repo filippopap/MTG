@@ -34,6 +34,7 @@ from services.deck_compare import commander_search,load_typical,compare_decks,pa
 from services.commander_similarity import discover_similar
 from services.deck_power import Spellbook,evaluate,game_changer
 from services.power_scores import PowerScores,fingerprint
+from services import brackets as bracket_service
 from services.rule0 import render_rule0
 from services.moxfield import fetch_deck,MAX_ROWS
 from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,SOURCES as IMPROVE_SOURCES
@@ -73,6 +74,7 @@ class FolderMove(BaseModel):folder_id:int|None=None
 class RefreshCardsForm(BaseModel):ids:list[str]=Field(max_length=250)
 class DeckForm(BaseModel):name:str=Field(min_length=1,max_length=150);format:str="Commander";public:bool|None=None
 class VisibilityForm(BaseModel):public:bool
+class DeclaredBracketForm(BaseModel):value:int|None=Field(ge=1,le=5,strict=True)
 class ImproveForm(BaseModel):source:str
 class ImproveApply(ImproveForm):add_id:str;cut_id:str;revision:str=Field(max_length=64)
 class MoxfieldForm(BaseModel):url:str=Field(max_length=1000)
@@ -396,7 +398,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return settings
     def deck_analysis(did,entries,fmt,remote):
         a=evaluate(entries,fmt,remote)
-        if a:a["scores"]=power_scores.output(did,entries,scope()=="owner")
+        if a:
+            a["scores"]=power_scores.output(did,entries,scope()=="owner")
+            enriched=remote if remote and remote.get("status")=="ok" else spellbook.cached(entries,allow_stale=True)
+            a["brackets"]=bracket_service.details(db,did,entries,fmt,enriched)
         return a
     def entries_payload(did):
         d=deck(did);entries=db.deck_entries(did);owned=store().counts()
@@ -444,7 +449,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if stats_format:check_fmt(stats_format)
         if stats_folder not in ("all","none") and not stats_folder.isdigit():raise ValueError("Cartella non valida.")
         mapping=folders.mapping()
-        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];power_distribution=Counter();public_count=private_count=illegal_count=0
+        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];power_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0
         for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
@@ -464,9 +469,17 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     for symbol in colors or ident:color_counts[symbol]+=1
                     public_count+=int(d["public"]);private_count+=int(not d["public"])
                     illegal_count+=int(legality["status"]=="illegal")
-                a=evaluate(e,d["format"],spellbook.cached(e)) if d["format"]=="Commander" else None
+                remote=spellbook.cached(e,allow_stale=True) if d["format"]=="Commander" else None
+                a=evaluate(e,d["format"],remote if remote and not remote.get("cache_stale") else None) if d["format"]=="Commander" else None
                 if a:
                     item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
+                    b=bracket_service.details(db,d["id"],e,d["format"],remote)
+                    item["assessment"]["brackets"]=b
+                    if included:
+                        for k in distributions:
+                            value=b[k] if k=="declared" or legality["status"]=="legal" else None
+                            distributions[k][str(value) if value is not None else "—"]+=1
+                        review_count+=int(b["declared_stale"])
                     if included and legality["status"]=="legal":brackets[str(a["bracket"])]+=1
                     if included and item["assessment"]["power"] is not None:
                         power=item["assessment"]["power"];powers.append(power);power_distribution[str(min(10,int(power)))]+=1
@@ -474,7 +487,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             rows.append(item)
         visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
-        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"power_distribution":dict(power_distribution),"power_count":len(powers),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
     @register(app,"POST","/api/folders",status=201)
     def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
     @register(app,"PUT","/api/folders/{fid}")
@@ -526,6 +539,18 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return {"id":did}
     @register(app,"GET","/api/decks/{did}")
     def get_deck(did:int):return entries_payload(did)
+    @register(app,"PUT","/api/decks/{did}/bracket")
+    def declare_bracket(did:int,data:DeclaredBracketForm):
+        with lock:
+            d=deck(did)
+            if not d["personal"]:raise HTTPException(403,"Solo il proprietario può dichiarare il bracket.")
+            if d["format"]!="Commander":raise ValueError("Bracket disponibile solo per Commander.")
+            entries=db.deck_entries(did)
+            with db.connect() as con:
+                if bracket_service.save(con,did,data.value,entries,actor_name()):
+                    con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+                    record(con,did,"Bracket dichiarato","Rimosso" if data.value is None else f"Bracket {data.value} confermato",True)
+            return entries_payload(did)
     @register(app,"POST","/api/decks/{did}/analysis")
     def analyze_deck(did:int):
         d=deck(did);entries=db.deck_entries(did)
@@ -565,6 +590,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             with db.connect() as con:
                 if d["name"]!=data.name.strip() or d["format"]!=data.format:
                     con.execute("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did))
+                    if data.format!="Commander":con.execute("DELETE FROM deck_bracket_declarations WHERE deck_id=?",(did,))
                     record(con,did,"Nome / formato",f'{d["name"]} ({d["format"]}) → {data.name.strip()} ({data.format})')
                 if data.public is not None and d["can_publish"] and data.public!=d["public"]:
                     publish(con,did,data.public);record(con,did,"Visibilità","Pubblicato" if data.public else "Reso privato",True)

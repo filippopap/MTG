@@ -52,8 +52,20 @@ def render_rule0(name,entries,a,scores):
         x=52+i*56;d.ellipse((x,y+8,x+46,y+54),fill=COLORS[k]);d.text((x+23,y+31),k,font=fbold,anchor="mm",fill=BG)
     y+=80
     panel(50,y,540,145);panel(610,y,540,145)
-    d.text((75,y+20),"Bracket indicativo",font=fsmall,fill=MUTED);d.text((75,y+53),str(a["bracket"])+" · "+a["bracket_name"],font=fheading,fill=ACCENT)
+    b=a.get("brackets")
+    if b:
+        d.text((75,y+16),"Bracket Commander",font=fsmall,fill=MUTED)
+        for i,k in enumerate(("estimated","suggested","declared")):
+            label={"estimated":"Stimato","suggested":"Suggerito","declared":"Dichiarato"}[k]
+            value=str(b[k]) if b[k] is not None else "—"
+            if b.get(k+"_stale"):value+="*"
+            x=75+i*170
+            d.text((x,y+53),label,font=fsmall,fill=MUTED)
+            d.text((x,y+80),value,font=fheading,fill=ACCENT)
+    else:
+        d.text((75,y+20),"Bracket indicativo",font=fsmall,fill=MUTED);d.text((75,y+53),str(a["bracket"])+" · "+a["bracket_name"],font=fheading,fill=ACCENT)
     d.text((635,y+20),"Power locale (stima)",font=fsmall,fill=MUTED);d.text((635,y+53),("—" if a["power"] is None else f'{a["power"]:g}/10'),font=fscore,fill=ACCENT);y+=169
+    if b and (b.get("declared_stale") or b.get("suggested_stale")):y=write(50,y,"* Lista da riconfermare / suggerimento in cache non recente",fsmall,MUTED)
     y=segment("PUNTEGGI DELLA LISTA",y)
     values=[("Consistenza iniziale",scores.get("consistency",{}).get("value"),10)]
     for k,label in PROVIDERS.items():
