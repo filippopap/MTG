@@ -261,3 +261,12 @@ La migrazione sostituisce il trigger web_deck_history_limit con
 web_deck_history_limit_personal: limite 20 solo per mazzi non Community,
 nessun limite numerico per Community. Lo storico esistente non è
 modificato; le voci già scadute nelle versioni precedenti non recuperabili.
+
+
+AGGIORNAMENTO 4.27
+La Dashboard è una panoramica delle sezioni. Ricerca mazzo contiene i mazzi
+pubblici e Community; I Miei Mazzi, riservata agli autenticati, contiene
+i mazzi propri pubblici e privati. Il proprietario può cambiare visibilità
+in entrambe le direzioni; nessun altro può farlo. L'admin può eliminare
+qualsiasi mazzo, incluso Community, con il relativo storico. La struttura
+del database è invariata. Le regole precedenti incompatibili sono superate.

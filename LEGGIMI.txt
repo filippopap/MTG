@@ -1,7 +1,15 @@
-MTG DECK STUDIO — versione 4.26
+MTG DECK STUDIO — versione 4.27
 ============================
 
-NOVITÀ 4.26
+NOVITÀ 4.27
+- Dashboard: griglia delle sezioni della web app.
+- Ricerca mazzo: mazzi pubblici e Community insieme, con colore e stato distinti.
+- I Miei Mazzi (login): tutti i propri mazzi, con cartelle e cambio rapido
+  e reversibile della visibilità, senza duplicare il mazzo.
+- L'amministratore può eliminare anche i mazzi Community; gli altri utenti no.
+- Nessuna migrazione manuale del database necessaria.
+
+NOVITÀ 4.26 (regole di visibilità ed eliminazione aggiornate dalla 4.27)
 - Tre liste: I miei mazzi (personali), Mazzi pubblici (personali e
   pubblicati senza duplicarli), Mazzi Community (creati da ospiti).
 - Community: tutti possono modificare, nessuno può eliminare, storico

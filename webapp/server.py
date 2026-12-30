@@ -171,8 +171,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if not g.account:raise HTTPException(403,"Accedi per modificare la collezione.")
     def claim(con,did):
         if scope()!="owner":con.execute("INSERT INTO web_deck_owner VALUES(?,?,?)",(did,scope(),g.session_key if not g.account else None))
-    def publish(con,did):
-        con.execute("INSERT OR IGNORE INTO web_deck_public VALUES(?)",(did,))
+    def publish(con,did,value=True):
+        if value:con.execute("INSERT OR IGNORE INTO web_deck_public VALUES(?)",(did,))
+        else:con.execute("DELETE FROM web_deck_public WHERE deck_id=?",(did,))
     def record(con,did,action,description,force=False):
         if force or con.execute("SELECT 1 FROM web_deck_public WHERE deck_id=? UNION SELECT 1 FROM web_deck_owner WHERE deck_id=? AND scope='common'",(did,did)).fetchone():
             actor=g.account or ("Ospite "+g.session_key[-6:])
@@ -304,7 +305,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         editable=personal or community
         if not (personal or public or community):raise HTTPException(404,"Mazzo non trovato.")
         if write and not editable:raise HTTPException(403,"Mazzo pubblico in sola lettura. Duplicalo nei tuoi mazzi per modificarlo.")
-        return {**d,"community":community,"public":public,"personal":personal,"editable":editable,"can_publish":personal and not public,"can_manage_folder":personal or creator,"can_delete":not community and (personal or administrator()),"can_duplicate":not public or bool(g.account)}
+        return {**d,"community":community,"public":public,"personal":personal,"editable":editable,"can_publish":personal,"can_manage_folder":personal or creator,"can_delete":personal or administrator(),"can_duplicate":not public or bool(g.account)}
     @register(app,"GET","/api/decks/{did}/history")
     def deck_history(did:int,before:int|None=None):
         d=deck(did)
@@ -317,25 +318,26 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def visibility(did:int,data:VisibilityForm):
         with lock:
             d=deck(did,True)
-            if not d["can_publish"] or not data.public:raise HTTPException(403,"Solo il proprietario può pubblicare un mazzo privato. La pubblicazione non è reversibile.")
-            with db.connect() as con:
-                publish(con,did)
-                record(con,did,"Visibilità","Pubblicato",True)
+            if not d["can_publish"]:raise HTTPException(403,"Solo il proprietario può cambiare la visibilità del mazzo.")
+            if data.public!=d["public"]:
+                with db.connect() as con:
+                    publish(con,did,data.public)
+                    record(con,did,"Visibilità","Pubblicato" if data.public else "Reso privato",True)
             return entries_payload(did)
     @register(app,"GET","/api/admin/decks")
     def admin_decks():
         if not administrator():raise HTTPException(403,"Accesso riservato all'amministratore.")
-        return {"decks":[dict(r) for r in db.rows("SELECT d.id,d.name,d.format,CASE WHEN COALESCE(w.scope,'owner')='owner' THEN ? WHEN w.scope='common' THEN 'Community' ELSE substr(w.scope,6) END AS owner,CASE WHEN w.scope='common' THEN 1 ELSE 0 END AS community,CASE WHEN COALESCE(w.scope,'owner')<>'common' AND p.deck_id IS NOT NULL THEN 1 ELSE 0 END AS public,CASE WHEN w.scope='common' THEN 0 ELSE 1 END AS can_delete FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id ORDER BY d.name COLLATE NOCASE,d.id",(owner_name,))]}
+        return {"decks":[dict(r) for r in db.rows("SELECT d.id,d.name,d.format,CASE WHEN COALESCE(w.scope,'owner')='owner' THEN ? WHEN w.scope='common' THEN 'Community' ELSE substr(w.scope,6) END AS owner,CASE WHEN w.scope='common' THEN 1 ELSE 0 END AS community,CASE WHEN COALESCE(w.scope,'owner')<>'common' AND p.deck_id IS NOT NULL THEN 1 ELSE 0 END AS public,1 AS can_delete FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id ORDER BY d.name COLLATE NOCASE,d.id",(owner_name,))]}
     @register(app,"GET","/api/preferences")
     def get_pref(section:str):
-        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker","card_research","dashboard"):raise ValueError("Sezione non valida.")
+        if section not in ("collection","ranking","search_deck","search_collection","typical_search","typical_similar","compare","practice_picker","card_research","dashboard","deck-search","my-decks"):raise ValueError("Sezione non valida.")
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_view:"+section,))
-        return {"view":(rows[0]["value"] if section=="dashboard" else normalize_view(rows[0]["value"])) if rows else None}
+        return {"view":(rows[0]["value"] if section in ("dashboard","deck-search","my-decks") else normalize_view(rows[0]["value"])) if rows else None}
     @register(app,"PUT","/api/preferences")
     def set_pref(data:ViewForm):
         get_pref(data.section)
-        view=data.view if data.section=="dashboard" else normalize_view(data.view)
-        if view not in (("Griglia","Elenco") if data.section=="dashboard" else CHOICES["view"]):raise ValueError("Vista non valida.")
+        view=data.view if data.section in ("dashboard","deck-search","my-decks") else normalize_view(data.view)
+        if view not in (("Griglia","Elenco") if data.section in ("dashboard","deck-search","my-decks") else CHOICES["view"]):raise ValueError("Vista non valida.")
         prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,view))
         return {"view":view}
     @register(app,"GET","/api/practice/display")
@@ -491,13 +493,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         with lock:
             d=deck(did,True);check_fmt(data.format)
             if not data.name.strip():raise ValueError("Nome obbligatorio.")
-            if data.public is not None and data.public!=d["public"] and (not d["can_publish"] or not data.public):raise HTTPException(403,"Solo il proprietario può pubblicare un mazzo privato. La pubblicazione non è reversibile.")
+            if data.public is not None and data.public!=d["public"] and not d["can_publish"]:raise HTTPException(403,"Solo il proprietario può cambiare la visibilità del mazzo.")
             with db.connect() as con:
                 if d["name"]!=data.name.strip() or d["format"]!=data.format:
                     con.execute("UPDATE decks SET name=?,format=?,updated=CURRENT_TIMESTAMP WHERE id=?",(data.name.strip(),data.format,did))
                     record(con,did,"Nome / formato",f'{d["name"]} ({d["format"]}) → {data.name.strip()} ({data.format})')
                 if data.public is not None and d["can_publish"] and data.public!=d["public"]:
-                    publish(con,did);record(con,did,"Visibilità","Pubblicato",True)
+                    publish(con,did,data.public);record(con,did,"Visibilità","Pubblicato" if data.public else "Reso privato",True)
             return entries_payload(did)
     @register(app,"DELETE","/api/decks/{did}")
     def delete_deck(did:int):
@@ -505,8 +507,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if administrator():
                 rows=db.rows("SELECT COALESCE(w.scope,'owner') scope FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE d.id=?",(did,))
                 if not rows:raise HTTPException(404,"Mazzo non trovato.")
-                if rows[0]["scope"]=="common":raise HTTPException(403,"I mazzi Community non possono essere eliminati.")
-            elif not deck(did)["can_delete"]:raise HTTPException(403,"I mazzi Community non possono essere eliminati. Gli altri mazzi possono essere rimossi solo dal proprietario o dall’amministratore.")
+            elif not deck(did)["can_delete"]:raise HTTPException(403,"Solo l’amministratore può eliminare mazzi Community. Gli altri mazzi possono essere rimossi dal proprietario o dall’amministratore.")
             with db.connect() as c:
                 c.execute("DELETE FROM meta WHERE key=?",("deck_power:"+str(did),));c.execute("DELETE FROM decks WHERE id=?",(did,))
         return {"ok":True}

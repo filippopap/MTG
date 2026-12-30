@@ -47,6 +47,10 @@ class WebTests(unittest.TestCase):
         self.assertFalse(bad);self.assertEqual((rows[0]["name"],rows[0]["quantity"],rows[0]["binder"],rows[0]["foil"]),("Green",3,"My Binder","foil"))
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"dashboard","view":"Elenco"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"dashboard"}).get_json()["view"],"Elenco")
+        self.assertEqual(self.req("PUT","/api/preferences",{"section":"deck-search","view":"Elenco"}).status_code,200)
+        self.assertEqual(self.req("PUT","/api/preferences",{"section":"my-decks","view":"Griglia"}).status_code,200)
+        self.assertEqual(self.client.get("/api/preferences",params={"section":"deck-search"}).get_json()["view"],"Elenco")
+        self.assertEqual(self.client.get("/api/preferences",params={"section":"my-decks"}).get_json()["view"],"Griglia")
     def test_visible_price_refresh_is_targeted_and_persisted(self):
         import time
         from shared.card_display import PRICE_SCOPE
@@ -77,7 +81,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.26.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.27.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):
@@ -165,8 +169,19 @@ class WebTests(unittest.TestCase):
         copy=other.post(f"/api/decks/{public}/duplicate",json={},headers=headers).get_json()["id"]
         copied=other.get(f"/api/decks/{copy}").get_json()
         self.assertTrue(copied["personal"]);self.assertTrue(copied["editable"]);self.assertFalse(copied["public"]);self.assertFalse(copied["community"])
-        self.assertEqual(self.req("PUT",f"/api/decks/{public}/visibility",{"public":False}).status_code,403)
-        self.assertEqual(self.req("PUT",f"/api/decks/{public}",{"name":"Private again","format":"Modern","public":False}).status_code,403)
+        self.assertTrue(self.req("GET",f"/api/decks/{public}").get_json()["can_publish"])
+        changed=self.req("PUT",f"/api/decks/{public}/visibility",{"public":False})
+        self.assertEqual(changed.status_code,200);self.assertFalse(changed.get_json()["public"])
+        self.assertEqual(other.get(f"/api/decks/{public}").status_code,404)
+        self.assertEqual(other.get(f"/api/decks/{public}/history").status_code,404)
+        self.assertNotIn(public,{d["id"] for d in other.get("/api/decks").get_json()["decks"]})
+        self.assertIn(public,{d["id"] for d in self.req("GET","/api/decks").get_json()["decks"]})
+        self.assertEqual(self.req("GET",f"/api/decks/{public}/history").get_json()["history"][0]["description"],"Reso privato")
+        self.assertEqual(self.req("PUT",f"/api/decks/{public}/visibility",{"public":True}).status_code,200)
+        self.assertEqual(self.req("PUT",f"/api/decks/{public}",{"name":"Private again","format":"Modern","public":False}).status_code,200)
+        self.assertEqual(other.get(f"/api/decks/{public}").status_code,404)
+        self.assertEqual(self.req("PUT",f"/api/decks/{public}",{"name":"Public again","format":"Modern","public":True}).status_code,200)
+        self.assertFalse(other.get(f"/api/decks/{public}").get_json()["editable"])
         self.assertEqual(self.req("PUT",f"/api/decks/{public}/entries",{"card_id":"g","zone":"Mazzo","quantity":2}).status_code,200)
         self.assertEqual(other.get(f"/api/decks/{public}").get_json()["entries"][0]["quantity"],2)
         self.assertEqual(self.req("PUT",f"/api/decks/{private}/visibility",{"public":True}).status_code,200)
@@ -204,13 +219,25 @@ class WebTests(unittest.TestCase):
         self.assertEqual(other.get(f"/api/decks/{did}/history").get_json()["history"][0]["actor"],"bob")
         self.assertEqual(other.put(f"/api/decks/{did}/visibility",json={"public":True},headers=headers).status_code,403)
         self.assertEqual(other.delete(f"/api/decks/{did}",json={},headers=headers).status_code,403)
+        shared=other.post("/api/decks",json={"name":"Shared","format":"Modern","public":True},headers=headers).get_json()["id"]
+        own_private=other.post("/api/decks",json={"name":"Hidden","format":"Modern"},headers=headers).get_json()["id"]
+        visitor=self.app.test_client()
+        visible={d["id"]:d for d in visitor.get("/api/decks").get_json()["decks"]}
+        self.assertEqual(set(visible),{did,shared})
+        self.assertTrue(visible[did]["community"]);self.assertTrue(visible[shared]["public"])
+        mine={d["id"] for d in other.get("/api/decks").get_json()["decks"] if d["personal"]}
+        self.assertEqual(mine,{shared,own_private})
         self.login()
         moderation=self.req("GET","/api/admin/decks").get_json()["decks"]
-        self.assertFalse(moderation[0]["can_delete"]);self.assertTrue(moderation[0]["community"])
-        self.assertEqual(self.req("DELETE",f"/api/decks/{did}",{}).status_code,403)
+        community=next(d for d in moderation if d["id"]==did)
+        self.assertTrue(community["can_delete"]);self.assertTrue(community["community"])
+        self.assertTrue(self.req("GET",f"/api/decks/{did}").get_json()["can_delete"])
         # Reopening an existing DB must preserve the complete history.
         reopened=DB(self.db.path)
         self.assertEqual(len(reopened.rows("SELECT id FROM web_deck_history WHERE deck_id=?",(did,))),57)
+        self.assertEqual(self.req("DELETE",f"/api/decks/{did}",{}).status_code,200)
+        self.assertEqual(other.get(f"/api/decks/{did}").status_code,404)
+        self.assertEqual(reopened.rows("SELECT id FROM web_deck_history WHERE deck_id=?",(did,)),[])
     def test_account_password_change_and_session_revocation(self):
         headers={"X-MTG-Request":"1"}
         old="long password 123";new="replacement password 456"
