@@ -466,3 +466,18 @@ studio-practice[hidden]{display:none!important}
 .ownership-check.owned{color:#6edbc0}
 .art-button{position:relative}
 .ownership-overlay{position:absolute;top:6px;left:6px;display:grid;place-items:center;background:#172431e8;border:1px solid #536576;border-radius:5px;width:24px;height:24px;pointer-events:none}
+
+/* Near-combo proximity and collection are independent status indicators. */
+.combo-size-filter{display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px}
+.combo-size-filter .form-select{width:auto;min-width:100px}
+.combo-heading .score-status{display:flex;align-items:flex-end;flex-direction:column;gap:3px;text-align:right}
+.combo-missing-stat{font-weight:700;color:#e8c66b;white-space:nowrap}
+.combo-efficiency{font-size:11px;color:#aab8c7}
+.combo-ownership{font-size:11px;line-height:1.2;color:#b1bfcc;font-weight:600}
+.combo-ownership.owned{color:#9ae7ba}
+.combo-ownership.not-owned{color:#ffb6bf}
+@media(max-width:680px){.combo-size-filter{flex:1 1 auto}.combo-heading .score-status{flex-shrink:0}}
+
+.power-provisional{display:inline-block;color:#ffcf80!important;font-size:11px;font-weight:600;line-height:1.3}
+.combo-owned-filter{gap:10px;flex-wrap:wrap}
+.combo-owned-filter .form-check{font-size:13px}

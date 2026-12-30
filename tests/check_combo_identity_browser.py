@@ -1,4 +1,4 @@
-"""Focused Chromium regression for v4.37; synthetic cards and no upstream calls."""
+"""Focused Chromium regression for combo suggestions and identity UI; synthetic cards and no upstream calls."""
 import os,sys,shutil,tempfile,threading,json,time
 from pathlib import Path
 from unittest.mock import Mock
@@ -16,11 +16,14 @@ def main():
         root=Path(td);db=DB(root/"test.sqlite3")
         cmd=legal("cmd","Test Commander","Legendary Creature — Elf","G")
         basic=legal("land","Test Forest","Basic Land — Forest","G")
-        db.upsert([cmd,basic]);did=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test Deck","Commander"))
+        missing=legal("missing","Missing Piece","Artifact","");other=legal("other","Other Missing Piece","Artifact","")
+        db.upsert([cmd,basic,missing,other]);did=db.write("INSERT INTO decks(name,format) VALUES(?,?)",("Test Deck","Commander"))
         db.add_many(did,[("cmd","Comandante",1),("land","Mazzo",99)])
         sb=Spellbook(root/"spellbook_cache");sb.path.mkdir()
         variant={"id":"near","uses":[{"name":"Test Commander","quantity":1},{"name":"Missing Piece","quantity":1}],"results":["Win the game"],"description":"First step.\nRepeat.","prerequisites":"Test condition."}
-        remote={"status":"ok","combos":[],"near_combos":[variant],"signals":{}}
+        four={**variant,"id":"four","uses":[{"name":"Test Commander","quantity":1},{"name":"Test Forest","quantity":2},{"name":"Other Missing Piece","quantity":1}]}
+        two_missing={**variant,"id":"two-missing","uses":[{"name":"Test Commander","quantity":1},{"name":"Missing Piece","quantity":1},{"name":"Other Missing Piece","quantity":1}]}
+        remote={"status":"ok","combos":[],"near_combos":[variant,four,two_missing],"signals":{}}
         (sb.path/(sb.key(db.deck_entries(did))+".json")).write_text(json.dumps({"at":time.time(),"data":remote}))
         fake={"id":"print","oracle_id":"missing","name":"Missing Piece","type_line":"Artifact","color_identity":[],"legalities":{"commander":"legal"},"prices":{"eur":"2.00"}}
         api=Mock();api.request.return_value={"data":[fake]}
@@ -36,6 +39,7 @@ def main():
                     errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                     page.goto(f"http://127.0.0.1:{server.server_port}")
                     page.get_by_role("button",name="Accedi",exact=True).click();page.get_by_label("Password",exact=True).fill("correct horse battery");page.get_by_role("button",name="Accedi",exact=True).click()
+                    assert page.request.post(f"http://127.0.0.1:{server.server_port}/api/collection",headers={"X-MTG-Request":"1"},data={"card_id":"missing","quantity":1}).ok
                     page.get_by_role("button",name="Mazzi tipici",exact=True).click()
                     page.locator(".identity-trigger").click()
                     expect(page.locator(".identity-option")).to_have_count(33)
@@ -53,6 +57,30 @@ def main():
                     page.locator(".score-compact").first.get_by_role("button",name="Dettagli").click()
                     expect(page.locator('.score-expanded a[href*="commandersalt"]')).to_have_count(0)
                     page.locator(".analysis-tabs").get_by_role("button",name="Suggerisci combo").click()
+                    expect(page.locator(".combo-panel")).to_have_count(3)
+                    expect(page.locator(".combo-missing-stat").first).to_contain_text("25%")
+                    expect(page.locator(".combo-missing-stat").nth(1)).to_contain_text("50%")
+                    expect(page.locator(".combo-missing-stat").last).to_contain_text("66")
+                    expect(page.locator(".combo-panel").first.locator(".combo-ownership")).to_contain_text("Non in collezione")
+                    missing_filter=page.get_by_role("combobox",name="Carte mancanti")
+                    missing_filter.select_option(label="2")
+                    expect(page.locator(".combo-panel")).to_have_count(1)
+                    expect(page.locator(".combo-missing-stat")).to_contain_text("2/3")
+                    only=page.get_by_role("checkbox",name="Solo combo completabili con la mia collezione")
+                    only.check()
+                    expect(page.locator(".combo-panel")).to_have_count(0)
+                    missing_filter.select_option(label="1")
+                    expect(page.locator(".combo-panel")).to_have_count(1)
+                    expect(page.locator(".combo-ownership")).to_contain_text("✓ In collezione")
+                    only.uncheck()
+                    missing_filter.select_option(label="Tutte")
+                    size=page.get_by_role("combobox",name="Carte coinvolte")
+                    size.select_option(label="4 carte")
+                    expect(page.locator(".combo-panel")).to_have_count(1)
+                    expect(page.locator(".combo-missing-stat")).to_contain_text("25%")
+                    size.select_option(label="2 carte")
+                    expect(page.locator(".combo-panel")).to_have_count(1)
+                    expect(page.locator(".combo-ownership")).to_contain_text("✓ In collezione")
                     expect(page.locator(".combo-card.is-present")).to_have_count(1)
                     expect(page.locator(".combo-card.is-missing")).to_have_count(1)
                     expect(page.locator(".combo-card.is-present img")).to_be_visible()

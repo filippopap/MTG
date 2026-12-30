@@ -72,7 +72,7 @@ class WebTests(unittest.TestCase):
         import json,time
         from services.deck_power import Spellbook
         self.login()
-        did=self.req("POST","/api/decks",{"name":"combo art","format":"Commander"}).get_json()["id"]
+        did=self.req("POST","/api/decks",{"name":"combo art","format":"Commander","public":True}).get_json()["id"]
         self.assertEqual(self.req("PUT",f"/api/decks/{did}/entries",{"card_id":"cmd","zone":"Comandante","quantity":1}).status_code,200)
         sb=Spellbook(self.db.path.parent/"spellbook_cache");sb.path.mkdir()
         remote={"status":"ok","combos":[],"near_combos":[{"id":"test","uses":[{"name":"Leader"},{"name":"Image card"}],"results":["Win the game"],"description":"First step.\nRepeat.","prerequisites":"Test condition."}],"signals":{}}
@@ -90,6 +90,24 @@ class WebTests(unittest.TestCase):
         self.assertEqual(data["Image card"]["images"],["https://cards.scryfall.io/test.png"])
         self.assertIsNone(data["Image card"]["price_eur"])
         self.assertEqual(data["Leader"]["id"],"cmd")
+        self.assertEqual(result.get_json()["ownership"],{"Image card":False,"Leader":False})
+        self.assertEqual(near["missing_percent"],50)
+        self.assertEqual(near["missing_count"],1)
+        self.assertFalse(near["collection_completable"])
+        self.assertFalse(a["power_provisional"])
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"new","quantity":3}).status_code,200)
+        self.assertEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Image card"]}).get_json()["ownership"],{"Image card":True})
+        completion=f"/api/decks/{did}/combo-collection"
+        self.assertEqual(self.client.get(completion).get_json()["completable"],{"test":True})
+        self.assertTrue(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["combo_evaluation"]["near"][0]["collection_completable"])
+        # The result is based on the signed-in viewer, never the public deck owner.
+        guest=self.app.test_client();headers={"X-MTG-Request":"1"}
+        endpoint=f"/api/decks/{did}/combo-cards"
+        self.assertEqual(guest.post(endpoint,headers=headers,json={"names":["Image card"]}).get_json()["ownership"],{"Image card":None})
+        self.assertEqual(guest.get(completion).get_json()["completable"],{"test":None})
+        self.assertEqual(guest.post("/api/register",headers=headers,json={"username":"combo-viewer","password":"long password 123"}).status_code,201)
+        self.assertEqual(guest.post(endpoint,headers=headers,json={"names":["Image card"]}).get_json()["ownership"],{"Image card":False})
+        self.assertEqual(guest.get(completion).get_json()["completable"],{"test":False})
         self.assertEqual(self.api.request.call_count,1)
         self.assertEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Image card"]}).status_code,200)
         self.assertEqual(self.api.request.call_count,1)
@@ -144,6 +162,8 @@ class WebTests(unittest.TestCase):
         stats=result["statistics"]
         self.assertEqual((stats["public"],stats["private"],stats["unique"],stats["illegal"]),(1,1,3,1))
         self.assertEqual(stats["colors"]["G"],2);self.assertEqual(stats["power_count"],1)
+        self.assertEqual(stats["power_provisional_count"],1);self.assertEqual(stats["power_analyzed_count"],0)
+        self.assertEqual(sum(stats["power_provisional_distribution"].values()),1)
         folder=self.req("POST","/api/folders",{"name":"Selected"}).get_json()["id"]
         self.assertEqual(self.req("PUT",f"/api/decks/{a}/folder",{"folder_id":folder}).status_code,200)
         scoped=self.client.get("/api/decks",params={"personal_stats":True,"stats_format":"Commander","stats_folder":str(folder)}).get_json()["statistics"]
@@ -372,7 +392,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.38.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.40.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

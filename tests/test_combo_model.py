@@ -27,6 +27,48 @@ class ComboModelTest(unittest.TestCase):
         complete,near,quality=assess_combos(new,self.remote)
         self.assertEqual(len(complete),1);self.assertGreater(quality,0)
         self.assertEqual(wincons(new,complete)[0]["certainty"],"Combo decisiva")
+    def test_near_order_by_missing_percentage_and_count_copies(self):
+        def combo(ident,uses):
+            return {"id":ident,"uses":[{"name":n,"quantity":q} for n,q in uses],"results":["Win the game"]}
+        entries=[*self.entries,(legal("extra","Extra","Artifact","G"),"Mazzo",1)]
+        rows=[
+            combo("two",[("Leader",1),("Piece B",1)]),
+            combo("three",[("Leader",1),("Piece A",1),("Piece B",1)]),
+            combo("four",[("Leader",1),("Piece A",1),("Vanilla",1),("Piece B",1)]),
+            combo("six",[("Leader",1),("Piece A",1),("Vanilla",1),("Extra",1),("Piece B",2)]),
+            combo("three_copies",[("Leader",1),("Forest",1),("Piece B",2)]),
+        ]
+        _,near,_=assess_combos(entries,{"near_combos":rows})
+        self.assertEqual([c["id"] for c in near],["four","three","six","two","three_copies"])
+        self.assertEqual([(c["missing_count"],c["pieces"],c["missing_percent"]) for c in near],
+                         [(1,4,25.),(1,3,33.33),(2,6,33.33),(1,2,50.),(2,4,50.)])
+        self.assertEqual(near[2]["missing"],[{"name":"Piece B","quantity":2}])
+        # Moving a missing card into the main deck immediately changes proximity.
+        _,near,_=assess_combos(entries+[(self.b,"Mazzo",1)],{"near_combos":rows})
+        self.assertEqual([c["id"] for c in near],["six","three_copies"])
+        self.assertEqual(near[0]["missing_percent"],16.67)
+    def test_collection_completion_all_missing_copies_and_aliases(self):
+        from core.catalog import DB
+        from services.combo_model import collection_completion
+        with tempfile.TemporaryDirectory() as tmp:
+            db=DB(Path(tmp)/"test.sqlite")
+            self.a["aliases"]=["Alternate A"]
+            db.upsert([self.a,self.b])
+            rows=[{"id":"a","missing":[{"name":"Alternate A","quantity":1},{"name":"Piece A","quantity":1}]},
+                  {"id":"b","missing":[{"name":"Piece B","quantity":1}]},
+                  {"id":"both","missing":[{"name":"Piece A","quantity":1},{"name":"Piece B","quantity":1}]},
+                  {"id":"unknown","missing":[{"name":"Not in catalogue","quantity":1}]}]
+            for counts,expected in [(None,[None]*4),({"a":1},[False,False,False,False]),({"a":2,"b":1},[True,True,True,False])]:
+                self.assertEqual([c["collection_completable"] for c in collection_completion(db,rows,counts)],expected)
+    def test_power_provisional_status(self):
+        from services.deck_power import evaluate
+        entries=[(self.cmd,"Comandante",1),(self.land,"Mazzo",99)]
+        for remote,expected in [(None,True),({"status":"pending","near_combos":[self.combo]},True),
+            ({"status":"unavailable"},True),({"status":"ok","combos":[],"cache_stale":True},True),({"status":"ok","combos":[]},False)]:
+            with self.subTest(remote=remote):
+                a=evaluate(entries,"Commander",remote)
+                self.assertIsNotNone(a["power"]);self.assertEqual(a["power_provisional"],expected)
+                self.assertTrue(a["power_status"])
     def test_quality_and_templates(self):
         new=[*self.entries,(self.b,"Mazzo",1)]
         cheap=assess_combos(new,self.remote)[2]

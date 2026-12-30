@@ -1104,3 +1104,32 @@ NOVITÀ VERSIONE 4.38 — VELOCITÀ GRADUATA E COLLEZIONE
   la quantità posseduta rimane disponibile nella sezione Collezione.
 - Raggruppamento per Tipo: le terre artefatto compaiono solo tra le
   Terre; anche le altre carte con tipo Terra sulla faccia principale.
+
+NOVITÀ VERSIONE 4.39 — SUGGERIMENTI COMBO
+- Ordine per percentuale di copie mancanti nel Main + Commander:
+  mancanti / totale copie richieste. A parità di percentuale, prima
+  meno carte mancanti, poi efficienza maggiore. La soglia esistente
+  di massimo due copie mancanti rimane invariata.
+- Filtro per numero totale di carte coinvolte, con le dimensioni
+  effettivamente disponibili; combinabile con ricerca testuale web.
+- Ogni carta mancante indica se già presente nella propria collezione
+  (✓ / ○), indipendentemente da Main, Side e Maybeboard. Web: accesso
+  necessario; una carta non risolta è indicata come non verificata.
+- Nessuna nuova scansione del catalogo. Il controllo usa il catalogo
+  e la collezione locale, con risoluzione in batch delle carte visibili.
+
+NOVITÀ VERSIONE 4.40 — FILTRI COMBO, BULK E POWER PROVVISORIO
+- Suggerisci combo: filtri combinabili per numero di pezzi, copie
+  mancanti e tutte le copie mancanti presenti nella propria collezione.
+  La verifica locale considera tutte le proposte, non soltanto quelle
+  già visualizzate; funziona senza scaricare tutte le immagini.
+- Scryfall bulk: preferenza per jsonl_download_uri, supporto download_uri
+  precedente. Entrambi i percorsi leggono JSONL/JSON array e rilevano
+  gzip tramite intestazione binaria; il server leggero mantiene i batch.
+  Il percorso standard conserva in memoria soltanto la lista compatta
+  finale e le minime per Oracle ID, non l'intero JSON grezzo.
+- Power locale: etichetta Provvisorio finché Spellbook non ha analizzato
+  la lista corrente (inclusa analisi assente, errore o cache non recente).
+  Zero combo rilevate da analisi riuscita non equivale a non analizzato.
+  Media e distribuzioni nella dashboard distinguono i due gruppi.
+  Il modello numerico 4.1 non cambia.

@@ -16,7 +16,7 @@ BG="#10151e";PANEL="#192230";FIELD="#222f40";TEXT="#edf3fb";ACCENT="#6edbc0";MUT
 class AnalysisWindow(tk.Toplevel):
     def __init__(self,studio,did,deck,entries):
         super().__init__(studio);self.studio=studio;self.did=did;self.deck=deck;self.entries=entries
-        self.service=studio.power_scores;self.remote=studio.spellbook.cached(entries)
+        self.service=studio.power_scores;self.remote=studio.spellbook.cached(entries,allow_stale=True)
         self.title("Power level, bracket e combo · "+deck["name"]);self.geometry("1180x760");self.minsize(750,500);self.transient(studio)
         self.configure(bg=PANEL);self.working=False;self.cards={c["id"]:c for c,z,q in entries};self.combo_rows=[]
         studio.secondary_navigation(self);top=studio.frame(self,padding=10);top.pack(fill="x")
@@ -29,7 +29,7 @@ class AnalysisWindow(tk.Toplevel):
     def watch_auto(self):
         if not self.winfo_exists():return
         if not self.working:
-            remote=self.studio.spellbook.cached(self.entries)
+            remote=self.studio.spellbook.cached(self.entries,allow_stale=True)
             if remote and remote!=self.remote:self.remote=remote;self.refresh()
         self.after(2000,self.watch_auto)
     def button(self,parent,text,fn,accent=False):return self.studio.button(parent,text,fn,accent)
@@ -122,6 +122,18 @@ class AnalysisWindow(tk.Toplevel):
         self.button(bar,"Aggiungi alla Maybeboard",lambda:self.add_near("Maybeboard")).pack(side="left",padx=4)
         self.button(bar,"Aggiungi al Main",lambda:self.add_near("Mazzo")).pack(side="left",padx=4)
         self.button(bar,"Apri su Commander Spellbook",self.open_near).pack(side="right",padx=4)
+        filters=self.studio.frame(self.near);filters.pack(fill="x",pady=(5,0))
+        ttk.Label(filters,text="Carte coinvolte").pack(side="left")
+        self.near_size=tk.StringVar(value="Tutte")
+        self.near_filter=ttk.Combobox(filters,textvariable=self.near_size,values=("Tutte",),state="readonly",width=12)
+        self.near_filter.pack(side="left",padx=6);self.near_filter.bind("<<ComboboxSelected>>",lambda e:self.fill_near())
+        ttk.Label(filters,text="Mancanti").pack(side="left",padx=(8,0))
+        self.near_missing=tk.StringVar(value="Tutte")
+        self.near_missing_filter=ttk.Combobox(filters,textvariable=self.near_missing,values=("Tutte",),state="readonly",width=8)
+        self.near_missing_filter.pack(side="left",padx=6);self.near_missing_filter.bind("<<ComboboxSelected>>",lambda e:self.fill_near())
+        self.near_only_collection=tk.BooleanVar(value=False)
+        ttk.Checkbutton(filters,text="Solo completabili dalla collezione",variable=self.near_only_collection,command=self.fill_near).pack(side="left",padx=6)
+        self.near_count=ttk.Label(filters,text="",style="Muted.TLabel");self.near_count.pack(side="left",padx=8)
         self.near_list=tk.Listbox(self.near,bg=FIELD,fg=TEXT,selectbackground=ACCENT,selectforeground=BG,height=6)
         self.near_list.pack(fill="x",pady=8)
         legend=self.studio.frame(self.near);legend.pack(fill="x")
@@ -149,7 +161,7 @@ class AnalysisWindow(tk.Toplevel):
         for w in self.near_art.winfo_children():w.destroy()
         self.near_canvas.yview_moveto(0)
         self.near_art.columnconfigure(0,weight=1);self.near_art.columnconfigure(1,weight=1)
-        missing={key(m["name"]):m["quantity"] for m in c.get("missing",[])};fetch=[]
+        missing={key(m["name"]):m["quantity"] for m in c.get("missing",[])};fetch=[];owned=self.studio.collection.counts()
         for i,u in enumerate(c["uses"]):
             n=key(u["name"]);absent=missing.get(n,0);card=self.cards.get(u.get("card_id")) or self.near_cards.get(n) or self.studio.db.find(u["name"])
             bg,fg=("#482a32","#ff9da7") if absent else ("#193e37","#9ae7ba")
@@ -161,9 +173,12 @@ class AnalysisWindow(tk.Toplevel):
                 if n not in self.near_attempted:fetch.append(u["name"]);self.near_attempted.add(n)
             label=f'{u.get("quantity",1)}× {u["name"]}' if u.get("quantity",1)>1 else u["name"]
             tk.Label(box,text=label+"\n"+(f"Da aggiungere · {absent}" if absent else "Presente"),fg=fg,bg=bg,wraplength=135,justify="center").pack()
+            if absent:
+                status="Collezione non verificata" if not card else "✓ In collezione" if owned.get(card["id"],0)>0 else "○ Non in collezione"
+                tk.Label(box,text=status,fg="#9ae7ba" if card and owned.get(card["id"],0)>0 else "#ffb6bf" if card else MUTED,bg=bg,wraplength=135).pack()
             if u.get("zone_labels"):tk.Label(box,text=" / ".join(u["zone_labels"]),fg=TEXT,bg=bg,wraplength=135).pack()
             if u.get("must_be_commander"):tk.Label(box,text="Deve essere il commander",fg=TEXT,bg=bg,wraplength=135).pack()
-        lines=[(" + ".join(u["name"] for u in c["uses"]),"heading"),(f"Efficienza: {c['efficiency']:.0%} · Mana indicativo: {c['estimated_mana']}",None),("Carte da aggiungere: "+", ".join(m["name"] for m in c["missing"]),None)]
+        lines=[(" + ".join(u["name"] for u in c["uses"]),"heading"),(f"Mancanti: {c['missing_count']}/{c['pieces']} · {c['missing_percent']:g}% · Efficienza: {c['efficiency']:.0%} · Mana indicativo: {c['estimated_mana']}",None),("Carte da aggiungere: "+", ".join(m["name"] for m in c["missing"]),None)]
         lines.extend(self.combo_lines(c));self.write(self.near_details,lines)
         if fetch:
             def done(result):
@@ -174,13 +189,23 @@ class AnalysisWindow(tk.Toplevel):
             self.studio.run_job("Caricamento carte combo…",lambda:resolve_combo_cards(self.studio.db,self.studio.api,fetch),done,scope=self.studio.editor_loading)
     def fill_near(self):
         self.cards={c["id"]:c for c,z,q in self.entries}
-        self.near_rows=self.a["combo_evaluation"]["near"]
+        from services.combo_model import collection_completion
+        candidates=collection_completion(self.studio.db,self.a["combo_evaluation"]["near"],self.studio.collection.counts())
+        sizes=["Tutte",*[str(n)+" carte" for n in sorted({c["pieces"] for c in candidates if c["pieces"]>=2})]]
+        self.near_filter.configure(values=sizes)
+        if self.near_size.get() not in sizes:self.near_size.set("Tutte")
+        missing_sizes=["Tutte",*[str(n) for n in sorted({c["missing_count"] for c in candidates})]]
+        self.near_missing_filter.configure(values=missing_sizes)
+        if self.near_missing.get() not in missing_sizes:self.near_missing.set("Tutte")
+        selected=self.near_size.get();missing=self.near_missing.get()
+        self.near_rows=[c for c in candidates if (selected=="Tutte" or str(c["pieces"])+" carte"==selected) and (missing=="Tutte" or str(c["missing_count"])==missing) and (not self.near_only_collection.get() or c["collection_completable"])]
+        self.near_count.configure(text=f"{len(self.near_rows)} suggerimenti")
         self.near_list.delete(0,"end")
-        for c in self.near_rows:self.near_list.insert("end",f'{c["efficiency"]:.0%} · '+", ".join(m["name"] for m in c["missing"])+" · "+", ".join(c["results"]))
+        for c in self.near_rows:self.near_list.insert("end",f'{c["missing_percent"]:g}% mancanti ({c["missing_count"]}/{c["pieces"]}) · '+", ".join(m["name"] for m in c["missing"])+" · "+", ".join(c["results"]))
         if self.near_rows:self.near_list.selection_set(0);self.near_detail()
         else:
             for w in self.near_art.winfo_children():w.destroy()
-            self.write(self.near_details,[("Nessuna combo concreta da completare rilevata.",None)])
+            self.write(self.near_details,[("Nessuna combo corrisponde al filtro." if candidates else "Nessuna combo concreta da completare rilevata.",None)])
         lines=[("Win condition rilevate","title"),("Le chiusure potenziali non sono vittorie garantite.",None)]
         for w in self.a["wincons"]:lines.extend([(w["label"]+" · "+w["certainty"],"heading"),(" + ".join(w["cards"]),None)])
         self.write(self.win_text,lines)
@@ -244,8 +269,8 @@ class AnalysisWindow(tk.Toplevel):
     def update_power(self):
         a=self.a;v=self.scores["consistency"];external=self.scores["external"]
         def score(x,scale=10):return "—" if x is None else f"{x:g}/{scale:g}"
-        self.score_rows["local"][0]["text"]=score(a["power"])
-        self.score_rows["local"][3]["text"]=a["method"]+f"\nSinergia: {a['synergy']} /10 · Saltness: {a['saltness']} /10\nTemi: "+", ".join(t["name"] for t in a["themes"])+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
+        self.score_rows["local"][0]["text"]=score(a["power"])+(" · Provvisorio" if a["power"] is not None and a["power_provisional"] else "")
+        self.score_rows["local"][3]["text"]=a["power_status"]+"\n"+a["method"]+f"\nSinergia: {a['synergy']} /10 · Saltness: {a['saltness']} /10\nTemi: "+", ".join(t["name"] for t in a["themes"])+"\n"+" · ".join(f"{k}: +{x}" for k,x in a["components"].items())+"\n"+"\n".join(a["warnings"])
         self.score_rows["consistency"][0]["text"]=score(v["value"])
         self.score_rows["consistency"][3]["text"]=v["method"]+f"\n2–4 terre: {v['opening_lands']}% · Ramp: {v['early_ramp']}% · Giocate: {v['early_play']}%"
         for k,name in PROVIDERS.items():

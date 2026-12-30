@@ -1,6 +1,6 @@
 """SQLite repository, common settings, Scryfall client and list imports."""
 from __future__ import annotations
-import io,json,os,re,sqlite3,time,threading,urllib.request,urllib.parse,urllib.error
+import gzip,io,itertools,json,os,re,sqlite3,time,threading,urllib.request,urllib.parse,urllib.error
 from pathlib import Path
 from core.collection_data import norm, FORMAT_KEYS
 from practice.tokens import related_token_parts
@@ -286,10 +286,23 @@ class Scryfall:
             found.extend(self._priced_cards(result.get("data",[]),refresh=True))
         return found
     def _bulk_print_rows(self,url):
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.38 (desktop deck manager)","Accept":"application/json"})
+        """Read gzip or plain bulk files, accepting JSONL and legacy JSON arrays."""
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.40 (desktop deck manager)","Accept":"application/jsonl, application/x-ndjson, application/json, */*;q=0.8"})
         with urllib.request.urlopen(req,timeout=90) as response:
-            with io.TextIOWrapper(response,encoding="utf-8") as source:
-                yield from iter_json_rows(source)
+            with io.BufferedReader(response) as binary:
+                # Detect gzip from bytes, not filename: CDN/header formats can vary.
+                if binary.peek(2)[:2]==b"\x1f\x8b":
+                    with gzip.GzipFile(fileobj=binary,mode="rb") as decoded:
+                        with io.TextIOWrapper(decoded,encoding="utf-8-sig") as source:
+                            yield from iter_bulk_rows(source)
+                else:
+                    with io.TextIOWrapper(binary,encoding="utf-8-sig") as source:
+                        yield from iter_bulk_rows(source)
+    @staticmethod
+    def _bulk_uri(item):
+        url=item.get("jsonl_download_uri") or item.get("download_uri")
+        if not isinstance(url,str) or not url:raise RuntimeError("Scryfall: download bulk non disponibile per "+str(item.get("type","catalogo")))
+        return url
     def bulk_into(self,db,progress,batch_size=250):
         """Stream both bulk datasets, keeping only minima and a small write batch."""
         progress("Lettura del catalogo Scryfall…")
@@ -297,10 +310,10 @@ class Scryfall:
         item=next(x for x in meta["data"] if x["type"]=="oracle_cards")
         prints=next(x for x in meta["data"] if x["type"]=="default_cards")
         progress("Confronto prezzi ristampe in streaming…")
-        minima=minimum_print_prices(self._bulk_print_rows(prints["download_uri"]))
+        minima=minimum_print_prices(self._bulk_print_rows(self._bulk_uri(prints)))
         progress("Indicizzazione a blocchi del catalogo Oracle…")
         batch=[];count=0
-        for raw in self._bulk_print_rows(item["download_uri"]):
+        for raw in self._bulk_print_rows(self._bulk_uri(item)):
             batch.append(apply_minimum_prices(compact(raw),minima.get(raw.get("oracle_id"),{})))
             if len(batch)>=batch_size:
                 db.upsert(batch);count+=len(batch);batch.clear()
@@ -314,15 +327,29 @@ class Scryfall:
         item=next(x for x in meta["data"] if x["type"]=="oracle_cards")
         prints=next(x for x in meta["data"] if x["type"]=="default_cards")
         progress("Download e confronto dei prezzi di tutte le ristampe…")
-        minima=minimum_print_prices(self._bulk_print_rows(prints["download_uri"]))
+        minima=minimum_print_prices(self._bulk_print_rows(self._bulk_uri(prints)))
         now=time.time();self.price_cache.update({oid:(now,values) for oid,values in minima.items()})
         progress("Download del catalogo completo (può richiedere alcuni minuti)…")
-        raw=self.request(item["download_uri"])
-        return [apply_minimum_prices(compact(c),minima.get(c.get("oracle_id"),{})) for c in raw],item["updated_at"]
+        raw=self._bulk_print_rows(self._bulk_uri(item))
+        cards=[apply_minimum_prices(compact(c),minima.get(c.get("oracle_id"),{})) for c in raw]
+        if not cards:raise RuntimeError("Catalogo Oracle vuoto.")
+        return cards,item["updated_at"]
 
-def iter_json_rows(source, chunk_size=65536):
+def iter_bulk_rows(source):
+    """Sniff the first non-space character without materializing a long JSON line."""
+    first=source.read(1)
+    while first and first.isspace():first=source.read(1)
+    if first=="[":yield from iter_json_rows(source,initial=first);return
+    if first!="{":raise ValueError("Catalogo bulk: formato JSON/JSONL non valido.")
+    for line in itertools.chain([first+source.readline()],source):
+        if not line.strip():continue
+        row=json.loads(line)
+        if not isinstance(row,dict):raise ValueError("Catalogo JSONL: carta non valida.")
+        yield row
+
+def iter_json_rows(source, chunk_size=65536,initial=""):
     """Stream a large top-level JSON array; retain only a partial card in memory."""
-    decoder=json.JSONDecoder();buffer="";pos=0;eof=False
+    decoder=json.JSONDecoder();buffer=initial;pos=0;eof=False
     def fill():
         nonlocal buffer,pos,eof
         more=source.read(chunk_size)
@@ -336,7 +363,10 @@ def iter_json_rows(source, chunk_size=65536):
             fill()
     if peek()!="[":raise ValueError("Catalogo ristampe: array JSON non valido.")
     pos+=1
-    if peek()=="]":return
+    if peek()=="]":
+        pos+=1
+        if peek():raise ValueError("Catalogo bulk: dati dopo array JSON.")
+        return
     while True:
         peek()
         while True:
@@ -347,7 +377,9 @@ def iter_json_rows(source, chunk_size=65536):
         if not isinstance(row,dict):raise ValueError("Catalogo ristampe: carta non valida.")
         yield row
         sep=peek();pos+=1
-        if sep=="]":return
+        if sep=="]":
+            if peek():raise ValueError("Catalogo bulk: dati dopo array JSON.")
+            return
         if sep!=",":raise ValueError("Catalogo ristampe: array JSON incompleto.")
         if peek()=="]":raise ValueError("Catalogo ristampe: virgola finale non valida.")
 

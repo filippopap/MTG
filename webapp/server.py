@@ -411,6 +411,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def deck_analysis(did,entries,fmt,remote):
         a=evaluate(entries,fmt,remote or spellbook.cached(entries,allow_stale=True))
         if a:
+            from services.combo_model import collection_completion
+            collection_completion(db,a["combo_evaluation"]["near"],store().counts() if g.account else None)
             a["scores"]=power_scores.output(did,entries,scope()=="owner")
             enriched=remote if remote and remote.get("status")=="ok" else spellbook.cached(entries,allow_stale=True)
             a["brackets"]=bracket_service.details(db,did,entries,fmt,enriched)
@@ -464,7 +466,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if stats_format:check_fmt(stats_format)
         if stats_folder not in ("all","none") and not stats_folder.isdigit():raise ValueError("Cartella non valida.")
         mapping=folders.mapping()
-        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];synergies=[];saltnesses=[];power_distribution=Counter();synergy_distribution=Counter();salt_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0
+        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];provisional_powers=[];analyzed_powers=[];synergies=[];saltnesses=[];power_distribution=Counter();provisional_distribution=Counter();analyzed_distribution=Counter();synergy_distribution=Counter();salt_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0
         for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
@@ -485,9 +487,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     public_count+=int(d["public"]);private_count+=int(not d["public"])
                     illegal_count+=int(legality["status"]=="illegal")
                 remote=spellbook.cached(e,allow_stale=True) if d["format"]=="Commander" else None
-                a=evaluate(e,d["format"],remote if remote and not remote.get("cache_stale") else None) if d["format"]=="Commander" else None
+                a=evaluate(e,d["format"],remote) if d["format"]=="Commander" else None
                 if a:
-                    item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
+                    item["assessment"]={"bracket":a["bracket"],"power":a["power"] if legality["status"]=="legal" else None,"combo_status":a["combo_status"],"power_provisional":a["power_provisional"],"power_status":a["power_status"],"external":{k:{"value":v.get("value"),"scale":v.get("scale")} for k,v in power_scores.load(d["id"],e).items()}}
                     b=bracket_service.details(db,d["id"],e,d["format"],remote)
                     item["assessment"]["brackets"]=b
                     item["assessment"]["synergy"]=a["synergy"] if legality["status"]=="legal" else None
@@ -501,13 +503,15 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     if included and legality["status"]=="legal":brackets[str(a["bracket"])]+=1
                     if included and item["assessment"]["power"] is not None:
                         power=item["assessment"]["power"];powers.append(power);power_distribution[str(min(10,int(power)))]+=1
+                        if a["power_provisional"]:provisional_powers.append(power);provisional_distribution[str(min(10,int(power)))]+=1
+                        else:analyzed_powers.append(power);analyzed_distribution[str(min(10,int(power)))]+=1
                         if a["synergy"] is not None:synergies.append(a["synergy"]);synergy_distribution[str(min(10,int(a["synergy"])))]+=1
                         if a["saltness"] is not None:saltnesses.append(a["saltness"]);salt_distribution[str(min(10,int(a["saltness"])))]+=1
                 else:item["assessment"]=None
             rows.append(item)
         visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
-        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"average_synergy":round(sum(synergies)/len(synergies),2) if synergies else None,"average_saltness":round(sum(saltnesses)/len(saltnesses),2) if saltnesses else None,"synergy_distribution":dict(synergy_distribution),"salt_distribution":dict(salt_distribution),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"power_provisional_count":len(provisional_powers),"power_analyzed_count":len(analyzed_powers),"power_provisional_distribution":dict(provisional_distribution),"power_analyzed_distribution":dict(analyzed_distribution),"average_power_analyzed":round(sum(analyzed_powers)/len(analyzed_powers),2) if analyzed_powers else None,"average_power_provisional":round(sum(provisional_powers)/len(provisional_powers),2) if provisional_powers else None,"average_synergy":round(sum(synergies)/len(synergies),2) if synergies else None,"average_saltness":round(sum(saltnesses)/len(saltnesses),2) if saltnesses else None,"synergy_distribution":dict(synergy_distribution),"salt_distribution":dict(salt_distribution),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
     @register(app,"POST","/api/folders",status=201)
     def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
     @register(app,"PUT","/api/folders/{fid}")
@@ -969,7 +973,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if scope not in ("Deck","Tutte le zone",*ZONES):raise ValueError("Zona non valida.")
         selected=[(c,z,q) for c,z,q in entries if scope=="Tutte le zone" or (scope=="Deck" and z in ("Mazzo","Comandante")) or z==scope]
         a=evaluate(entries,d["format"],spellbook.cached(entries,allow_stale=True))
-        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","synergy","saltness","model_version","themes","salt_reasons","wincons","combo_evaluation")} if a else None}
+        return {"metrics":deck_metrics(entries,store().counts(),scope),"value":priced(selected),"assessment":{k:a[k] for k in ("power","power_provisional","power_status","synergy","saltness","model_version","themes","salt_reasons","wincons","combo_evaluation")} if a else None}
     @register(app,"GET","/api/decks/{did}/edhrec")
     def recommendations(did:int,force:bool=False):
         d=deck(did);e=db.deck_entries(did);cmd=[c for c,z,q in e if z=="Comandante" for _ in range(q)]
@@ -978,6 +982,15 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         counts=store().counts();main={norm(c["name"]):q for c,z,q in e if z=="Mazzo"};suggest=suggestion_rows(rows,cards,e,d["format"])
         def payload(k,r,c):return {**r,"card":c,"owned":(counts.get(c["id"],0) if c else 0) if g.account else None,"in_deck":main.get(k,0)}
         return {"source":source,"error":error,"tags":tags,"total":total,"views":edhrec_views(prefs()),"columns":{mode:edh_columns(mode) for mode in edhrec_columns},"comparison":[payload(k,r,c) for k,r,c,q in comparison_rows(rows,cards,e)],"suggestions":[payload(k,r,c) for k,r,c in suggest]}
+    @register(app,"GET","/api/decks/{did}/combo-collection")
+    def combo_collection(did:int):
+        from services.combo_model import assess_combos,collection_completion
+        d=deck(did)
+        if d["format"]!="Commander":raise ValueError("Formato non valido.")
+        entries=db.deck_entries(did)
+        _,near,_=assess_combos(entries,spellbook.cached(entries,allow_stale=True))
+        collection_completion(db,near,store().counts() if g.account else None)
+        return {"fingerprint":fingerprint(entries),"completable":{str(c["id"]):c["collection_completable"] for c in near}}
     @register(app,"POST","/api/decks/{did}/combo-cards")
     def combo_cards(did:int,data:ComboCardsForm):
         from services.combo_model import assess_combos,key
@@ -988,7 +1001,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         _,near,_=assess_combos(entries,spellbook.cached(entries,allow_stale=True))
         allowed={key(u["name"]):u["name"] for c in near for u in c["uses"]}
         if any(len(n)>256 or key(n) not in allowed for n in data.names):raise ValueError("Le carte richieste non appartengono ai suggerimenti di questo mazzo.")
-        return resolve_combo_cards(db,api,list(dict.fromkeys(allowed[key(n)] for n in data.names)))
+        result=resolve_combo_cards(db,api,list(dict.fromkeys(allowed[key(n)] for n in data.names)))
+        counts=store().counts() if g.account else {}
+        result["ownership"]={n:bool(counts.get(c["id"],0)) if g.account else None for n,c in result["cards"].items()}
+        return result
     @register(app,"POST","/api/decks/{did}/combo-add")
     def add_combo(did:int,data:ComboAdd):
         from services.combo_model import assess_combos

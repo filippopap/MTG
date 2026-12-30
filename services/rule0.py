@@ -64,7 +64,7 @@ def render_rule0(name,entries,a,scores):
             d.text((x,y+80),value,font=fheading,fill=ACCENT)
     else:
         d.text((75,y+20),"Bracket indicativo",font=fsmall,fill=MUTED);d.text((75,y+53),str(a["bracket"])+" · "+a["bracket_name"],font=fheading,fill=ACCENT)
-    d.text((635,y+20),"Power locale (stima)",font=fsmall,fill=MUTED);d.text((635,y+53),("—" if a["power"] is None else f'{a["power"]:g}/10'),font=fscore,fill=ACCENT);y+=169
+    d.text((635,y+20),("Power locale (provvisorio)" if a.get("power_provisional") and a["power"] is not None else "Power locale (stima)"),font=fsmall,fill=MUTED);d.text((635,y+53),("—" if a["power"] is None else f'{a["power"]:g}/10'),font=fscore,fill=ACCENT);y+=169
     if b and (b.get("declared_stale") or b.get("suggested_stale")):y=write(50,y,"* Lista da riconfermare / suggerimento in cache non recente",fsmall,MUTED)
     y=segment("PUNTEGGI DELLA LISTA",y)
     values=[("Consistenza iniziale",scores.get("consistency",{}).get("value"),10),("Sinergia locale",a.get("synergy"),10),("Saltness locale (stima)",a.get("saltness"),10)]

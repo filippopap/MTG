@@ -34,10 +34,11 @@ def assess_combos(entries,remote=None):
         mana=sum(int(s) if s.isdigit() else 2 if s.upper()=="X" else 1 for s in re.findall(r"\{([^}]+)\}",str(v.get("mana") or "")))
         difficulty=1+.12*bool(v.get("notable_prerequisites"))+.08*sum(bool(u.get("states")) for u in v["uses"])
         efficiency=round(min(1,(1 if decisive else .48 if engine else .22)*(2/max(2,pieces))**1.25*(7/max(7,cost+mana))/difficulty),3)
-        row={**v,"missing":missing,"present_ids":sorted(ids),"efficiency":efficiency,"decisive":decisive,"pieces":pieces,"estimated_mana":round(cost+mana,1)}
+        missing_count=sum(m["quantity"] for m in missing)
+        row={**v,"missing":missing,"missing_count":missing_count,"missing_percent":round(100*missing_count/max(1,pieces),2),"present_ids":sorted(ids),"efficiency":efficiency,"decisive":decisive,"pieces":pieces,"estimated_mana":round(cost+mana,1)}
         if not missing:complete.append(row)
-        elif ids and sum(m["quantity"] for m in missing)<=2:near.append(row)
-    complete.sort(key=lambda c:-c["efficiency"]);near.sort(key=lambda c:(sum(m["quantity"] for m in c["missing"]),-c["efficiency"]))
+        elif ids and missing_count<=2:near.append(row)
+    complete.sort(key=lambda c:-c["efficiency"]);near.sort(key=lambda c:(c["missing_count"]/c["pieces"],c["missing_count"],-c["efficiency"]))
     # Related variants sharing pieces don't stack into unlimited power.
     groups=[];used=set()
     for c in complete:
@@ -46,6 +47,28 @@ def assess_combos(entries,remote=None):
         groups.append(c["efficiency"]);used.update(ids)
     score=min(1,sum(v*(.65**i) for i,v in enumerate(groups)))
     return complete,near,score
+
+def collection_completion(db,near,counts):
+    """Return whether the viewer owns every required missing copy, via local indexes."""
+    if counts is None:
+        for c in near:c["collection_completable"]=None
+        return near
+    if not near:return near
+    names=sorted({key(m["name"]) for c in near for m in c.get("missing",[])})
+    exact=defaultdict(set);aliases=defaultdict(set)
+    with db.connect() as con:
+        for i in range(0,len(names),300):
+            batch=names[i:i+300];marks=",".join("?" for _ in batch)
+            for r in con.execute(f"SELECT key,id FROM cards WHERE key IN ({marks})",batch):exact[r["key"]].add(r["id"])
+            for r in con.execute(f"SELECT key,card_id FROM aliases WHERE key IN ({marks})",batch):aliases[r["key"]].add(r["card_id"])
+    for c in near:
+        required=defaultdict(int);resolved=True
+        for m in c.get("missing",[]):
+            n=key(m["name"]);ids=exact.get(n) or aliases.get(n,set())
+            if len(ids)!=1:resolved=False;continue
+            required[next(iter(ids))]+=m["quantity"]
+        c["collection_completable"]=bool(resolved and required and all(counts.get(oid,0)>=q for oid,q in required.items()))
+    return near
 
 def wincons(entries,complete):
     rows=[]

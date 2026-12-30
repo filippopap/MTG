@@ -52,6 +52,45 @@ class RaspberryTests(unittest.TestCase):
             self.assertEqual(api.bulk_into(self.db,lambda m:None,batch_size=2),(3,'today'))
         self.assertEqual(batches,[2,1])
         self.assertEqual(self.db.find('Alpha')['price_eur'],'0.25')
+    def test_bulk_jsonl_gzip_and_legacy_both_paths(self):
+        import gzip,io
+        def card(pid,oid,price):
+            return {"id":pid,"oracle_id":oid,"name":oid,"type_line":"Creature","prices":{"eur":price},"games":["paper"]}
+        prints=[card("p1","Alpha","0"),card("p2","Alpha","0.20"),card("p3","Alpha","4"),card("p4","Beta","2")]
+        oracle=[card("a","Alpha","4"),card("b","Beta","2")]
+        for modern in (True,False):
+            for streamed in (True,False):
+                with self.subTest(modern=modern,streamed=streamed):
+                    api=Scryfall();field="jsonl_download_uri" if modern else "download_uri"
+                    urls={"oracle_cards":"https://bulk.example/oracle","default_cards":"https://bulk.example/prints"}
+                    metadata={"data":[{"type":kind,field:url,"updated_at":"today"} for kind,url in urls.items()]}
+                    if modern:
+                        # Both keys advertised: prefer JSONL, not the legacy URL.
+                        for m in metadata["data"]:m["download_uri"]="https://bulk.example/old"
+                    def encode(rows):
+                        if modern:return gzip.compress(("\n".join(json.dumps(r) for r in rows)+"\n").encode())
+                        return json.dumps(rows).encode()
+                    payload={urls["oracle_cards"]:encode(oracle),urls["default_cards"]:encode(prints)}
+                    with patch.object(api,"request",return_value=metadata),patch("core.catalog.urllib.request.urlopen",side_effect=lambda req,**kw:io.BytesIO(payload[req.full_url])) as download:
+                        if streamed:
+                            self.assertEqual(api.bulk_into(self.db,lambda m:None,batch_size=1),(2,"today"))
+                            self.assertEqual(self.db.find("Alpha")["price_eur"],"0.20")
+                        else:
+                            cards,date=api.bulk(lambda m:None)
+                            self.assertEqual(date,"today")
+                            self.assertEqual({c["name"]:c["price_eur"] for c in cards},{"Alpha":"0.20","Beta":"2"})
+                        self.assertEqual(download.call_count,2)
+    def test_bulk_compression_and_validation(self):
+        import gzip,io
+        from core.catalog import iter_bulk_rows
+        api=Scryfall();data=b'{"id":"a"}\n\n{"id":"b"}\n'
+        for raw in (data,gzip.compress(data),gzip.compress(b'[{"id":"a"},{"id":"b"}]')):
+            with patch("core.catalog.urllib.request.urlopen",return_value=io.BytesIO(raw)):
+                self.assertEqual(list(api._bulk_print_rows("https://bulk.example/cards")), [{"id":"a"},{"id":"b"}])
+        with patch("core.catalog.urllib.request.urlopen",return_value=io.BytesIO(gzip.compress(data)[:-5])):
+            with self.assertRaises((EOFError,OSError)):list(api._bulk_print_rows("https://bulk.example/cards"))
+        with self.assertRaises(ValueError):list(iter_bulk_rows(io.StringIO('{"id":"a"}\nnull\n')))
+        with self.assertRaises(RuntimeError):api._bulk_uri({"type":"oracle_cards"})
     def test_backup_restore(self):
         self.db.write('INSERT INTO decks(name,format) VALUES(?,?)',('Personal','Commander'))
         (self.root/'web_auth.json').write_text(json.dumps(credential('a secure password')))

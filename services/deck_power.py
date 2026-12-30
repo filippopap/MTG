@@ -100,7 +100,7 @@ class Spellbook:
             file=self.path/(self.key(entries)+".seed.json");file.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
         except OSError:pass
     def post(self,endpoint,payload):
-        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.38"},method="POST")
+        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.40"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
         with self.lock:return self._analyze(entries)
@@ -169,7 +169,9 @@ def evaluate(entries,fmt,remote=None):
     model=measure(entries,remote)
     model["combo_evaluation"]["near"]=combo_display(model["combo_evaluation"]["near"],entries)
     valid=complete and legal
-    return dict(power=model["value"] if valid else None,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
+    provisional=remote.get("status")!="ok" or bool(remote.get("cache_stale")) or not isinstance(remote.get("combos"),list)
+    power_status=("Analisi combo non recente" if remote.get("cache_stale") else "Analisi combo non disponibile" if remote.get("status")=="unavailable" else "Combo non ancora analizzate") if provisional else "Combo analizzate per questa lista"
+    return dict(power=model["value"] if valid else None,power_provisional=provisional,power_status=power_status,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
                 model_version=model["model_version"],combo_evaluation=model["combo_evaluation"],wincons=model["wincons"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],
                 reasons=reasons or ["Nessun segnale superiore rilevato localmente"],gc=gc,fast=fast,extra_turns=extra,mass_land_denial=denial,banned=banned,

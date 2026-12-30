@@ -743,7 +743,7 @@ class Studio(tk.Tk):
         if d["format"]=="Commander":
             ctx=context_for(cards,"Commander","Mazzo")
             self.stats["text"]+="  •  Identità: "+((identity(ctx["commanders"]) or "C") if commander_group_valid(ctx["commanders"]) else "scegli comandante")
-        a=evaluate(cards,d["format"],self.spellbook.cached(cards))
+        a=evaluate(cards,d["format"],self.spellbook.cached(cards,allow_stale=True))
         if a:
             auto=self.auto_bracket.request(self.deck,cards)
             if auto["state"]=="pending":self.watch_auto_bracket(self.deck,cards)
@@ -751,7 +751,7 @@ class Studio(tk.Tk):
             b=bracket_service.details(self.db,self.deck,cards,d["format"],self.spellbook.cached(cards,allow_stale=True))
             scores=self.power_scores.output(self.deck,cards)
             def value_text(value,scale=10):return f"{value}/{scale}" if value is not None else "—"
-            powers=[f"Power locale: {value_text(a['power'])}"]
+            powers=[f"Power locale: {value_text(a['power'])}"+(" (provvisorio)" if a["power"] is not None and a["power_provisional"] else "")]
             for k,label,scale in (("edhpower","EDH Power",10),("scrycheck","ScryCheck",10),("otterly","Otterly",10.9)):
                 powers.append(f"{label}: {value_text(scores['external'].get(k,{}).get('value'),scale)}")
             self.assessment_label["text"]="  ·  ".join(powers)+f"\nConsistenza: {value_text(scores['consistency']['value'])}  ·  Sinergia {a['synergy']}/10 · Salt {a['saltness']}/10  ·  Bracket S/SG/D: {b['estimated']} / {b['suggested'] or '—'} / {b['declared'] or '—'}{'*' if b['declared_stale'] else ''}  ·  Combo: {len(a['combos']) if a['combo_status']=='ok' else 'da analizzare'}  ·  GC: {len(a['gc'])}"
