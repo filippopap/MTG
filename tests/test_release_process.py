@@ -41,6 +41,14 @@ class ReleaseProcessTests(unittest.TestCase):
         self.assertIn("errore", output)
         self.assertTrue(output[-1].startswith("ERRORE test"))
 
+    def test_verifier_redirected_legacy_console_uses_utf8(self):
+        env = dict(os.environ, PYTHONIOENCODING="cp1252")
+        result = subprocess.run(
+            [sys.executable, "-c", "from verify_release import configure_utf8_output; configure_utf8_output(); print(chr(0x276f) + ' Angular')"],
+            cwd=Path.cwd(), env=env, capture_output=True, check=True, timeout=15,
+        )
+        self.assertIn("❯ Angular", result.stdout.decode("utf-8"))
+
     def test_shared_download_cache_but_no_pythonpath(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PYTHONPATH":"unsafe"}, clear=True):
             cache = Path(tmp)

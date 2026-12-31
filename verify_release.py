@@ -11,6 +11,13 @@ from release_process import run_logged
 ROOT = Path(__file__).resolve().parent
 
 
+def configure_utf8_output():
+    """Angular emits Unicode progress markers even on Windows CI pipes."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def verify(root=ROOT):
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
@@ -45,4 +52,5 @@ if __name__ == "__main__":
         raise KeyboardInterrupt
     if os.name != "nt":
         signal.signal(signal.SIGTERM, cancel)
+    configure_utf8_output()
     verify()
