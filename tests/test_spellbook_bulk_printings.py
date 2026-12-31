@@ -40,6 +40,42 @@ class LocalSpellbookTests(unittest.TestCase):
             sp.bulk.import_rows([rows[0]])
             self.assertIsNone(sp.cached(entries));self.assertTrue(power_is_provisional(sp.cached(entries,allow_stale=True)))
             with patch.object(sp,"post",side_effect=AssertionError("network prohibited")):self.assertEqual(sp.analyze(entries)["near_combos"],[])
+    def test_commander_legality_and_bracket_from_bulk_and_legacy_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db=DB(Path(tmp)/"studio.sqlite3")
+            cmd=legal("cmd","Leader","Legendary Creature","G")
+            green=legal("g","Green","Creature","G")
+            banned=[]
+            for name in ("Mana Crypt","Tolarian Academy","Time Walk","Channel"):
+                c=legal(name,name);c["legalities"]["commander"]="banned";banned.append(c)
+            db.upsert([cmd,green,*banned])
+            entries=[(cmd,"Comandante",1)]
+            sp=Spellbook(Path(tmp)/"cache",db)
+            good=variant("good",[("Leader",1,True),("Green",1,False)],legalities={"commander":True},bracket=3)
+            explicit=variant("flag",[("Leader",1,True),("Green",1,False)],legalities={"commander":False},bracket=4)
+            legacy=[variant(c["id"],[("Leader",1,True),(c["name"],1,False)],bracket=4) for c in banned]
+            unknown=variant("unknown",[("Leader",1,True),("Uncatalogued",1,False)],legalities={"commander":True},bracket=4)
+            self.assertEqual(sp.bulk.import_rows([good,explicit,*legacy,unknown])["count"],6)
+            # Add active deck card to satisfy the normal analysis precondition.
+            entries.append((legal("f","Forest","Basic Land","G"),"Mazzo",1))
+            result=sp.analyze(entries)
+            self.assertEqual([(v["id"],v["bracket"]) for v in result["near_combos"]],[("good",3)])
+            self.assertTrue(power_is_provisional(result))
+            from services.deck_power import parse_combos
+            from services.combo_model import assess_combos,collection_completion
+            self.assertEqual(parse_combos({"included":[explicit]}),[])
+            # Simulate the old cache format, where variants have no legality metadata.
+            old={"status":"ok","combos":[],"near_combos":parse_combos({"included":[good,*legacy]})}
+            (sp.path/(sp.key(entries)+".json")).write_text(json.dumps({"at":time.time(),"data":old}))
+            cached=sp.cached(entries,allow_stale=True)
+            self.assertTrue(cached["cache_stale"])
+            _,near,_=assess_combos(entries,cached)
+            collection_completion(db,near,{c["id"]:1 for c in [green,*banned]})
+            self.assertEqual([(v["id"],v["collection_completable"]) for v in near],[("good",True)])
+            self.assertIsNone(sp.cached(entries))
+            # The Scryfall catalog can change independently of the Spellbook cache.
+            green["legalities"]["commander"]="banned";db.upsert([green])
+            self.assertEqual(sp.cached(entries,allow_stale=True)["near_combos"],[])
     def test_stream_long_variant(self):
         raw=variant("x",[("Green",1,False)],description="a"*200000)
         self.assertEqual(list(variants(io.StringIO(json.dumps({"results":[raw],"count":1})))),[raw])

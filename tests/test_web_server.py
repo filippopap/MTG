@@ -74,14 +74,16 @@ class WebTests(unittest.TestCase):
         self.login()
         did=self.req("POST","/api/decks",{"name":"Art deck","format":"Commander","public":True}).get_json()["id"]
         self.db.add_many(did,[(cid,"Mazzo",1)])
-        self.api.request.return_value={"data":[{"id":"art1","oracle_id":cid,"set":"abc","collector_number":"1","name":"Art Card","lang":"en","image_uris":{"png":"https://cards.scryfall.io/png/art.png"}}]}
+        raw={"id":"art1","oracle_id":cid,"illustration_id":"same-art","set":"abc","collector_number":"1","name":"Art Card","lang":"en","image_uris":{"png":"https://cards.scryfall.io/png/art.png"}}
+        self.api.request.return_value={"data":[raw,{**raw,"id":"art2","set":"def","collector_number":"2","lang":"it"}]}
         gallery=self.client.get(f"/api/cards/{cid}/printings").get_json()
-        self.assertEqual(len(gallery["printings"]),1);self.assertEqual(len(gallery["groups"]),1);self.assertEqual(gallery["groups"][0]["count"],1)
+        self.assertEqual(len(gallery["printings"]),2);self.assertEqual(len(gallery["groups"]),1);self.assertEqual(gallery["groups"][0]["count"],2)
+        self.assertEqual(gallery["groups"][0]["representative"]["printing_id"],"art1")
         self.assertEqual(self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"unrelated"}).status_code,400)
-        r=self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"art1"})
+        r=self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"art2"})
         self.assertEqual(r.status_code,200,r.get_json())
         entry=r.get_json()["entries"][0]
-        self.assertEqual(entry["card"]["printing_id"],"art1");self.assertEqual(entry["card"]["price_eur"],3);self.assertEqual(entry["card"]["id"],cid)
+        self.assertEqual(entry["card"]["printing_id"],"art2");self.assertEqual(entry["card"]["price_eur"],3);self.assertEqual(entry["card"]["id"],cid)
         self.assertTrue(entry["art_editable"]);self.assertEqual(entry["deck_id"],did)
         self.assertEqual(self.db.find("Art Card")["printing_id"],"base")
         other=self.app.test_client();headers={"X-MTG-Request":"1"}
@@ -142,8 +144,13 @@ class WebTests(unittest.TestCase):
         did=self.req("POST","/api/decks",{"name":"combo art","format":"Commander","public":True}).get_json()["id"]
         self.assertEqual(self.req("PUT",f"/api/decks/{did}/entries",{"card_id":"cmd","zone":"Comandante","quantity":1}).status_code,200)
         sb=Spellbook(self.db.path.parent/"spellbook_cache");sb.path.mkdir()
-        remote={"status":"ok","combos":[],"near_combos":[{"id":"test","uses":[{"name":"Leader"},{"name":"Image card"}],"results":["Win the game"],"description":"First step.\nRepeat.","prerequisites":"Test condition."}],"signals":{}}
+        remote={"legality_version":2,"status":"ok","combos":[],"near_combos":[{"id":"test","uses":[{"name":"Leader"},{"name":"Image card"}],"results":["Win the game"],"description":"First step.\nRepeat.","prerequisites":"Test condition."}],"signals":{}}
         (sb.path/(sb.key(self.db.deck_entries(did))+".json")).write_text(json.dumps({"at":time.time(),"data":remote}))
+        # No local legality yet: the suggestion is suppressed, even with cached Spellbook data.
+        self.assertEqual(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["combo_evaluation"]["near"],[])
+        from services.combo_cards import resolve_combo_cards
+        self.api.request.return_value={"data":[{"id":"print","oracle_id":"new","name":"Image card","type_line":"Artifact","color_identity":[],"legalities":{"commander":"legal"},"image_uris":{"png":"https://cards.scryfall.io/test.png"},"prices":{"eur":"2.00"}}]}
+        resolve_combo_cards(self.db,self.api,["Image card"])
         a=self.client.get(f"/api/decks/{did}").get_json()["analysis"]
         near=a["combo_evaluation"]["near"][0]
         self.assertEqual(near["uses"][0]["card_id"],"cmd")
@@ -179,6 +186,22 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Image card"]}).status_code,200)
         self.assertEqual(self.api.request.call_count,1)
         self.assertNotEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Red"]}).status_code,200)
+    def test_banned_combo_not_visible_or_applicable(self):
+        import json,time
+        from services.deck_power import Spellbook
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Banned combos","format":"Commander"}).get_json()["id"]
+        self.db.add_many(did,[("cmd","Comandante",1)])
+        c=legal("crypt","Mana Crypt");c["legalities"]["commander"]="banned";self.db.upsert([c])
+        self.assertEqual(self.req("POST","/api/collection",{"card_id":"crypt","quantity":1}).status_code,200)
+        sb=Spellbook(self.db.path.parent/"spellbook_cache");sb.path.mkdir()
+        remote={"status":"ok","combos":[],"near_combos":[{"id":"illegal","uses":[{"name":"Leader"},{"name":"Mana Crypt"}],"results":["Win the game"]}]}
+        (sb.path/(sb.key(self.db.deck_entries(did))+".json")).write_text(json.dumps({"at":time.time(),"data":remote}))
+        self.assertEqual(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["combo_evaluation"]["near"],[])
+        self.assertEqual(self.client.get(f"/api/decks/{did}/combo-collection").get_json()["completable"],{})
+        for zone in ("Mazzo","Maybeboard"):
+            self.assertNotEqual(self.req("POST",f"/api/decks/{did}/combo-add",{"combo_id":"illegal","zone":zone}).status_code,200)
+        self.assertNotEqual(self.req("POST",f"/api/decks/{did}/combo-cards",{"names":["Mana Crypt"]}).status_code,200)
     def test_card_labels_api_history_and_grouping(self):
         self.assertEqual(self.req("PUT","/api/cards/g/tags",{"tags":["Custom"]}).status_code,403)
         self.login()
@@ -455,11 +478,15 @@ class WebTests(unittest.TestCase):
         r=self.client.get("/api/research/search",params={"q":"Green","order":"edhrec"})
         self.assertEqual(r.status_code,200);self.assertEqual(r.get_json()["cards"][0]["card"]["id"],"g")
         self.assertIn("order=edhrec",self.api.search.call_args.args[1])
+        self.api.search.return_value=([self.green],"https://api.scryfall.com/cards/search?page=2")
+        r=self.client.get("/api/research/search",params={"q":"","page":0})
+        self.assertEqual(r.status_code,200);self.assertEqual(r.get_json()["next"],1)
+        self.assertEqual(self.api.search.call_args.args[0],"game:paper")
         with patch("webapp.server.research",return_value={"commanders":[],"similar":[],"languages":[],"stats":{}}):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.43.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.44.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

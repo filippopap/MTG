@@ -504,3 +504,22 @@ studio-practice[hidden]{display:none!important}
 .printing-editions summary{cursor:pointer;color:var(--accent)}
 .printing-editions a{display:block;color:var(--bs-secondary-color);overflow-wrap:anywhere;padding:2px 0}
 .printing-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr))}
+
+/* v4.44: independent detail panels; full-screen expansion keeps the list mounted. */
+.independent-detail{position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;min-width:0;scrollbar-gutter:stable}
+.detail-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;background:var(--panel,#192431);z-index:3;padding:6px 0;margin-bottom:8px}
+.detail-panel-heading h4{margin:0;font-size:15px}
+.independent-detail.detail-expanded{display:block;position:fixed;inset:0;z-index:800;max-height:none;width:100%;height:100dvh;margin:0;padding:16px;overflow:auto;background:var(--bg);border-radius:0}
+.detail-expanded .details-layout{display:grid;grid-template-columns:minmax(180px,320px) minmax(0,1fr);gap:20px;align-items:start}
+.detail-expanded .detail-art{max-width:320px;width:100%}
+.research-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,36%);gap:14px;align-items:start}
+.research-list{min-width:0}
+.research-results{max-height:none;overflow:visible}
+.research-card{min-width:0;margin:0}
+.research-card:not(.detail-expanded) .research-detail{grid-template-columns:1fr}
+.research-card:not(.detail-expanded) .details-layout{display:block}
+.research-card:not(.detail-expanded) .detail-art{max-width:185px;margin:0 auto 10px}
+.research-card .page-heading,.research-card .toolbar{flex-wrap:wrap}
+.combo-bracket{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:2px 6px;color:var(--ink);font-weight:600;margin-right:5px}
+.printing-tile select{max-width:100%;width:100%;min-width:0}
+@media(max-width:899px){.research-split{display:block}.research-card:not(.detail-expanded){display:none}.independent-detail.detail-expanded{display:block}.detail-expanded .details-layout{grid-template-columns:1fr}.detail-expanded .detail-art{max-width:240px}}

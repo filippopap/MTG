@@ -73,7 +73,7 @@ class BulkCatalog:
             if not self.path.is_file():self._snapshot=None;return None
             with closing(self.connect()) as con, con:
                 row=con.execute("SELECT revision,updated,count FROM snapshot").fetchone()
-            self._snapshot=dict(zip(("revision","updated","count"),row)) if row else None
+            self._snapshot={**dict(zip(("revision","updated","count"),row)),"needs_refresh":not row[0].startswith("v2-")} if row else None
         except sqlite3.Error:self._snapshot=None
         return self._snapshot
     def status(self):
@@ -86,7 +86,7 @@ class BulkCatalog:
         return self.status()
     def _download(self):
         try:
-            req=urllib.request.Request(URL,headers={"User-Agent":"MTGDeckStudio/4.43","Accept":"application/gzip, application/json"})
+            req=urllib.request.Request(URL,headers={"User-Agent":"MTGDeckStudio/4.44","Accept":"application/gzip, application/json"})
             with urllib.request.urlopen(req,timeout=120) as res, io.BufferedReader(res) as binary:
                 if binary.peek(2)[:2]==b"\x1f\x8b":
                     with gzip.GzipFile(fileobj=binary) as gz,io.TextIOWrapper(gz,encoding="utf-8-sig") as src:self.import_rows(variants(src))
@@ -125,7 +125,7 @@ class BulkCatalog:
                 if total%1000==0:self.job["processed"]=total
             if not count:raise ValueError("Catalogo Spellbook vuoto o incompatibile.")
             count=con.execute("SELECT count(*) FROM variants").fetchone()[0]
-            revision=uuid.uuid4().hex;updated=time.time()
+            revision="v2-"+uuid.uuid4().hex;updated=time.time()
             con.execute("INSERT INTO snapshot VALUES(?,?,?)",(revision,updated,count))
         try:
             with closing(self.connect()) as con, con:con.execute("PRAGMA wal_checkpoint(PASSIVE)")
@@ -157,4 +157,4 @@ class BulkCatalog:
             complete,near,_=assess_combos(entries,{"combos":matches})
             by_id={v["id"]:v for v in matches}
             complete=[by_id[v["id"]] for v in complete];near=[by_id[v["id"]] for v in near]
-        return {"status":"ok","combos":complete,"near_combos":near,"signals":{},"source":"SQLite · Commander Spellbook","catalog_revision":row[0],"catalog_updated":row[1],"bracket_note":"Analisi locale di varianti con carte concrete; template generici e segnali avanzati API esclusi."}
+        return {"status":"ok","combos":complete,"near_combos":near,"signals":{},"source":"SQLite · Commander Spellbook","catalog_revision":row[0],"legality_legacy":not row[0].startswith("v2-"),"catalog_updated":row[1],"bracket_note":("Aggiorna il catalogo Spellbook per recuperare legalità e bracket delle varianti. " if not row[0].startswith("v2-") else "")+"Analisi locale di varianti con carte concrete; template generici e segnali avanzati API esclusi."}

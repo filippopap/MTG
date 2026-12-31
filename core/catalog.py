@@ -290,7 +290,7 @@ class Scryfall:
         return found
     def _bulk_print_rows(self,url):
         """Read gzip or plain bulk files, accepting JSONL and legacy JSON arrays."""
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.43 (desktop deck manager)","Accept":"application/jsonl, application/x-ndjson, application/json, */*;q=0.8"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.44 (desktop deck manager)","Accept":"application/jsonl, application/x-ndjson, application/json, */*;q=0.8"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.BufferedReader(response) as binary:
                 # Detect gzip from bytes, not filename: CDN/header formats can vary.

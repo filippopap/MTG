@@ -45,6 +45,7 @@ def parse_combos(data,section="included"):
     for v in result[section]:
         if not isinstance(v,dict):continue
         if isinstance(v.get("variant"),dict):v=v["variant"]
+        if (v.get("legalities") or {}).get("commander") is False:continue
         ident=str(v.get("id") or "")
         if ident and ident in seen:continue
         seen.add(ident)
@@ -57,7 +58,7 @@ def parse_combos(data,section="included"):
         for p in v.get("produces",[]):
             f=p.get("feature") or {};name=f.get("name") if isinstance(f,dict) else str(f)
             if name:features.append(name)
-        combos.append(dict(id=ident,uses=uses,results=features,templates=_labels(v.get("requires")),description=v.get("description") or "",easy_prerequisites=v.get("easyPrerequisites") or "",notable_prerequisites=v.get("notablePrerequisites") or "",prerequisites="\n".join(str(v[k]) for k in ("easyPrerequisites","notablePrerequisites") if v.get(k)),mana=v.get("manaNeeded") or "",link="https://commanderspellbook.com/combo/"+urllib.parse.quote(ident,safe="")+"/" if ident else ""))
+        combos.append(dict(id=ident,commander_legal=(v.get("legalities") or {}).get("commander"),bracket=v.get("bracket") if type(v.get("bracket")) is int and 1<=v["bracket"]<=5 else None,uses=uses,results=features,templates=_labels(v.get("requires")),description=v.get("description") or "",easy_prerequisites=v.get("easyPrerequisites") or "",notable_prerequisites=v.get("notablePrerequisites") or "",prerequisites="\n".join(str(v[k]) for k in ("easyPrerequisites","notablePrerequisites") if v.get(k)),mana=v.get("manaNeeded") or "",link="https://commanderspellbook.com/combo/"+urllib.parse.quote(ident,safe="")+"/" if ident else ""))
     return combos
 
 ZONE_LABELS={"B":"Campo di battaglia","H":"Mano","G":"Cimitero","E":"Esilio","L":"Biblioteca","C":"Zona di comando","S":"Pila"}
@@ -80,20 +81,21 @@ def combo_display(combos,entries):
     return result
 
 class Spellbook:
-    def __init__(self,path):
+    def __init__(self,path,db=None):
         from services.spellbook_bulk import BulkCatalog
-        self.path=path;self.lock=threading.Lock();self.bulk=BulkCatalog(path.parent/"spellbook.sqlite3")
+        self.path=path;self.db=db;self.lock=threading.Lock();self.bulk=BulkCatalog(path.parent/"spellbook.sqlite3")
     def key(self,entries):return hashlib.sha256(json.dumps(deck_payload(entries),sort_keys=True).encode()).hexdigest()
     def cached(self,entries,allow_stale=False):
         try:
             d=json.loads((self.path/(self.key(entries)+".json")).read_text(encoding="utf-8"))
             snapshot=self.bulk.snapshot();revision=d["data"].get("catalog_revision")
             stale=(revision!=snapshot["revision"]) if snapshot else bool(revision) or time.time()-d["at"]>=86400
-            if allow_stale:return {**d["data"],"cached_at":d["at"],"cache_stale":stale}
-            if not stale and "near_combos" in d["data"]:return {**d["data"],"cached_at":d["at"],"cache_stale":False}
+            stale=stale or d["data"].get("legality_version")!=2
+            if allow_stale:return {**self.verify(entries,d["data"]),"cached_at":d["at"],"cache_stale":stale}
+            if not stale and "near_combos" in d["data"]:return {**self.verify(entries,d["data"]),"cached_at":d["at"],"cache_stale":False}
         except (OSError,ValueError,KeyError,TypeError):pass
         if allow_stale:
-            try:return json.loads((self.path/(self.key(entries)+".seed.json")).read_text(encoding="utf-8"))
+            try:return self.verify(entries,json.loads((self.path/(self.key(entries)+".seed.json")).read_text(encoding="utf-8")))
             except (OSError,ValueError):pass
         return None
     def seed(self,entries,remote):
@@ -104,7 +106,7 @@ class Spellbook:
             file=self.path/(self.key(entries)+".seed.json");file.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
         except OSError:pass
     def post(self,endpoint,payload):
-        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.43"},method="POST")
+        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.44"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
         with self.lock:return self._analyze(entries)
@@ -131,17 +133,21 @@ class Spellbook:
                 result["signals"]={k:bool(raw.get(k)) for k in ("massLandDenialCards","massLandDenialTemplates","massLandDenialCombos","extraTurnCards","extraTurnTemplates","extraTurnsCombos","lockCombos","twoCardCombos")}
         except Exception:result["bracket_note"]="Segnali avanzati Spellbook non disponibili; valutazione locale."
         return self._save(entries,result)
+    def verify(self,entries,result):
+        from services.combo_model import verify_legality
+        return verify_legality(self.db,entries,result) if self.db is not None else result
     def _save(self,entries,result):
+        result={**result,"legality_version":2}
         at=time.time()
         try:
             self.path.mkdir(parents=True,exist_ok=True)
             file=self.path/(self.key(entries)+".json");tmp=file.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps({"at":at,"data":result},ensure_ascii=False),encoding="utf-8");tmp.replace(file)
         except OSError:pass
-        return {**result,"cached_at":at,"cache_stale":False}
+        return {**self.verify(entries,result),"cached_at":at,"cache_stale":False}
 
 def power_is_provisional(remote):
     remote=remote or {}
-    return remote.get("status")!="ok" or bool(remote.get("cache_stale")) or not isinstance(remote.get("combos"),list)
+    return remote.get("status")!="ok" or bool(remote.get("cache_stale")) or bool(remote.get("legality_legacy")) or bool(remote.get("legality_unknown")) or not isinstance(remote.get("combos"),list)
 
 def evaluate(entries,fmt,remote=None):
     if fmt!="Commander":return None
@@ -183,7 +189,7 @@ def evaluate(entries,fmt,remote=None):
     model["combo_evaluation"]["near"]=combo_display(model["combo_evaluation"]["near"],entries)
     valid=complete and legal
     provisional=power_is_provisional(remote)
-    power_status=("Analisi combo non recente" if remote.get("cache_stale") else "Analisi combo non disponibile" if remote.get("status")=="unavailable" else "Combo non ancora analizzate") if provisional else ("Combo analizzate · catalogo SQLite" if remote.get("catalog_revision") else "Combo analizzate per questa lista")
+    power_status=("Aggiorna catalogo Spellbook" if remote.get("legality_legacy") else "Legalità combo non verificata completamente" if remote.get("legality_unknown") else "Analisi combo non recente" if remote.get("cache_stale") else "Analisi combo non disponibile" if remote.get("status")=="unavailable" else "Combo non ancora analizzate") if provisional else ("Combo analizzate · catalogo SQLite" if remote.get("catalog_revision") else "Combo analizzate per questa lista")
     return dict(power=model["value"] if valid else None,power_provisional=provisional,power_status=power_status,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
                 model_version=model["model_version"],combo_evaluation=model["combo_evaluation"],wincons=model["wincons"],wincon_evaluation=model["wincon_evaluation"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],

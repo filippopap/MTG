@@ -279,7 +279,7 @@ from desktop.loading_ui import LoadingBanner
 
 class PreviewPanel(ttk.Frame):
     """Shared click panel and hover popup; always show local text immediately."""
-    def __init__(self,parent,service,icons,large=False):
+    def __init__(self,parent,service,icons,large=False,expanded=False):
         super().__init__(parent,padding=6);self.service=service;self.icons=icons;self.large=large;self.serial=0;self.card=None;self.result=None;self.face=0;self.photo=None;self.pending=None;self.sequence=[];self.on_navigate=None;self.swipe_start=None
         if hasattr(icons.master,"price_panels"):icons.master.price_panels.append(self)
         left=ttk.Frame(self,width=230 if large else 132,height=450 if large else 315);left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
@@ -292,6 +292,7 @@ class PreviewPanel(ttk.Frame):
         row=ttk.Frame(right);row.pack(fill="x")
         self.title=ttk.Label(row,text="Seleziona una carta",style="Head.TLabel");self.title.pack(side="left",fill="x",expand=True)
         self.link=ttk.Button(row,text="Scryfall",command=self.open_link);self.link.pack(side="right");self.link.state(["disabled"])
+        if large and not expanded:ttk.Button(row,text="↗ Espandi",command=self.expand_details).pack(side="right",padx=3)
         nav=ttk.Frame(right);nav.pack(fill="x",pady=2)
         self.prev=ttk.Button(nav,text="‹",width=4,command=lambda:self.step(-1));self.prev.pack(side="left")
         self.position=ttk.Label(nav,text="—",anchor="center");self.position.pack(side="left",fill="x",expand=True)
@@ -321,6 +322,15 @@ class PreviewPanel(ttk.Frame):
         self.status=ttk.Label(right,text="",style="Muted.TLabel",wraplength=430 if large else 490);self.status.pack(anchor="w",fill="x",pady=(4,0))
         self.loading=LoadingBanner(right,"",compact=True);self.loading.pack(fill="x")
         self.bind("<Destroy>",self.on_destroy,add="+")
+    def expand_details(self):
+        if not self.card:return
+        win=tk.Toplevel(self);win.title("Dettagli e ruling · "+self.card["name"]);win.geometry(f"{win.winfo_screenwidth()}x{win.winfo_screenheight()}+0+0")
+        try:win.state("zoomed")
+        except tk.TclError:pass
+        ttk.Button(win,text="↙ Riduci",command=win.destroy).pack(anchor="e",padx=8,pady=4)
+        panel=PreviewPanel(win,self.service,self.icons,large=True,expanded=True);panel.pack(fill="both",expand=True)
+        panel.show(self.card,getattr(self,"extra",""),sequence=self.sequence)
+        win.bind("<Escape>",lambda e:win.destroy())
     @staticmethod
     def nav_key(card):
         return (card or {}).get("_nav_uid") or (card or {}).get("id") or (card or {}).get("name")
@@ -388,9 +398,11 @@ class PreviewPanel(ttk.Frame):
         lst=tk.Listbox(left,exportselection=False,yscrollcommand=scroll.set);lst.pack(fill="both",expand=True);scroll.configure(command=lst.yview)
         right=ttk.Frame(body,width=270);right.pack(side="right",fill="y",padx=5);pic=ttk.Label(right,text="Seleziona un’illustrazione");pic.pack(fill="both",expand=True)
         caption=ttk.Label(right,wraplength=260);caption.pack(fill="x")
-        rows=[];visible=[];state={"seq":0,"p":None,"face":0,"paths":[]}
+        rows=[];visible=[];all_prints={};editions=[];state={"seq":0,"p":None,"face":0,"paths":[]}
+        picker=ttk.Combobox(right,state="readonly",width=35)
+        if did is not None:picker.pack(fill="x",pady=4)
         def refresh():
-            lst.delete(0,"end");visible[:]=[g for g in rows if any(query.get().casefold() in " ".join(str(p.get(k,"")) for k in ("set","set_name","collector","artist","lang")).casefold() for p in g["editions"])]
+            state.update(seq=state["seq"]+1,p=None,paths=[]);picker.set("");picker.configure(values=[]);lst.delete(0,"end");visible[:]=[g for g in rows if any(query.get().casefold() in " ".join(str(p.get(k,"")) for k in ("set","set_name","collector","artist","lang")).casefold() for p in g["editions"])]
             for g in visible:
                 p=g["representative"]
                 active=any(e["printing_id"]==card.get("printing_id") for e in g["editions"])
@@ -403,7 +415,17 @@ class PreviewPanel(ttk.Frame):
             except Exception:pic.configure(image="",text="Immagine non disponibile")
         def select(*_):
             if not lst.curselection():return
-            g=visible[lst.curselection()[0]];p=g["representative"];state.update(seq=state["seq"]+1,p=p,face=0,paths=[]);seq=state["seq"];caption["text"]=p["artist"]+" · "+str(g["count"])+" stampe · "+", ".join(dict.fromkeys(e["set"] for e in g["editions"]));pic.configure(image="",text="Caricamento…")
+            g=visible[lst.curselection()[0]];editions[:]=g["editions"];p=g["representative"]
+            if did is not None:
+                picker.configure(values=[f'{e["set_name"]} · {e["collector"]} · {e["lang"].upper()}' for e in editions])
+                idx=next((i for i,e in enumerate(editions) if e["printing_id"]==card.get("printing_id")),next((i for i,e in enumerate(editions) if e["printing_id"]==p["printing_id"]),0))
+                picker.current(idx);p=all_prints.get(editions[idx]["printing_id"],p)
+            show_print(p,g)
+        def select_edition(*_):
+            if lst.curselection() and 0<=picker.current()<len(editions):
+                g=visible[lst.curselection()[0]];show_print(all_prints.get(editions[picker.current()]["printing_id"],g["representative"]),g)
+        def show_print(p,g):
+            state.update(seq=state["seq"]+1,p=p,face=0,paths=[]);seq=state["seq"];caption["text"]=p["artist"]+" · "+p["set_name"]+" · "+p["collector"]+" · "+p["lang"].upper();pic.configure(image="",text="Caricamento…")
             f=self.service.request_art(apply_printing(card,p))
             def poll():
                 if not win.winfo_exists() or seq!=state["seq"]:return
@@ -411,7 +433,7 @@ class PreviewPanel(ttk.Frame):
                 try:state["paths"]=f.result();face()
                 except Exception:pic.configure(image="",text="Immagine non disponibile")
             win.after(80,poll)
-        lst.bind("<<ListboxSelect>>",select)
+        lst.bind("<<ListboxSelect>>",select);picker.bind("<<ComboboxSelected>>",select_edition)
         def flip():
             if state["paths"]:state["face"]=(state["face"]+1)%len(state["paths"]);face()
         ttk.Button(right,text="Altra faccia",command=flip).pack(fill="x")
@@ -432,7 +454,7 @@ class PreviewPanel(ttk.Frame):
             status["text"]="Caricamento stampe…"
             def done(result):
                 if not win.winfo_exists():return
-                rows[:]=result["groups"];refresh();status["text"]=f"{len(rows)} illustrazioni · {len(result['printings'])} stampe"+(" · "+result["error"] if result.get("error") else "")
+                rows[:]=result["groups"];all_prints.clear();all_prints.update((p["printing_id"],p) for p in result["printings"]);refresh();status["text"]=f"{len(rows)} illustrazioni · {len(result['printings'])} stampe"+(" · "+result["error"] if result.get("error") else "")
             app.run_job("Stampe Scryfall…",lambda:printings(app.db,app.api,card,force),done)
         ttk.Button(bar,text="Aggiorna stampe",command=lambda:load(True)).pack(side="right");load()
     def edit_tags(self):

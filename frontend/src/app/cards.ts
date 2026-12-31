@@ -79,26 +79,28 @@ export class Ownership{@Input() owned:any;}
   @if(groups.length){
    <div class="small text-secondary mb-2">{{filteredGroups.length}} illustrazioni · {{filteredPrintCount}} stampe</div>
    <div class="printing-grid">@for(g of filteredGroups;track g.key){<article class="printing-tile" [class.chosen]="isCurrent(g)">
-    <div class="printing-faces">@for(url of (g.representative.thumbnails?.length?g.representative.thumbnails:g.representative.images);track $index){<img [src]="url" [alt]="entry.card.name+' · '+g.representative.artist" loading="lazy" decoding="async">}</div>
-    <b>{{g.representative.artist||'Artista non disponibile'}}</b>
-    <small>{{g.representative.set_name}} · {{g.representative.collector}}</small>
+    @let p = displayed(g);<div class="printing-faces">@for(url of (p.thumbnails?.length?p.thumbnails:p.images);track $index){<img [src]="url" [alt]="entry.card.name+' · '+p.artist" loading="lazy" decoding="async">}</div>
+    <b>{{p.artist||'Artista non disponibile'}}</b>
+    <small>{{p.set_name}} · {{p.collector}} · {{(p.lang||'').toUpperCase()}}</small>
     <details class="printing-editions"><summary>{{g.count}} {{g.count===1?'stampa':'stampe'}} {{isCurrent(g)?'· Art attuale':''}}</summary>@for(p of g.editions;track p.printing_id){<a [href]="p.url" target="_blank" rel="noopener noreferrer" [title]="p.set_name">{{p.set}} · {{p.collector}} · {{(p.lang||'').toUpperCase()}}</a>}</details>
-    @if(canEdit){<button type="button" class="btn btn-sm btn-primary" [disabled]="saving||isCurrent(g)" (click)="choose(g.representative.printing_id)">{{isCurrent(g)?'Art attuale':'Usa illustrazione'}}</button>}
+    @if(canEdit){@if(g.count>1){<label class="small">Stampa<select class="form-select form-select-sm" [attr.aria-label]="'Stampa di '+p.artist" [ngModel]="chosenId(g)" (ngModelChange)="choices[g.key]=$event">@for(e of g.editions;track e.printing_id){<option [value]="e.printing_id">{{e.set_name||e.set}} · {{e.collector}} · {{(e.lang||'').toUpperCase()}}{{e.printing_id===currentId?' ✓':''}}</option>}</select></label>}<button type="button" class="btn btn-sm btn-primary" [disabled]="saving||chosenId(g)===currentId" (click)="choose(chosenId(g))">{{chosenId(g)===currentId?'Stampa attuale':'Usa questa stampa'}}</button>}
    </article>}@empty{<p class="text-secondary">Nessuna illustrazione corrisponde al filtro.</p>}</div>
   }@else if(!loading&&!error){<p class="text-secondary">Nessuna illustrazione disponibile.</p>}
  </section>
 `})
 export class ArtGallery implements OnChanges,OnDestroy{
  @Input() entry:any;@Input() editable=false;
- ui=inject(Studio);groups:any[]=[];loading=false;saving=false;query='';error='';private serial=0;private cid='';private alive=true;
+ ui=inject(Studio);groups:any[]=[];choices:Record<string,string>={};prints=new Map<string,any>();loading=false;saving=false;query='';error='';private serial=0;private cid='';private alive=true;
  get canEdit(){return !!(this.editable&&this.entry?.art_editable&&this.entry.deck_id&&this.ui.deck()?.id===this.entry.deck_id&&this.ui.deck()?.editable)}
  get currentId(){const e=this.entry,d=this.ui.deck();return (this.editable&&e?.deck_id===d?.id?d?.entries.find((x:any)=>x.card.id===e.card.id&&x.zone===e.zone)?.card?.printing_id:null)||e?.card?.printing_id}
  isCurrent(g:any){return g.editions.some((p:any)=>p.printing_id===this.currentId)}
+ chosenId(g:any){return this.choices[g.key]|| (this.isCurrent(g)?this.currentId:g.representative.printing_id)}
+ displayed(g:any){return this.canEdit?(this.prints.get(this.chosenId(g))||g.representative):g.representative}
  get filteredGroups(){const q=this.query.trim().toLowerCase();return this.groups.filter(g=>!q||g.editions.some((p:any)=>[p.set,p.set_name,p.collector,p.artist,p.lang].join(' ').toLowerCase().includes(q)))}
  get filteredPrintCount(){return this.filteredGroups.reduce((n,g)=>n+g.count,0)}
- ngOnChanges(){const id=this.entry?.card?.id||'';if(id===this.cid)return;this.cid=id;this.groups=[];this.query='';this.error='';this.load()}
+ ngOnChanges(){const id=this.entry?.card?.id||'';if(id===this.cid)return;this.cid=id;this.groups=[];this.choices={};this.prints.clear();this.query='';this.error='';this.load()}
  ngOnDestroy(){this.alive=false;this.serial++}
- async load(force=false){const cid=this.cid;if(!cid)return;const seq=++this.serial;this.loading=true;this.error='';try{const r=await this.ui.api('/cards/'+encodeURIComponent(cid)+'/printings'+(force?'?force=true':''),'GET',undefined,true);if(seq===this.serial){this.groups=r.groups||[];this.error=r.error?(r.stale?'Cache precedente · ':'')+r.error:''}}catch(e:any){if(seq===this.serial)this.error=e.message}finally{if(seq===this.serial)this.loading=false}}
+ async load(force=false){const cid=this.cid;if(!cid)return;const seq=++this.serial;this.loading=true;this.error='';try{const r=await this.ui.api('/cards/'+encodeURIComponent(cid)+'/printings'+(force?'?force=true':''),'GET',undefined,true);if(seq===this.serial){this.groups=r.groups||[];this.choices={};this.prints=new Map((r.printings||[]).map((p:any)=>[p.printing_id,p]));this.error=r.error?(r.stale?'Cache precedente · ':'')+r.error:''}}catch(e:any){if(seq===this.serial)this.error=e.message}finally{if(seq===this.serial)this.loading=false}}
  async choose(printing_id:string|null){const e=this.entry;if(!this.canEdit||this.saving)return;this.saving=true;try{const d=await this.ui.api('/decks/'+e.deck_id+'/art/'+encodeURIComponent(e.card.id),'PUT',{printing_id});if(this.ui.deck()?.id===d.id)this.ui.deck.set(d);this.ui.toast('Illustrazione salvata nel mazzo');if(this.alive)this.ui.close()}catch(err:any){this.ui.toast(err.message,true)}finally{this.saving=false}}
 }
 

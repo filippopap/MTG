@@ -149,7 +149,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     if isinstance(api,Scryfall):api.price_db=db
     legacy_store=CollectionStore(db);folders=DeckFolders(db);edhrec=EDHREC(db.path.parent/"edhrec_cache")
     preview=PreviewService(db.path.parent/"preview_cache",api,workers=profile.preview_workers)
-    spellbook=Spellbook(db.path.parent/"spellbook_cache")
+    spellbook=Spellbook(db.path.parent/"spellbook_cache",db)
     auto=AutoBracket(spellbook,enabled=auto_bracket and os.environ.get("MTG_AUTO_BRACKET","1")!="0")
     batch_spellbook=BatchSpellbook(db,spellbook)
     power_scores=PowerScores(db);saved_games=SaveStore(db)

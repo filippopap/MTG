@@ -1,6 +1,12 @@
-MTG DECK STUDIO — versione 4.43
+MTG DECK STUDIO — versione 4.44
 ============================
 
+NOVITÀ 4.44
+- Selezione della singola stampa per ogni illustrazione raggruppata; dettagli e ruling restano in sola lettura.
+- Suggerimenti combo: importazione delle legalità Commander di Spellbook, verifica locale Scryfall e bracket di riferimento della variante.
+- Aggiornare una volta il catalogo Spellbook per ottenere tutti i bracket e i nuovi dati di legalità. Le vecchie varianti sono comunque filtrate mediante Scryfall; le varianti non verificabili sono nascoste.
+- Pannelli dettagli indipendenti ed espandibili in editor e ricerca carte; ricerca vuota supportata con paginazione.
+ 
 NOVITÀ 4.43
 - Illustrazioni alternative: una sola miniatura per identificativo
   illustration_id di Scryfall, indipendentemente da edizione e lingua.

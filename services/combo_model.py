@@ -1,5 +1,5 @@
 """Conservative, contextual evidence from Commander Spellbook. No network calls."""
-import re,math
+import re,math,json
 from functools import lru_cache
 from collections import defaultdict
 from core.collection_data import norm
@@ -15,7 +15,7 @@ def assess_combos(entries,remote=None):
         for n in [c["name"],*c["name"].split(" // "),*(c.get("aliases") or [])]:index[key(n)]=c
     complete=[];near=[];seen=set()
     for v in [*(remote or {}).get("combos",[]),*(remote or {}).get("near_combos",[])]:
-        if not v.get("uses") or v.get("templates"):continue
+        if not v.get("uses") or v.get("templates") or (v.get("commander_legal") is False or (v.get("legalities") or {}).get("commander") is False):continue
         token=v.get("id") or tuple(sorted(key(u["name"]) for u in v["uses"]))
         if token in seen:continue
         seen.add(token);missing=[];ids=set();cost=0;pieces=0;invalid=False;used=defaultdict(int)
@@ -55,6 +55,48 @@ def assess_combos(entries,remote=None):
         score+=(1-score)*gain
         used.update(components);rank+=1
     return complete,near,score
+
+
+def verify_legality(db,entries,remote):
+    """Check all concrete participants against local Scryfall, including old caches.
+    Unknown or ambiguous cards are not suggested until catalogued."""
+    result=dict(remote);variants=[v for field in ("combos","near_combos") for v in remote.get(field,[])]
+    ids={u["oracle_id"] for v in variants for u in v.get("uses",[]) if u.get("oracle_id")}
+    names={key(u["name"]) for v in variants for u in v.get("uses",[]) if not u.get("oracle_id")}
+    by_id={};exact=defaultdict(set);aliases=defaultdict(set)
+    ids=sorted(ids);names=sorted(names)
+    if not variants:return result
+    with db.connect() as con:
+        for i in range(0,len(ids),300):
+            batch=ids[i:i+300];marks=",".join("?" for _ in batch)
+            for r in con.execute(f"SELECT id,data FROM cards WHERE id IN ({marks})",batch):by_id[r["id"]]=json.loads(r["data"])
+        for i in range(0,len(names),300):
+            batch=names[i:i+300];marks=",".join("?" for _ in batch)
+            for r in con.execute(f"SELECT id,key,data FROM cards WHERE key IN ({marks})",batch):
+                by_id[r["id"]]=json.loads(r["data"]);exact[r["key"]].add(r["id"])
+            for r in con.execute(f"SELECT a.key,c.id,c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key IN ({marks})",batch):
+                by_id[r["id"]]=json.loads(r["data"]);aliases[r["key"]].add(r["id"])
+    colors=set().union(*(set(c.get("colors","")) for c,z,q in entries if z=="Comandante"))
+    unknown=False
+    def allowed(v):
+        nonlocal unknown
+        if v.get("commander_legal") is False or (v.get("legalities") or {}).get("commander") is False:return False
+        for u in v.get("uses",[]):
+            oid=u.get("oracle_id")
+            if not oid:
+                matches=exact.get(key(u["name"])) or aliases.get(key(u["name"]),set())
+                oid=next(iter(matches)) if len(matches)==1 else None
+            c=by_id.get(oid)
+            if not c or not c.get("legalities",{}).get("commander"):
+                unknown=True;return False
+            if c["legalities"]["commander"]!="legal" or set(c.get("colors",""))-colors:return False
+        return True
+    for field in ("combos","near_combos"):result[field]=[v for v in remote.get(field,[]) if allowed(v)]
+    if unknown or remote.get("legality_unknown"):
+        result["legality_unknown"]=True
+        note="Alcune varianti non sono verificabili nel catalogo Scryfall locale e sono nascoste."
+        if note not in result.get("bracket_note",""):result["bracket_note"]=(result.get("bracket_note","")+" "+note).strip()
+    return result
 
 def collection_completion(db,near,counts):
     """Return whether the viewer owns every required missing copy, via local indexes."""

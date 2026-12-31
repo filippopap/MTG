@@ -48,7 +48,7 @@ def main():
                 guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
-                expect(desktop.locator(".app-version")).to_have_text("v4.43.0")
+                expect(desktop.locator(".app-version")).to_have_text("v4.44.0")
                 desktop.get_by_role("button",name="Utente · admin",exact=False).click()
                 dialog=desktop.get_by_role("dialog")
                 expect(dialog.locator('input[type="password"]')).to_have_count(3)
@@ -107,9 +107,13 @@ def main():
                     desktop.get_by_label("Cerca carte",exact=True).fill("Test Creature")
                     desktop.get_by_role("button",name="Cerca",exact=True).click()
                     expect(desktop.get_by_role("button",name="Commander suggeriti",exact=True)).to_be_visible()
+                    desktop.get_by_role("button",name="↗ Espandi",exact=True).click()
+                    expect(desktop.locator("#research-card-detail.detail-expanded")).to_be_visible()
                     desktop.get_by_role("button",name="+ Aggiungi alla collezione",exact=True).click()
                     expect(desktop.get_by_role("dialog").get_by_label("Quantità",exact=True)).to_have_value("1")
                     desktop.get_by_role("dialog").get_by_role("button",name="Annulla",exact=True).click()
+                    desktop.get_by_role("button",name="↙ Riduci",exact=True).click()
+                    expect(desktop.locator(".research-results")).to_be_visible()
                     for _ in range(30):
                         if desktop.locator("#research-card-detail").bounding_box()["y"] < 460:break
                         desktop.wait_for_timeout(100)

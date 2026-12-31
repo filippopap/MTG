@@ -25,7 +25,7 @@ class ResearchPanel(ttk.Frame):
         cb=ttk.Combobox(bar,textvariable=self.view,values=VIEWS,state="readonly",width=21);cb.pack(side="left");cb.bind("<<ComboboxSelected>>",lambda e:self.change_view())
         self.status=ttk.Label(self,text="Cerca un nome o usa la sintassi Scryfall.",style="Muted.TLabel",wraplength=1050);self.status.pack(fill="x",pady=4)
         body=ttk.Panedwindow(self,orient="horizontal");body.pack(fill="both",expand=True)
-        left=app.frame(body);right=app.frame(body,padding=7);body.add(left,weight=3);body.add(right,weight=2)
+        left=app.frame(body);right=app.frame(body,padding=7);body.add(left,weight=4);body.add(right,weight=2)
         self.tabs=ttk.Notebook(left);self.tabs.pack(fill="both",expand=True)
         for key,label in (("results","Risultati"),("commanders","Commander suggeriti"),("similar","Carte simili")):
             page=app.frame(self.tabs);self.tabs.add(page,text=label)
@@ -54,7 +54,6 @@ class ResearchPanel(ttk.Frame):
         self.app.db.write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("card_research:view",self.view.get()));self.render()
     def search(self,more=False):
         q=self.q.get().strip()
-        if not q:return
         self.search_seq+=1;seq=self.search_seq;page=self.next if more else 0
         order="edhrec" if self.order.get()=="Popolarità EDHREC" else "name"
         self.status["text"]="Ricerca in corso…";self.more.state(["disabled"])

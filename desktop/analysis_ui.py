@@ -201,7 +201,7 @@ class AnalysisWindow(tk.Toplevel):
         self.near_rows=[c for c in candidates if (selected=="Tutte" or str(c["pieces"])+" carte"==selected) and (missing=="Tutte" or str(c["missing_count"])==missing) and (not self.near_only_collection.get() or c["collection_completable"])]
         self.near_count.configure(text=f"{len(self.near_rows)} suggerimenti")
         self.near_list.delete(0,"end")
-        for c in self.near_rows:self.near_list.insert("end",f'{c["missing_percent"]:g}% mancanti ({c["missing_count"]}/{c["pieces"]}) · '+", ".join(m["name"] for m in c["missing"])+" · "+", ".join(c["results"]))
+        for c in self.near_rows:self.near_list.insert("end",f'Bracket {c.get("bracket") or "—"} · {c["missing_percent"]:g}% mancanti ({c["missing_count"]}/{c["pieces"]}) · '+", ".join(m["name"] for m in c["missing"])+" · "+", ".join(c["results"]))
         if self.near_rows:self.near_list.selection_set(0);self.near_detail()
         else:
             for w in self.near_art.winfo_children():w.destroy()
@@ -225,6 +225,7 @@ class AnalysisWindow(tk.Toplevel):
                     cards=self.studio.api.resolve([m["name"]]);card=next((x for x in cards if norm(x["name"])==norm(m["name"])),None)
                     if card:db.upsert([card])
                 if not card:raise ValueError("Carta non risolta: "+m["name"])
+                if card.get("legalities",{}).get("commander")!="legal":raise ValueError("Carta non legale in Commander: "+card["name"])
                 n=m["quantity"];existing=next((q for x,z,q in candidate if x["id"]==card["id"] and z==zone),0)
                 if zone=="Maybeboard":n=max(0,n-existing)
                 if not n:continue
