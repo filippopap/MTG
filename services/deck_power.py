@@ -51,7 +51,7 @@ def parse_combos(data,section="included"):
         uses=[]
         for u in v.get("uses",[]):
             c=u.get("card") or {};name=c.get("name") if isinstance(c,dict) else str(c)
-            if name:uses.append({"name":name,"quantity":u.get("quantity",1),"zones":u.get("zoneLocations") or [],"must_be_commander":bool(u.get("mustBeCommander")),"states":[u[k] for k in ("battlefieldCardState","exileCardState","libraryCardState","graveyardCardState") if u.get(k)]})
+            if name:uses.append({"name":name,"oracle_id":c.get("oracleId") or c.get("oracle_id") if isinstance(c,dict) else None,"quantity":u.get("quantity",1),"zones":u.get("zoneLocations") or [],"must_be_commander":bool(u.get("mustBeCommander")),"states":[u[k] for k in ("battlefieldCardState","exileCardState","libraryCardState","graveyardCardState") if u.get(k)]})
         if not uses:continue
         features=[]
         for p in v.get("produces",[]):
@@ -65,26 +65,30 @@ def text_lines(value):
     return [re.sub(r"^\s*(?:[-•]\s+|\d+[.)]\s+)","",line).strip() for line in str(value or "").splitlines() if line.strip()]
 def combo_display(combos,entries):
     """Resolve participant names to the actual deck printing, retain legacy cache compatibility."""
-    index={}
+    index={};ids=set()
     for card,z,q in entries:
         if z not in ("Mazzo","Comandante"):continue
+        ids.add(card["id"])
         for name in [card["name"],*card.get("aliases",[]),*card["name"].split(" // ")]:
             if name:index.setdefault(norm(name.replace("’","'")),card["id"])
     result=[]
     for combo in combos:
         c=dict(combo);c["templates"]=c.get("templates") or [];c["results"]=c.get("results") or [];c["steps"]=text_lines(c.get("description"))
         c["prerequisite_lines"]=text_lines(c.get("prerequisites"))
-        c["uses"]=[{**u,"quantity":u.get("quantity",1),"card_id":index.get(norm(u["name"].replace("’","'"))),"zone_labels":[ZONE_LABELS.get(z,z) for z in u.get("zones",[])],"states":u.get("states",[])} for u in c["uses"]]
+        c["uses"]=[{**u,"quantity":u.get("quantity",1),"card_id":u.get("oracle_id") if u.get("oracle_id") in ids else index.get(norm(u["name"].replace("’","'"))),"zone_labels":[ZONE_LABELS.get(z,z) for z in u.get("zones",[])],"states":u.get("states",[])} for u in c["uses"]]
         result.append(c)
     return result
 
 class Spellbook:
-    def __init__(self,path):self.path=path;self.lock=threading.Lock()
+    def __init__(self,path):
+        from services.spellbook_bulk import BulkCatalog
+        self.path=path;self.lock=threading.Lock();self.bulk=BulkCatalog(path.parent/"spellbook.sqlite3")
     def key(self,entries):return hashlib.sha256(json.dumps(deck_payload(entries),sort_keys=True).encode()).hexdigest()
     def cached(self,entries,allow_stale=False):
         try:
             d=json.loads((self.path/(self.key(entries)+".json")).read_text(encoding="utf-8"))
-            stale=time.time()-d["at"]>=86400
+            snapshot=self.bulk.snapshot();revision=d["data"].get("catalog_revision")
+            stale=(revision!=snapshot["revision"]) if snapshot else bool(revision) or time.time()-d["at"]>=86400
             if allow_stale:return {**d["data"],"cached_at":d["at"],"cache_stale":stale}
             if not stale and "near_combos" in d["data"]:return {**d["data"],"cached_at":d["at"],"cache_stale":False}
         except (OSError,ValueError,KeyError,TypeError):pass
@@ -100,7 +104,7 @@ class Spellbook:
             file=self.path/(self.key(entries)+".seed.json");file.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
         except OSError:pass
     def post(self,endpoint,payload):
-        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.41"},method="POST")
+        req=urllib.request.Request("https://backend.commanderspellbook.com/"+endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"MTGDeckStudio/4.42"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as res:return json.loads(res.read(12_000_000))
     def analyze(self,entries):
         with self.lock:return self._analyze(entries)
@@ -109,6 +113,9 @@ class Spellbook:
         if cached and "near_combos" in cached:return cached
         payload=deck_payload(entries)
         if not payload["commanders"] or not payload["main"]:return {"status":"unavailable","error":"Seleziona un comandante e aggiungi carte."}
+        if self.bulk.snapshot():
+            try:return self._save(entries,self.bulk.analyze(entries))
+            except Exception as exc:return {"status":"unavailable","error":"Catalogo locale Spellbook: "+str(exc)}
         try:
             raw=self.post("find-my-combos",payload)
             combos=parse_combos(raw)
@@ -123,6 +130,8 @@ class Spellbook:
             if isinstance(raw,dict):
                 result["signals"]={k:bool(raw.get(k)) for k in ("massLandDenialCards","massLandDenialTemplates","massLandDenialCombos","extraTurnCards","extraTurnTemplates","extraTurnsCombos","lockCombos","twoCardCombos")}
         except Exception:result["bracket_note"]="Segnali avanzati Spellbook non disponibili; valutazione locale."
+        return self._save(entries,result)
+    def _save(self,entries,result):
         at=time.time()
         try:
             self.path.mkdir(parents=True,exist_ok=True)
@@ -174,7 +183,7 @@ def evaluate(entries,fmt,remote=None):
     model["combo_evaluation"]["near"]=combo_display(model["combo_evaluation"]["near"],entries)
     valid=complete and legal
     provisional=power_is_provisional(remote)
-    power_status=("Analisi combo non recente" if remote.get("cache_stale") else "Analisi combo non disponibile" if remote.get("status")=="unavailable" else "Combo non ancora analizzate") if provisional else "Combo analizzate per questa lista"
+    power_status=("Analisi combo non recente" if remote.get("cache_stale") else "Analisi combo non disponibile" if remote.get("status")=="unavailable" else "Combo non ancora analizzate") if provisional else ("Combo analizzate · catalogo SQLite" if remote.get("catalog_revision") else "Combo analizzate per questa lista")
     return dict(power=model["value"] if valid else None,power_provisional=provisional,power_status=power_status,synergy=model["synergy"] if chosen else None,saltness=model["saltness"] if chosen else None,
                 model_version=model["model_version"],combo_evaluation=model["combo_evaluation"],wincons=model["wincons"],wincon_evaluation=model["wincon_evaluation"],themes=model["themes"],salt_reasons=model["salt_reasons"],mana=model["mana"],score_factors=model["score_factors"],
                 warnings=warnings,components=model["components"],counts=model["counts"],complete=complete,bracket=n,bracket_name=BRACKETS[n],

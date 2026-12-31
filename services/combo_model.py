@@ -7,10 +7,10 @@ from core.collection_data import norm
 def key(name):return norm(str(name).replace("’","'"))
 
 def assess_combos(entries,remote=None):
-    index={};qty=defaultdict(int);cmd=set()
+    index={};by_id={};qty=defaultdict(int);cmd=set()
     for c,z,q in entries:
         if z not in ("Mazzo","Comandante") or q<=0:continue
-        ident=c["id"];qty[ident]+=q
+        ident=c["id"];qty[ident]+=q;by_id[ident]=c
         if z=="Comandante":cmd.add(ident)
         for n in [c["name"],*c["name"].split(" // "),*(c.get("aliases") or [])]:index[key(n)]=c
     complete=[];near=[];seen=set()
@@ -20,7 +20,7 @@ def assess_combos(entries,remote=None):
         if token in seen:continue
         seen.add(token);missing=[];ids=set();cost=0;pieces=0;invalid=False;used=defaultdict(int)
         for u in v["uses"]:
-            c=index.get(key(u["name"]));n=max(1,int(u.get("quantity",1)));pieces+=n
+            c=by_id.get(u.get("oracle_id")) or index.get(key(u["name"]));n=max(1,int(u.get("quantity",1)));pieces+=n
             if u.get("must_be_commander") and (not c or c["id"] not in cmd):invalid=True;break
             if c:
                 ident=c["id"];ids.add(ident);used[ident]+=n

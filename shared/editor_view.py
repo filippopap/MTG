@@ -182,7 +182,7 @@ class CardGrid(ttk.Frame):
         self.app.refresh_online(list(self.cards.values()),done)
     def retry(self):
         for card in self.cards.values():
-            if self.image_key(card) in self.failed:self.app.preview_service.art_jobs.pop(card.get("id"),None)
+            if self.image_key(card) in self.failed:self.app.preview_service.art_jobs.pop((card.get("id"),card.get("printing_id")),None)
         self.failed.clear();self.redraw()
     def poll(self):
         self.timer=None

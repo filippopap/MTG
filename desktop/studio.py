@@ -644,6 +644,7 @@ class Studio(tk.Tk):
         with self.db.connect() as c:
             new=c.execute("INSERT INTO decks(name,format) VALUES(?,?)",(old["name"]+" (copia)",old["format"])).lastrowid
             c.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,self.deck))
+            c.execute("INSERT INTO deck_art SELECT ?,card_id,data FROM deck_art WHERE deck_id=?",(new,self.deck))
         self.refresh_decks(new)
     def delete_deck(self):
         if self.get_deck() and messagebox.askyesno(APP,f"Eliminare il mazzo «{self.deck_map[str(self.deck)]['name']}»? Le carte del catalogo resteranno disponibili.",parent=self):

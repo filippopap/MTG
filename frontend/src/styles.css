@@ -485,3 +485,12 @@ studio-practice[hidden]{display:none!important}
 .spellbook-batch{margin-top:4px;flex-wrap:wrap}
 .spellbook-batch progress{accent-color:#6edbc0;max-width:180px;height:7px;min-width:80px}
 .spellbook-batch details{flex-basis:100%;font-size:12px}
+
+.printing-gallery{margin-top:1rem;border-top:1px solid var(--bs-border-color);padding-top:.75rem}
+.printing-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:.7rem;max-height:65vh;overflow:auto;padding:.35rem}
+.printing-tile{min-width:0;display:flex;flex-direction:column;gap:.2rem;border:1px solid var(--bs-border-color);border-radius:8px;padding:.45rem;background:var(--bs-tertiary-bg)}
+.printing-tile.chosen{border-color:#67d8bd;box-shadow:0 0 0 1px #67d8bd}
+.printing-tile small{font-size:.73rem;overflow-wrap:anywhere;color:var(--bs-secondary-color)}
+.printing-faces{display:flex;gap:3px;align-items:center;justify-content:center}
+.printing-faces img{width:100%;min-width:0;flex:1;object-fit:contain;aspect-ratio:5/7;border-radius:5px}
+.printing-tile .btn{margin-top:auto}

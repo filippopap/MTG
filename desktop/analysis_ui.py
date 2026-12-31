@@ -118,7 +118,7 @@ class AnalysisWindow(tk.Toplevel):
         if self.studio.deck==self.did:self.studio.refresh_entries()
     def build_near(self):
         bar=self.studio.frame(self.near);bar.pack(fill="x")
-        self.button(bar,"Cerca combo online",self.fetch,True).pack(side="left")
+        self.button(bar,"Analizza combo",self.fetch,True).pack(side="left")
         self.button(bar,"Aggiungi alla Maybeboard",lambda:self.add_near("Maybeboard")).pack(side="left",padx=4)
         self.button(bar,"Aggiungi al Main",lambda:self.add_near("Mazzo")).pack(side="left",padx=4)
         self.button(bar,"Apri su Commander Spellbook",self.open_near).pack(side="right",padx=4)
@@ -237,12 +237,24 @@ class AnalysisWindow(tk.Toplevel):
             self.studio.spellbook.seed(e,self.remote);self.entries=e;self.remote=self.studio.spellbook.cached(e,allow_stale=True);self.refresh()
             if self.studio.deck==self.did:self.studio.refresh_entries()
         self.job("Aggiunta carte combo…",work,done)
+    def bulk_catalog(self):
+        bulk=self.studio.spellbook.bulk
+        bulk.start()
+        def poll():
+            if not self.winfo_exists():return
+            r=bulk.status()
+            if r["running"]:
+                self.status["text"]=f"Importazione Spellbook: {r['processed']:,} varianti";self.after(1000,poll)
+            elif r["error"]:self.status["text"]="Importazione non riuscita: "+r["error"]
+            else:self.status["text"]=f"Catalogo locale: {r['catalog']['count']:,} varianti. Premi Analizza combo."
+        poll()
     def build_combos(self):
         top=self.studio.frame(self.combo);top.pack(fill="x",pady=(0,6))
-        self.fetch_btn=self.button(top,"Cerca combo online",self.fetch,True);self.fetch_btn.pack(side="left",padx=(0,8))
+        self.fetch_btn=self.button(top,"Analizza combo",self.fetch,True);self.fetch_btn.pack(side="left",padx=(0,8))
+        self.button(top,"Catalogo combo SQLite",self.bulk_catalog).pack(side="left",padx=3)
         self.filter=tk.StringVar();search=ttk.Entry(top,textvariable=self.filter);search.pack(side="left",fill="x",expand=True);self.filter.trace_add("write",lambda *args:self.fill_combo_list())
         self.combo_count=ttk.Label(top,text="",style="Muted.TLabel");self.combo_count.pack(side="left",padx=6)
-        ttk.Label(self.combo,text="Filtra per carta o risultato. La ricerca invia solo nomi e quantità a Commander Spellbook.",style="Muted.TLabel").pack(anchor="w")
+        ttk.Label(self.combo,text="Filtra per carta o risultato. Usa il catalogo SQLite se presente, altrimenti il servizio online.",style="Muted.TLabel").pack(anchor="w")
         # A compact selector above a wide visual detail: all combos remain accessible.
         selector=self.studio.frame(self.combo);selector.pack(fill="x",pady=6)
         bar=ttk.Scrollbar(selector);bar.pack(side="right",fill="y")

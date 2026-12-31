@@ -23,6 +23,7 @@ def hydrate_loyalty(db,api,entries,progress=lambda _:None):
     missing={c["id"]:c for c,z,q in entries if loyalty_missing(c)}
     if not missing:return entries,[c["name"] for c,z,q in entries if is_planeswalker(c) and printed_loyalty(c) is None]
     progress("Caricamento loyalty originale dei planeswalker…")
+    missing={k:db.find(c["name"]) or c if c.get("_deck_art") else c for k,c in missing.items()}
     ids=[{"id":c["printing_id"]} if c.get("printing_id") else {"name":c["name"]} for c in missing.values()]
     try:resolved=api.resolve_identifiers(ids)
     except Exception:resolved=[]
@@ -36,7 +37,7 @@ def hydrate_loyalty(db,api,entries,progress=lambda _:None):
         if latest.get("printing_id") and c.get("printing_id")!=latest["printing_id"]:continue
         newer={**latest,"loyalty":c["loyalty"]};updates[old["id"]]=newer
     if updates:db.upsert(updates.values())
-    result=[(updates.get(c["id"],c),z,q) for c,z,q in entries]
+    result=[({**c,"loyalty":updates[c["id"]]["loyalty"]} if c.get("_deck_art") and c["id"] in updates else updates.get(c["id"],c),z,q) for c,z,q in entries]
     return result,list(dict.fromkeys(c["name"] for c,z,q in result if is_planeswalker(c) and printed_loyalty(c) is None))
 
 def token_name(name):

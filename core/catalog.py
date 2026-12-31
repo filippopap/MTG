@@ -39,6 +39,8 @@ class DB:
             CREATE TABLE IF NOT EXISTS aliases(key TEXT, card_id TEXT REFERENCES cards(id), PRIMARY KEY(key,card_id));
             CREATE TABLE IF NOT EXISTS entries(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE, card_id TEXT REFERENCES cards(id), zone TEXT, qty INTEGER CHECK(qty>0), PRIMARY KEY(deck_id,card_id,zone));
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+            CREATE TABLE IF NOT EXISTS card_printings(card_id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,data TEXT NOT NULL,updated REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS deck_art(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE,card_id TEXT REFERENCES cards(id) ON DELETE CASCADE,data TEXT NOT NULL,PRIMARY KEY(deck_id,card_id));
             CREATE TABLE IF NOT EXISTS web_users(username TEXT PRIMARY KEY,salt TEXT NOT NULL,hash TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS web_deck_owner(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE,scope TEXT NOT NULL,editor_key TEXT);
             CREATE TABLE IF NOT EXISTS web_deck_public(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE);
@@ -187,7 +189,8 @@ class DB:
             c.executemany("""INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty""",[(deck,card,zone,qty) for card,zone,qty in entries])
             c.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(deck,))
     def deck_entries(self,deck):
-        return [(json.loads(r["data"]),r["zone"],r["qty"]) for r in self.rows("SELECT c.data,e.zone,e.qty FROM entries e JOIN cards c ON c.id=e.card_id WHERE e.deck_id=? ORDER BY CASE e.zone WHEN 'Comandante' THEN 0 WHEN 'Mazzo' THEN 1 ELSE 2 END,c.name",(deck,))]
+        from services.card_printings import apply_printing
+        return [(apply_printing(json.loads(r["data"]),json.loads(r["art"])) if r["art"] else json.loads(r["data"]),r["zone"],r["qty"]) for r in self.rows("SELECT c.data,e.zone,e.qty,a.data art FROM entries e JOIN cards c ON c.id=e.card_id LEFT JOIN deck_art a ON a.deck_id=e.deck_id AND a.card_id=e.card_id WHERE e.deck_id=? ORDER BY CASE e.zone WHEN 'Comandante' THEN 0 WHEN 'Mazzo' THEN 1 ELSE 2 END,c.name",(deck,))]
     def move(self,deck,card,source,target,qty):
         if source==target:return
         with self.connect() as c:
@@ -287,7 +290,7 @@ class Scryfall:
         return found
     def _bulk_print_rows(self,url):
         """Read gzip or plain bulk files, accepting JSONL and legacy JSON arrays."""
-        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.41 (desktop deck manager)","Accept":"application/jsonl, application/x-ndjson, application/json, */*;q=0.8"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MTGDeckStudio/4.42 (desktop deck manager)","Accept":"application/jsonl, application/x-ndjson, application/json, */*;q=0.8"})
         with urllib.request.urlopen(req,timeout=90) as response:
             with io.BufferedReader(response) as binary:
                 # Detect gzip from bytes, not filename: CDN/header formats can vary.

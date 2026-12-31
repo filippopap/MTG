@@ -155,7 +155,7 @@ class PreviewService:
     def write_json(self,path,data):
         tmp=path.with_suffix("."+uuid.uuid4().hex+".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8");tmp.replace(path)
     def request(self,card):
-        key=card.get("id") or card.get("name","")
+        key=(card.get("id") or card.get("name",""),card.get("printing_id"))
         previous=self.jobs.get(key)
         if previous:
             f,started=previous
@@ -196,7 +196,7 @@ class PreviewService:
         key=card.get("id")
         if not key:return
         with self.lock:
-            self.jobs.pop(key,None);self.art_jobs.pop(key,None)
+            self.jobs={k:v for k,v in self.jobs.items() if k[0]!=key};self.art_jobs={k:v for k,v in self.art_jobs.items() if k[0]!=key}
         for kind,suffix in (("meta",".json"),("rules",".json")):
             try:self.cachepath(kind,key,suffix).unlink(missing_ok=True)
             except OSError:pass
@@ -209,8 +209,8 @@ class PreviewService:
             except OSError:pass
     def request_art(self,card):
         """Only images; no ruling requests while rendering the table."""
-        key=card.get("id")
-        if not key:return None
+        key=(card.get("id"),card.get("printing_id"))
+        if not key[0]:return None
         if len(self.art_jobs)>256:
             self.art_jobs={k:v for k,v in self.art_jobs.items() if not v.done()}
         f=self.art_jobs.get(key)
@@ -303,7 +303,9 @@ class PreviewPanel(ttk.Frame):
         self.typical_btn=ttk.Button(actions,text="Mazzo tipico",command=self.jump_typical);self.typical_btn.pack(side="left",padx=3)
         self.refresh_btn=ttk.Button(actions,text="Aggiorna dati",command=self.refresh_data);self.refresh_btn.pack(side="left")
         self.tags_btn=ttk.Button(actions,text="Etichette",command=self.edit_tags);self.tags_btn.pack(side="left",padx=3);self.tags_btn.state(["disabled"])
-        for b in (self.research_btn,self.typical_btn,self.refresh_btn,self.tags_btn):b.state(["disabled"])
+        self.art_btn=ttk.Button(actions,text="Illustrazioni",command=self.open_printings);self.art_btn.pack(side="left",padx=3);self.art_btn.state(["disabled"])
+        self.salt_label=ttk.Label(right,text="",style="Muted.TLabel");self.salt_label.pack(anchor="w")
+        for b in (self.research_btn,self.typical_btn,self.refresh_btn,self.tags_btn,self.art_btn):b.state(["disabled"])
         if large:
             self.nb=None
             oracle=ttk.Frame(right);oracle.pack(fill="both",expand=True,pady=(5,2))
@@ -358,6 +360,79 @@ class PreviewPanel(ttk.Frame):
                 if self.winfo_exists():
                     self.card=None;self.show(c,getattr(self,"extra",""))
             self._root().refresh_online([c],done)
+    def load_salt(self,card,serial):
+        from services.card_research import card_salt
+        from services.commander_data import EDHREC
+        if not hasattr(self.service,"salt_edhrec"):self.service.salt_edhrec=EDHREC(self.service.root.parent/"edhrec_cache")
+        self.salt_label["text"]="Salt EDHREC: …"
+        f=self.service.pool.submit(card_salt,self.service.salt_edhrec,dict(card))
+        def poll():
+            if serial!=self.serial or not self.winfo_exists():return
+            if not f.done():self.after(100,poll);return
+            try:
+                r=f.result();salt=r["salt"];self.salt_label["text"]="Salt EDHREC: "+(f"{salt:.2f}" if salt is not None else "—")+(" (cache)" if r["stale"] else "")+" · Peso locale: "+str(r["local_weight"])
+            except Exception:self.salt_label["text"]="Salt EDHREC: —"
+        self.after(100,poll)
+    def open_printings(self):
+        from services.card_printings import printings,apply_printing,set_choice
+        from tkinter import messagebox
+        app=self._root();card=dict(self.card or {})
+        if not card.get("id") or not hasattr(app,"db"):return
+        did=app.deck if self is getattr(app,"preview",None) else None
+        win=tk.Toplevel(self);win.title("Stampe ufficiali · "+card["name"]);win.geometry("850x600");win.transient(self.winfo_toplevel())
+        bar=ttk.Frame(win,padding=10);bar.pack(fill="x");query=tk.StringVar()
+        ttk.Entry(bar,textvariable=query).pack(side="left",fill="x",expand=True)
+        status=ttk.Label(win,text="Caricamento…");status.pack(fill="x",padx=10)
+        body=ttk.Frame(win,padding=10);body.pack(fill="both",expand=True)
+        left=ttk.Frame(body);left.pack(side="left",fill="both",expand=True)
+        scroll=ttk.Scrollbar(left);scroll.pack(side="right",fill="y")
+        lst=tk.Listbox(left,exportselection=False,yscrollcommand=scroll.set);lst.pack(fill="both",expand=True);scroll.configure(command=lst.yview)
+        right=ttk.Frame(body,width=270);right.pack(side="right",fill="y",padx=5);pic=ttk.Label(right,text="Seleziona una stampa");pic.pack(fill="both",expand=True)
+        caption=ttk.Label(right,wraplength=260);caption.pack(fill="x")
+        rows=[];visible=[];state={"seq":0,"p":None,"face":0,"paths":[]}
+        def refresh():
+            lst.delete(0,"end");visible[:]=[p for p in rows if query.get().casefold() in " ".join(str(p.get(k,"")) for k in ("set","set_name","collector","artist","lang")).casefold()]
+            for p in visible:lst.insert("end",p["set"]+" · "+p["collector"]+" · "+p["lang"]+" · "+p["set_name"])
+        query.trace_add("write",lambda *a:refresh())
+        def face():
+            paths=state["paths"];n=state["face"]
+            try:
+                photo=render_photo(pic,paths[n],240,335);pic.configure(image=photo,text="");pic.image=photo
+            except Exception:pic.configure(image="",text="Immagine non disponibile")
+        def select(*_):
+            if not lst.curselection():return
+            p=visible[lst.curselection()[0]];state.update(seq=state["seq"]+1,p=p,face=0,paths=[]);seq=state["seq"];caption["text"]=p["artist"]+" · "+p["released_at"];pic.configure(image="",text="Caricamento…")
+            f=self.service.request_art(apply_printing(card,p))
+            def poll():
+                if not win.winfo_exists() or seq!=state["seq"]:return
+                if not f.done():win.after(80,poll);return
+                try:state["paths"]=f.result();face()
+                except Exception:pic.configure(image="",text="Immagine non disponibile")
+            win.after(80,poll)
+        lst.bind("<<ListboxSelect>>",select)
+        def flip():
+            if state["paths"]:state["face"]=(state["face"]+1)%len(state["paths"]);face()
+        ttk.Button(right,text="Altra faccia",command=flip).pack(fill="x")
+        def save(meta):
+            if did is None:return
+            try:
+                with app.db.connect() as con:
+                    set_choice(con,did,card["id"],meta)
+                    if con.execute("SELECT 1 FROM web_deck_public WHERE deck_id=?",(did,)).fetchone():
+                        con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(did,"Desktop (proprietario)","Illustrazione",card["name"]+" · "+(meta["set"]+" "+meta["collector"] if meta else "Stampa predefinita")))
+                if app.deck==did:app.refresh_entries()
+                win.destroy()
+            except Exception as exc:messagebox.showerror("Illustrazioni",str(exc),parent=win)
+        if did is not None:
+            ttk.Button(right,text="Usa nel mazzo",command=lambda:save(state["p"]) if state["p"] else None).pack(fill="x")
+            ttk.Button(right,text="Stampa predefinita",command=lambda:save(None)).pack(fill="x")
+        def load(force=False):
+            status["text"]="Caricamento stampe…"
+            def done(result):
+                if not win.winfo_exists():return
+                rows[:]=result["printings"];refresh();status["text"]=f"{len(rows)} stampe"+(" · "+result["error"] if result.get("error") else "")
+            app.run_job("Stampe Scryfall…",lambda:printings(app.db,app.api,card,force),done)
+        ttk.Button(bar,text="Aggiorna stampe",command=lambda:load(True)).pack(side="right");load()
     def edit_tags(self):
         from tkinter import messagebox
         from core.card_tags import automatic,effective,RULES,update
@@ -412,8 +487,8 @@ class PreviewPanel(ttk.Frame):
     def clear(self):
         self.sequence=[];self.on_navigate=None;self.update_navigation(None)
         self.cm.state(["disabled"]);self.ct.state(["disabled"]);
-        for b in (self.research_btn,self.typical_btn,self.refresh_btn,self.tags_btn):b.state(["disabled"])
-        self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
+        for b in (self.research_btn,self.typical_btn,self.refresh_btn,self.tags_btn,self.art_btn):b.state(["disabled"])
+        self.salt_label["text"]="";self.serial+=1;self.card=None;self.result=None;self.photo=None;self.market_label["text"]="";self.picture.configure(image="",text="Anteprima");self.title["text"]="Seleziona una carta";self.link.state(["disabled"]);self.flip.state(["disabled"]);self.status["text"]="";self.replace(self.oracle,"");self.replace(self.rules,"");self.ruling_title("Ruling");self.loading.finish("")
     def show(self,card,extra="",sequence=None,on_navigate=None):
         if not card:self.clear();return
         if sequence is not None:
@@ -426,7 +501,9 @@ class PreviewPanel(ttk.Frame):
         self.title["text"]=card["name"];self.market_label["text"]="Cardmarket: "+price_text(card.get("price_eur")) if card.get("id") and not card.get("is_token") else "";self.photo=None;self.picture.configure(image="",text="Caricamento\nimmagine…");self.flip.state(["disabled"])
         self.link.state(["!disabled"] if card.get("url") else ["disabled"])
         state=["!disabled"] if card.get("id") and not card.get("is_token") and not card.get("unresolved") else ["disabled"]
-        self.cm.state(state);self.ct.state(state);self.research_btn.state(state);self.refresh_btn.state(state);self.tags_btn.state(state)
+        self.cm.state(state);self.ct.state(state);self.research_btn.state(state);self.refresh_btn.state(state);self.tags_btn.state(state);self.art_btn.state(state)
+        self.salt_label["text"]=""
+        if state==["!disabled"] and not self.winfo_toplevel().overrideredirect():self.load_salt(card,serial)
         from core.collection_data import eligible_commander
         self.typical_btn.state(["!disabled"] if eligible_commander(card) else ["disabled"])
         identity=" ".join("{"+c+"}" for c in card.get("colors","")) or "{C}"

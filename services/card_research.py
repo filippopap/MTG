@@ -121,3 +121,21 @@ def search_cards(db,api,q,page=0,order="edhrec"):
         else:fresh.append(c);result.append(c)
     if fresh:db.upsert(fresh)
     return result,page+1 if nxt else None
+
+
+def card_salt(edhrec,card):
+    """EDHREC's community rating, distinct from our heuristic deck saltness."""
+    name=card["name"];key="cardresearch_"+slug(name)+".json"
+    cached=edhrec.read(key)
+    data=cached.get("data",{}) if cached else {}
+    if not cached or time.time()-cached.get("at",0)>7*86400:
+        try:
+            data=card_page(edhrec,card)
+            edhrec.write(key,{"at":time.time(),"data":data})
+            cached={"at":time.time(),"data":data}
+        except Exception:pass
+    salt=data.get("stats",{}).get("salt")
+    if not isinstance(salt,(int,float)) or not 0<=salt<=4:salt=None
+    from services.power_model import features
+    reasons=features(card)[4]
+    return {"salt":salt,"source":"EDHREC","stale":bool(cached and time.time()-cached.get("at",0)>7*86400),"local_weight":round(sum(reasons.values()),2),"local_reasons":list(reasons)}

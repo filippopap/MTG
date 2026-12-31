@@ -65,6 +65,32 @@ class WebTests(unittest.TestCase):
             self.assertFalse(self.client.get(f"/api/decks/{did}").get_json()["analysis"]["power_provisional"])
             self.assertFalse(self.client.get(f"/api/decks/{second}").get_json()["analysis"]["power_provisional"])
             self.assertIsNone(self.client.get(f"/api/decks/{bad}").get_json()["analysis"]["power"])
+    def test_printing_choice_and_bulk_admin_permissions(self):
+        import json,time
+        cid="00000000-0000-0000-0000-000000000057"
+        c=legal(cid,"Art Card","Creature","G");c.update(printing_id="base",images=["base"],price_eur=3)
+        self.db.upsert([c])
+        self.assertEqual(self.req("POST","/api/spellbook/catalog",{}).status_code,403)
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Art deck","format":"Commander","public":True}).get_json()["id"]
+        self.db.add_many(did,[(cid,"Mazzo",1)])
+        self.api.request.return_value={"data":[{"id":"art1","oracle_id":cid,"set":"abc","collector_number":"1","name":"Art Card","lang":"en","image_uris":{"png":"https://cards.scryfall.io/png/art.png"}}]}
+        self.assertEqual(len(self.client.get(f"/api/cards/{cid}/printings").get_json()["printings"]),1)
+        self.assertEqual(self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"unrelated"}).status_code,400)
+        r=self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"art1"})
+        self.assertEqual(r.status_code,200,r.get_json())
+        entry=r.get_json()["entries"][0]
+        self.assertEqual(entry["card"]["printing_id"],"art1");self.assertEqual(entry["card"]["price_eur"],3);self.assertEqual(entry["card"]["id"],cid)
+        self.assertTrue(entry["art_editable"]);self.assertEqual(entry["deck_id"],did)
+        self.assertEqual(self.db.find("Art Card")["printing_id"],"base")
+        other=self.app.test_client();headers={"X-MTG-Request":"1"}
+        other.post("/api/register",headers=headers,json={"username":"other-art","password":"long password 123"})
+        self.assertEqual(other.put(f"/api/decks/{did}/art/{cid}",headers=headers,json={"printing_id":None}).status_code,403)
+        self.assertEqual(other.post("/api/spellbook/catalog",headers=headers,json={}).status_code,403)
+        self.assertEqual(other.get("/api/spellbook/catalog").status_code,200)
+        with patch("services.spellbook_bulk.BulkCatalog.start",return_value={"running":True}):
+            self.assertEqual(self.req("POST","/api/spellbook/catalog",{}).status_code,200)
+        self.assertEqual(self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":None}).get_json()["entries"][0]["card"]["printing_id"],"base")
     def test_editor_ownership_opt_in(self):
         self.login()
         did=self.req("POST","/api/decks",{"name":"Ownership","format":"Commander"}).get_json()["id"]
@@ -432,7 +458,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.41.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.42.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

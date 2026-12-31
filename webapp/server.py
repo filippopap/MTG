@@ -21,7 +21,8 @@ from shared.card_display import market_total, price_text, enrich_cards, VisibleP
 from shared.card_preview import PreviewService,commander_art_url
 from core.layout import group_entries, grouped_payload, load_layout, save_layout, CHOICES, normalize_view
 from services.commander_data import EDHREC, rankings_sort, eligible_commander, inferred_tags
-from services.card_research import research,cardtrader_link,search_cards
+from services.card_research import research,cardtrader_link,search_cards,card_salt
+from services.card_printings import printings,get_printing,set_choice,apply_printing
 from shared.card_display import marketplace_links
 from shared.deck_stats import deck_metrics, load_comparison, parse_edhrec, edhrec_slug_candidates, resolve_cards, suggestion_rows, SUGGEST_TYPES, comparison_rows, edhrec_views, save_edhrec_view
 from practice.rehearsal import Rehearsal, FIELD, LIBRARY, HAND, FIELD_LANES, ZONES as GAME_ZONES
@@ -88,6 +89,7 @@ class ImproveBatch(ImproveForm):revision:str=Field(min_length=64,max_length=64);
 class ImproveBatchApply(ImproveBatch):preview_token:str=Field(min_length=64,max_length=64)
 class MoxfieldForm(BaseModel):url:str=Field(max_length=1000)
 class NewListForm(DeckForm):text:str=Field(min_length=1,max_length=150000)
+class ArtForm(BaseModel):printing_id:str|None=None
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
 class MoveForm(BaseModel):card_id:str;source:str;target:str
 class ImportForm(BaseModel):text:str=Field(max_length=5_000_000);online:bool=True;commit:bool=False;replace:bool=False
@@ -432,7 +434,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings,multi_tags=True)
         with db.connect() as con:undo_state=revisions.capabilities(con,did,revision_actor()) if d["editable"] else {"undo":False,"redo":False}
-        return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns)} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
+        return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns),"deck_id":did,"art_editable":d["editable"]} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/server/status")
@@ -579,6 +581,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                     con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
                     record(con,did,"Bracket dichiarato","Rimosso" if data.value is None else f"Bracket {data.value} confermato",True)
             return entries_payload(did)
+    @register(app,"GET","/api/spellbook/catalog")
+    def spellbook_catalog_status():
+        require_account();return spellbook.bulk.status()
+    @register(app,"POST","/api/spellbook/catalog")
+    def spellbook_catalog_start():
+        if not administrator():raise HTTPException(403,"Solo l’amministratore può aggiornare il catalogo condiviso.")
+        return spellbook.bulk.start()
     @register(app,"GET","/api/spellbook/batch")
     def spellbook_batch_status():
         require_account();return batch_spellbook.status(scope())
@@ -654,6 +663,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             new=con.execute("INSERT INTO decks(name,format) VALUES(?,?)",(d["name"]+" (copia)",d["format"])).lastrowid
             claim(con,new)
             con.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,did))
+            con.execute("INSERT INTO deck_art SELECT ?,card_id,data FROM deck_art WHERE deck_id=?",(new,did))
             record(con,new,"Creazione","Duplicato da "+d["name"])
         if d["format"]=="Commander":auto.request(new,db.deck_entries(new))
         return {"id":new}
@@ -886,6 +896,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         try:update(db,cid,data.tags,g.account)
         except KeyError:raise HTTPException(404,"Carta non trovata.")
         return get_card_tags(cid)
+    @register(app,"GET","/api/cards/{cid}/salt")
+    def salt(cid:str):return card_salt(edhrec,card(cid))
+    @register(app,"GET","/api/cards/{cid}/printings")
+    def card_printings(cid:str,force:bool=False):return printings(db,api,card(cid),force)
+    @register(app,"PUT","/api/decks/{did}/art/{cid}")
+    def deck_art(did:int,cid:str,data:ArtForm):
+        deck(did,True);base=card(cid)
+        meta=get_printing(db,cid,data.printing_id) if data.printing_id else None
+        if data.printing_id and not meta:raise HTTPException(400,"Stampa non presente nel catalogo della carta.")
+        with db.connect() as con:
+            set_choice(con,did,cid,meta)
+            record(con,did,"Illustrazione",base["name"]+" · "+(meta["set"]+" "+meta["collector"] if meta else "Stampa predefinita"))
+        return entries_payload(did)
     @register(app,"GET","/api/cards/{cid}/details")
     def details(cid:str):
         c=card(cid)
@@ -902,8 +925,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def cardtrader(cid:str):
         return {"url":cardtrader_link(edhrec,card(cid))}
     @register(app,"GET","/api/cards/{cid}/image")
-    def image(cid:str,face:int=Query(0,ge=0,le=9)):
-        c=card(cid);paths=preview.load_art(c)
+    def image(cid:str,face:int=Query(0,ge=0,le=9),printing_id:str=""):
+        c=card(cid)
+        if printing_id and printing_id!=c.get("printing_id"):
+            meta=get_printing(db,cid,printing_id)
+            if not meta:raise HTTPException(404,"Stampa non trovata.")
+            c=apply_printing(c,meta)
+        paths=preview.load_art(c)
         if face>=len(paths) or not paths[face]:raise HTTPException(404,"Immagine non disponibile.")
         response=send_file(paths[face],mimetype="image/png");response.headers["Cache-Control"]="private, max-age=3600";return response
     def public_page(q,page,order="name"):

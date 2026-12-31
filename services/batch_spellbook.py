@@ -66,7 +66,7 @@ class BatchSpellbook:
                 else:self._record(scope,"success",name)
             except Exception:
                 self._record(scope,"failed",name,"Impossibile completare l'analisi.")
-            finally:self.closing.wait(self.delay)
+            finally:self.closing.wait(min(self.delay,.05) if self.spellbook.bulk.snapshot() else self.delay)
     def _work(self):
         while not self.closing.is_set():
             with self.cv:

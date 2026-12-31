@@ -1,5 +1,35 @@
-MTG DECK STUDIO — versione 4.33
+MTG DECK STUDIO — versione 4.42
 ============================
+
+NOVITÀ 4.42
+- I Miei Mazzi: l'amministratore può scaricare/aggiornare il catalogo
+  ufficiale Commander Spellbook in background. Il catalogo è condiviso
+  tra account e desktop e web, in spellbook.sqlite3 nella directory dati.
+  È indicizzato per Oracle ID (con fallback al nome), importato in
+  streaming da variants.json.gz e sostituito in transazione; un errore
+  lascia intatto il catalogo precedente. Non serve reinstallare librerie.
+  È disponibile anche python spellbook_catalog.py [variants.json.gz]
+  dalla cartella del programma (opzione --data-dir per directory diversa).
+  Il bulk non è incluso nello ZIP: viene scaricato una sola volta su
+  richiesta. Nel test reale del 31/12/2026: 139.335 varianti, circa 300 MB
+  SQLite; prevedere almeno 1 GB libero anche per gli aggiornamenti.
+- Al termine, le vecchie analisi diventano provvisorie rispetto alla nuova
+  revisione. Usa Aggiorna Commander Spellbook per i mazzi legali; le nuove
+  analisi usano SQLite, senza chiamate Spellbook. Senza catalogo si usa
+  l'API online come prima. Le varianti con carte concrete, quantità,
+  identità colore e vincoli di comandante vengono controllate; template
+  generici e segnali avanzati del bracket non sono risolti offline.
+- Dettagli / ruling: Salt score EDHREC (cache, se disponibile) e peso
+  del modello locale separato. Non è stato modificato il power model.
+- Ricerca carte e Dettagli / ruling: galleria delle stampe Scryfall, anche
+  alternative, promo, multilingue e carte a due facce, con set, numero,
+  artista e lingua. Filtra la galleria e aggiorna le stampe su richiesta.
+- Editor: Scegli illustrazione dal menu carta oppure dai dettagli.
+  La scelta è salvata nel DB per coppia mazzo/carta (tutte le copie e le
+  zone di quella carta nello stesso mazzo). Puoi ripristinare la stampa
+  predefinita. Il catalogo Oracle, prezzi minimi, combo e collezione
+  restano invariati. I mazzi pubblici in sola lettura non sono modificabili
+  da altri. Non occorre alcuna migrazione manuale.
 
 NOVITÀ 4.33
 - Scambi multipli: seleziona/deseleziona, accetta e rifiuta tutti. Simulazione

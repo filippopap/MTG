@@ -137,6 +137,7 @@ def enrich_cards(db,api,cards,progress=lambda msg:None,force=False):
     requests={};by_id={}
     for c in cards:
         if not c.get("name"):continue
+        if c.get("_deck_art"):c=db.find(c["name"]) or c
         if not force and not needs_refresh(c):continue
         ident={"id":c["printing_id"]} if c.get("printing_id") else {"name":c["name"]}
         requests[json.dumps(ident,sort_keys=True)]=ident
