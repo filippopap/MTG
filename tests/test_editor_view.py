@@ -70,15 +70,24 @@ class EditorLayoutTests(unittest.TestCase):
             self.assertEqual(load_layout(db)["view"],"Griglia dettagliata")
             save_layout(db,{**DEFAULTS,"view":"Griglia"})
             self.assertEqual(load_layout(db)["view"],"Griglia")
-    def test_image_only_grid_draws_no_card_metadata(self):
+    def test_image_only_grid_draws_quantity_but_no_caption_metadata(self):
         c=self.cards[0];canvas=Mock()
         canvas.yview.return_value=(0.0,1.0);canvas.winfo_width.return_value=600;canvas.winfo_height.return_value=400
-        grid=SimpleNamespace(canvas=canvas,resize_timer=None,W=156,H=218,detailed=False,compact=False,groups=[("Creature",[("Elf",c,2)])],counts={"Elf":4},visible={"Nome","Q.tà","Possedute","Cardmarket €","Game Changer","#0"},selected=None,photos={"Elf":"photo"},failed=set(),image_key=lambda card:card["id"])
+        grid=SimpleNamespace(canvas=canvas,resize_timer=None,W=156,H=218,detailed=False,compact=False,show_quantity=True,groups=[("Creature",[("Elf",c,2)])],counts={"Elf":4},visible={"Nome","Q.tà","Possedute","Cardmarket €","Game Changer","#0"},selected=None,photos={"Elf":"photo"},failed=set(),image_key=lambda card:card["id"])
         CardGrid.redraw(grid)
         self.assertEqual(canvas.create_image.call_count,1)
-        self.assertEqual([call.kwargs["text"] for call in canvas.create_text.call_args_list],["Creature  ·  2"])
+        self.assertEqual([call.kwargs["text"] for call in canvas.create_text.call_args_list],["Creature  ·  2","x2"])
         self.assertEqual(grid.boxes["Elf"][2]-grid.boxes["Elf"][1],tile_height(218,0,0,False))
         self.assertLess(tile_height(218,5,22,False),tile_height(218,5,22,True))
+        # Single copy: no badge. A non-deck grid also keeps quantities hidden.
+        canvas.reset_mock();grid.groups=[("",[("Elf",c,1)])];CardGrid.redraw(grid)
+        self.assertEqual(canvas.create_text.call_count,0)
+        canvas.reset_mock();grid.show_quantity=False;grid.groups=[("",[("Elf",c,4)])];CardGrid.redraw(grid)
+        self.assertEqual(canvas.create_text.call_count,0)
+        canvas.reset_mock();grid.show_quantity=True;grid.groups=[("",[("Elf",{**c,"game_changer":True},4)])];CardGrid.redraw(grid)
+        labels={call.kwargs["text"]:call.args for call in canvas.create_text.call_args_list}
+        self.assertEqual(set(labels),{"⚡","x4"});self.assertLess(labels["⚡"][1],labels["x4"][1])
+
 
     def test_compact_layout_preserves_order_and_quantities(self):
         from core.layout import compact_columns,compact_summary,VIEWS

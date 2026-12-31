@@ -117,7 +117,7 @@ class TypicalPanel(ttk.Frame):
         quick=app.frame(right);quick.pack(fill="x",before=self.tree.master,pady=3)
         for k in ("view","group","sort","direction"):
             v=tk.StringVar(value=load_layout(app.db,"typical")[k]);self.quick_vars[k]=v;cb=ttk.Combobox(quick,textvariable=v,values=CHOICES[k],state="readonly",width=20 if k=="view" else 13);cb.pack(side="left",padx=3);cb.bind("<<ComboboxSelected>>",lambda e,k=k:self.quick_layout(k))
-        self.deck_grid=CardGrid(right,app,self.select_deck_grid)
+        self.deck_grid=CardGrid(right,app,self.select_deck_grid);self.deck_grid.show_quantity=True
         self.deck_grid.canvas.bind("<Double-1>",lambda e:self.select_deck_grid(self.deck_grid.canvas.card_at(e.x,e.y)))
         app.hover.bind(self.tree,lambda row:(self.list_rows.get(row) if not self.list_rows.get(row,{}).get("unresolved") else None))
         self.preview=PreviewPanel(right,app.preview_service,app.icons);self.preview.pack(fill="x",pady=4)

@@ -86,7 +86,7 @@ class BulkCatalog:
         return self.status()
     def _download(self):
         try:
-            req=urllib.request.Request(URL,headers={"User-Agent":"MTGDeckStudio/4.42","Accept":"application/gzip, application/json"})
+            req=urllib.request.Request(URL,headers={"User-Agent":"MTGDeckStudio/4.43","Accept":"application/gzip, application/json"})
             with urllib.request.urlopen(req,timeout=120) as res, io.BufferedReader(res) as binary:
                 if binary.peek(2)[:2]==b"\x1f\x8b":
                     with gzip.GzipFile(fileobj=binary) as gz,io.TextIOWrapper(gz,encoding="utf-8-sig") as src:self.import_rows(variants(src))

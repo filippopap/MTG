@@ -75,7 +75,8 @@ class WebTests(unittest.TestCase):
         did=self.req("POST","/api/decks",{"name":"Art deck","format":"Commander","public":True}).get_json()["id"]
         self.db.add_many(did,[(cid,"Mazzo",1)])
         self.api.request.return_value={"data":[{"id":"art1","oracle_id":cid,"set":"abc","collector_number":"1","name":"Art Card","lang":"en","image_uris":{"png":"https://cards.scryfall.io/png/art.png"}}]}
-        self.assertEqual(len(self.client.get(f"/api/cards/{cid}/printings").get_json()["printings"]),1)
+        gallery=self.client.get(f"/api/cards/{cid}/printings").get_json()
+        self.assertEqual(len(gallery["printings"]),1);self.assertEqual(len(gallery["groups"]),1);self.assertEqual(gallery["groups"][0]["count"],1)
         self.assertEqual(self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"unrelated"}).status_code,400)
         r=self.req("PUT",f"/api/decks/{did}/art/{cid}",{"printing_id":"art1"})
         self.assertEqual(r.status_code,200,r.get_json())
@@ -458,7 +459,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.42.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.43.0")
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

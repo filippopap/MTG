@@ -4,7 +4,7 @@ from unittest.mock import Mock,patch
 from core.catalog import DB
 from services.deck_power import Spellbook,power_is_provisional
 from services.spellbook_bulk import variants
-from services.card_printings import printings,set_choice
+from services.card_printings import printings,set_choice,printing,group_printings
 from services.card_research import card_salt
 from tests.test_collection import legal
 
@@ -65,6 +65,31 @@ class PrintingTests(unittest.TestCase):
             self.assertEqual(db.deck_entries(first)[0][0]["printing_id"],"original")
             api.request.side_effect=OSError("offline")
             self.assertTrue(printings(db,api,card,True)["stale"])
+    def test_illustration_groups_preserve_editions_and_both_faces(self):
+        image={"png":"https://cards.scryfall.io/png/test.png"}
+        base={"id":"p1","illustration_id":"same","name":"Demo","lang":"it","set":"AAA","image_uris":image}
+        rows=[printing(base),printing({**base,"id":"p2","lang":"en","set":"BBB"}),printing({**base,"id":"p3","illustration_id":"different"}),printing({**base,"id":"p4","illustration_id":None})]
+        groups=group_printings(rows)
+        self.assertEqual(len(groups),3);self.assertEqual(groups[0]["count"],2)
+        self.assertEqual(groups[0]["representative"]["printing_id"],"p2")
+        self.assertEqual({p["set"] for p in groups[0]["editions"]},{"AAA","BBB"})
+        self.assertEqual(group_printings(rows,"p1")[0]["representative"]["printing_id"],"p1")
+        face={"name":"Face","image_uris":image,"illustration_id":"front"}
+        back={"name":"Back","image_uris":image,"illustration_id":"back"}
+        dfcs=[printing({"id":pid,"name":"Face // Back","card_faces":[face,{**back,"illustration_id":back_id}]}) for pid,back_id in (("x","back"),("y","back"),("z","other"))]
+        self.assertEqual([g["count"] for g in group_printings(dfcs)],[2,1])
+        unknown=printing({"id":"unknown","name":"Face // Back","card_faces":[face,{**back,"illustration_id":None}]})
+        self.assertEqual(len(group_printings(dfcs+[unknown])),3)
+    def test_legacy_gallery_cache_reloads_art_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db=DB(Path(tmp)/"studio.sqlite3");oid="00000000-0000-0000-0000-000000000001"
+            card=legal(oid,"Green","Creature","G");db.upsert([card])
+            old=[{"printing_id":"p1","images":["old"]},{"printing_id":"p2","images":["old2"]}]
+            db.write("INSERT INTO card_printings VALUES(?,?,?)",(oid,json.dumps(old),time.time()))
+            api=Mock();raw={"id":"p1","oracle_id":oid,"name":"Green","illustration_id":"same","image_uris":{"png":"https://cards.scryfall.io/png/test.png"}}
+            api.request.return_value={"data":[raw,{**raw,"id":"p2","lang":"it"}]}
+            r=printings(db,api,card);self.assertEqual(len(r["groups"]),1);self.assertEqual(r["groups"][0]["count"],2)
+            self.assertEqual(len(printings(db,api,card)["groups"]),1);self.assertEqual(api.request.call_count,1)
     def test_salt_zero_is_not_missing(self):
         edh=Mock();edh.read.return_value={"at":time.time(),"data":{"stats":{"salt":0}}}
         r=card_salt(edh,legal("g","Green","Creature","G"));self.assertEqual(r["salt"],0);self.assertEqual(r["source"],"EDHREC")

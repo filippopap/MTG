@@ -1,5 +1,25 @@
-MTG DECK STUDIO — versione 4.42
+MTG DECK STUDIO — versione 4.43
 ============================
+
+NOVITÀ 4.43
+- Illustrazioni alternative: una sola miniatura per identificativo
+  illustration_id di Scryfall, indipendentemente da edizione e lingua.
+  Per carte con immagini separate vengono considerate entrambe le facce.
+  Le ristampe originali restano consultabili nel gruppo. Il filtro cerca
+  anche nelle edizioni raggruppate; si usa una stampa rappresentativa,
+  preferendo quella attuale se presente o una in inglese.
+  Le cache stampe della 4.42 vengono aggiornate automaticamente al primo
+  accesso online: offline senza identificativi non si possono accorpare
+  con certezza le vecchie miniature. Non serve aggiornare il catalogo.
+- Editor: menu carta > Scegli illustrazione apre esclusivamente la galleria
+  di selezione. Dettagli e ruling e Ricerca carte restano in sola lettura
+  per quanto riguarda le illustrazioni. È possibile ripristinare l'art
+  predefinita dalla finestra di scelta. Le modifiche salvate restano
+  per mazzo/carta, senza alterare l'identità Oracle o le quantità.
+- In Griglia e Griglia dettagliata dei mazzi, indicatore xN al centro a
+  destra dell'immagine per le voci con più di una copia nella zona.
+  Se è presente anche GC, i due indicatori sono sovrapposti verticalmente.
+  L'indicatore non dipende dalle colonne visibili e non indica la collezione.
 
 NOVITÀ 4.42
 - I Miei Mazzi: l'amministratore può scaricare/aggiornare il catalogo

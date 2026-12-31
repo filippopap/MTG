@@ -339,15 +339,16 @@ class Studio(tk.Tk):
             tree=self.card_tree(page,("Q.tà","Nome","Mana","Tipo","In collezione"),(55,260,110,220,100),"editor",True)
             tree.column("Nome",stretch=True);tree.column("Tipo",stretch=True)
             tree.bind("<<TreeviewSelect>>",lambda e,t=tree:self.detail_from_deck() if t is self.deck_cards else None)
+            tree.bind("<Button-3>",lambda e,t=tree:self.editor_tree_menu(e,t))
             self.hover.bind(tree,lambda row,t=tree:self.entries[row][0] if t is self.deck_cards and row in self.entries else None)
             tree.tag_configure("group",background="#222f40",foreground=ACCENT,font=("Segoe UI",10,"bold"))
             grid=CardGrid(page,self,lambda key,z=zone:self.select_grid_card(z,key));self.zone_grids[zone]=grid
-            grid.context_menu=self.editor_card_menu;grid.canvas.bind("<Button-3>",grid.open_context)
+            grid.show_quantity=True;grid.context_menu=self.editor_card_menu;grid.canvas.bind("<Button-3>",grid.open_context)
             self.zone_trees[zone]=tree
         self.deck_cards=self.zone_trees["Mazzo"]
         self.zone_tabs.bind("<<NotebookTabChanged>>",self.zone_changed)
         edits=self.frame(mid);edits.pack(fill="x",pady=(8,0))
-        for label,cmd in [("+1",lambda:self.change_qty(1)),("−1",lambda:self.change_qty(-1)),("Rimuovi",lambda:self.change_qty(None)),("Sposta in…",self.move_zone)]:self.button(edits,label,cmd).pack(side="left",padx=2)
+        for label,cmd in [("+1",lambda:self.change_qty(1)),("−1",lambda:self.change_qty(-1)),("Rimuovi",lambda:self.change_qty(None)),("Sposta in…",self.move_zone),("Scegli illustrazione",self.choose_deck_art)]:self.button(edits,label,cmd).pack(side="left",padx=2)
         ttk.Label(detail,text="Dettagli carta",style="Head.TLabel").pack(anchor="w",pady=(0,6))
         self.preview=PreviewPanel(detail,self.preview_service,self.icons,large=True);self.preview.pack(fill="both",expand=True)
         self.catalog_window=tk.Toplevel(self);self.catalog_window.withdraw();self.catalog_window.title("Aggiungi carta");self.catalog_window.geometry("1000x720");self.catalog_window.minsize(720,550);self.catalog_window.transient(self)
@@ -689,9 +690,19 @@ class Studio(tk.Tk):
     def select_grid_card(self,zone,key):
         if zone!=self.active_zone or key not in self.entries:return
         self.deck_cards.selection_set(key);self.deck_cards.focus(key);self.detail_from_deck()
+    def choose_deck_art(self):
+        entry=self.selected_entry()
+        if entry and self.get_deck():self.preview.open_printings(entry[0],self.deck)
+    def editor_tree_menu(self,event,tree):
+        key=tree.identify_row(event.y)
+        if tree is not self.deck_cards or key not in self.entries:return
+        tree.selection_set(key);tree.focus(key);self.detail_from_deck()
+        self.editor_card_menu(event,key)
+        return "break"
     def editor_card_menu(self,event,key):
         menu=tk.Menu(self,tearoff=False)
         menu.add_command(label="Dettagli carta",command=self.detail_from_deck)
+        menu.add_command(label="Scegli illustrazione",command=self.choose_deck_art)
         menu.add_separator()
         menu.add_command(label="Aggiungi una copia",command=lambda:self.change_qty(1))
         menu.add_command(label="Togli una copia",command=lambda:self.change_qty(-1))

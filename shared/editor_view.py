@@ -21,7 +21,7 @@ class CardGrid(ttk.Frame):
         super().__init__(parent);self.app=app;self.on_select=on_select
         if hasattr(app,"price_grids"):app.price_grids.append(self)
         self.caption_lines=caption_lines or tile_lines;self.icon_cost=icon_cost or (lambda card:card.get("mana",""))
-        self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.detailed=False;self.compact=False;self.menu_boxes={};self.context_menu=None
+        self.groups=[];self.cards={};self.counts={};self.visible=set();self.selected=None;self.show_quantity=False;self.detailed=False;self.compact=False;self.menu_boxes={};self.context_menu=None
         self.photos={};self.futures={};self.failed=set();self.image_items={};self.boxes={};self.timer=None;self.resize_timer=None;self.last_width=0
         toolbar=ttk.Frame(self);self.toolbar=toolbar;toolbar.pack(fill="x",pady=(0,4))
         self.loading=ttk.Label(toolbar,text="Scorri per caricare le immagini",style="Muted.TLabel");self.loading.pack(side="left")
@@ -88,6 +88,19 @@ class CardGrid(ttk.Frame):
                     cv.create_text(x+self.W/2,top+self.H/2,text=card.get("name","")+"\nImmagine non disponibile" if image_key in self.failed or card.get("unresolved") else "Caricamento…",fill="#9aa9bd",tags=(tag,),width=self.W-10)
                 image=cv.create_image(x+self.W/2,top+4,anchor="n",image=photo or "",tags=(tag,))
                 self.image_items[key]=image
+                # Keep the overlay at the centre-right of the image in both grids.
+                gc=card.get("game_changer") is True
+                badge=self.show_quantity and qty>1
+                mid=top+self.H/2
+                if gc:
+                    gy=mid-13 if badge else mid
+                    cv.create_oval(x+self.W-32,gy-11,x+self.W-10,gy+11,fill="#6c4a0b",outline="#ffe6a2",tags=(tag,))
+                    cv.create_text(x+self.W-21,gy,text="⚡",fill="#ffdd73",font=("Segoe UI",11,"bold"),tags=(tag,))
+                if badge:
+                    by=mid+13 if gc else mid
+                    label=f"x{qty}";bw=max(31,8+len(label)*8)
+                    cv.create_rectangle(x+self.W-bw-6,by-11,x+self.W-6,by+11,fill="#152733",outline="#a9c5cb",tags=(tag,))
+                    cv.create_text(x+self.W-bw/2-6,by,text=label,fill="#f5fbff",font=("Segoe UI",11,"bold"),tags=(tag,))
                 if not self.detailed and "In collezione" in self.visible:
                     owned=self.counts.get(card.get("id"),0)>0
                     cv.create_rectangle(x+5,top+6,x+28,top+29,fill="#192230",outline="",tags=(tag,))

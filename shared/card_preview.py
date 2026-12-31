@@ -373,13 +373,12 @@ class PreviewPanel(ttk.Frame):
                 r=f.result();salt=r["salt"];self.salt_label["text"]="Salt EDHREC: "+(f"{salt:.2f}" if salt is not None else "—")+(" (cache)" if r["stale"] else "")+" · Peso locale: "+str(r["local_weight"])
             except Exception:self.salt_label["text"]="Salt EDHREC: —"
         self.after(100,poll)
-    def open_printings(self):
+    def open_printings(self,card=None,did=None):
         from services.card_printings import printings,apply_printing,set_choice
         from tkinter import messagebox
-        app=self._root();card=dict(self.card or {})
+        app=self._root();card=dict(card or self.card or {})
         if not card.get("id") or not hasattr(app,"db"):return
-        did=app.deck if self is getattr(app,"preview",None) else None
-        win=tk.Toplevel(self);win.title("Stampe ufficiali · "+card["name"]);win.geometry("850x600");win.transient(self.winfo_toplevel())
+        win=tk.Toplevel(self);win.title(("Scegli illustrazione · " if did is not None else "Illustrazioni alternative · ")+card["name"]);win.geometry("850x600");win.transient(self.winfo_toplevel())
         bar=ttk.Frame(win,padding=10);bar.pack(fill="x");query=tk.StringVar()
         ttk.Entry(bar,textvariable=query).pack(side="left",fill="x",expand=True)
         status=ttk.Label(win,text="Caricamento…");status.pack(fill="x",padx=10)
@@ -387,12 +386,15 @@ class PreviewPanel(ttk.Frame):
         left=ttk.Frame(body);left.pack(side="left",fill="both",expand=True)
         scroll=ttk.Scrollbar(left);scroll.pack(side="right",fill="y")
         lst=tk.Listbox(left,exportselection=False,yscrollcommand=scroll.set);lst.pack(fill="both",expand=True);scroll.configure(command=lst.yview)
-        right=ttk.Frame(body,width=270);right.pack(side="right",fill="y",padx=5);pic=ttk.Label(right,text="Seleziona una stampa");pic.pack(fill="both",expand=True)
+        right=ttk.Frame(body,width=270);right.pack(side="right",fill="y",padx=5);pic=ttk.Label(right,text="Seleziona un’illustrazione");pic.pack(fill="both",expand=True)
         caption=ttk.Label(right,wraplength=260);caption.pack(fill="x")
         rows=[];visible=[];state={"seq":0,"p":None,"face":0,"paths":[]}
         def refresh():
-            lst.delete(0,"end");visible[:]=[p for p in rows if query.get().casefold() in " ".join(str(p.get(k,"")) for k in ("set","set_name","collector","artist","lang")).casefold()]
-            for p in visible:lst.insert("end",p["set"]+" · "+p["collector"]+" · "+p["lang"]+" · "+p["set_name"])
+            lst.delete(0,"end");visible[:]=[g for g in rows if any(query.get().casefold() in " ".join(str(p.get(k,"")) for k in ("set","set_name","collector","artist","lang")).casefold() for p in g["editions"])]
+            for g in visible:
+                p=g["representative"]
+                active=any(e["printing_id"]==card.get("printing_id") for e in g["editions"])
+                lst.insert("end",("✓ " if active else "")+p["artist"]+" · "+p["set_name"]+" · "+str(g["count"])+" stampe")
         query.trace_add("write",lambda *a:refresh())
         def face():
             paths=state["paths"];n=state["face"]
@@ -401,7 +403,7 @@ class PreviewPanel(ttk.Frame):
             except Exception:pic.configure(image="",text="Immagine non disponibile")
         def select(*_):
             if not lst.curselection():return
-            p=visible[lst.curselection()[0]];state.update(seq=state["seq"]+1,p=p,face=0,paths=[]);seq=state["seq"];caption["text"]=p["artist"]+" · "+p["released_at"];pic.configure(image="",text="Caricamento…")
+            g=visible[lst.curselection()[0]];p=g["representative"];state.update(seq=state["seq"]+1,p=p,face=0,paths=[]);seq=state["seq"];caption["text"]=p["artist"]+" · "+str(g["count"])+" stampe · "+", ".join(dict.fromkeys(e["set"] for e in g["editions"]));pic.configure(image="",text="Caricamento…")
             f=self.service.request_art(apply_printing(card,p))
             def poll():
                 if not win.winfo_exists() or seq!=state["seq"]:return
@@ -430,7 +432,7 @@ class PreviewPanel(ttk.Frame):
             status["text"]="Caricamento stampe…"
             def done(result):
                 if not win.winfo_exists():return
-                rows[:]=result["printings"];refresh();status["text"]=f"{len(rows)} stampe"+(" · "+result["error"] if result.get("error") else "")
+                rows[:]=result["groups"];refresh();status["text"]=f"{len(rows)} illustrazioni · {len(result['printings'])} stampe"+(" · "+result["error"] if result.get("error") else "")
             app.run_job("Stampe Scryfall…",lambda:printings(app.db,app.api,card,force),done)
         ttk.Button(bar,text="Aggiorna stampe",command=lambda:load(True)).pack(side="right");load()
     def edit_tags(self):
