@@ -160,7 +160,12 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
     def start(release):
         app=release/"app"
         return launch_child(app,data,mode,app/"web_dist",python_path(release))
-    def check(process,release):return health(process,port,version(release))
+    def check(process,release):
+        expected = version(release)
+        LOG.info("Health check /api/health (versione %s, PID %s, timeout 35s)", expected, process.pid)
+        ok = health(process,port,expected)
+        LOG.info("Health check: %s", "OK" if ok else "FALLITO")
+        return ok
     # Retain active release across daemon restarts. Do not start a failed HEAD.
     saved=state.get("commit","")
     if len(saved)==40 and all(c in "0123456789abcdef" for c in saved):
@@ -188,8 +193,14 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
                 next_git=now+git_interval
                 try:
                     commit=target_commit(root,download=(data/"auto-update.enabled").exists())
+                    if commit is None:
+                        LOG.warning("Checkout non pulito o cambiato durante il controllo Git; nessuna candidata applicata.")
                     if commit and (active is None or commit!=active.name) and (commit!=failed or now>=retry_at):
                         LOG.info("Verifica candidata %s (release attiva=%s)",commit,active)
+                        if active is None:
+                            LOG.info("Primo avvio: il server sara disponibile solo dopo tutti i test.")
+                        else:
+                            LOG.info("La release attiva resta disponibile durante la verifica.")
                         candidate=stage(root,cache,commit)
                         # No activation if user changed branch/checkout during verification.
                         current=target_commit(root,download=False)
@@ -202,6 +213,7 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
                         if previous is not None and (data/"studio.sqlite3").is_file():
                             from server_admin import backup
                             LOG.info("Backup pre-rilascio: %s",backup(data,keep=7))
+                        LOG.info("Avvio candidata verificata %s.", commit)
                         active,child,ok=activate(active,candidate,child,start,stop_child,check)
                         if ok:
                             state_write(state_path,{"commit":active.name,"previous":previous.name if previous else ""})
@@ -215,6 +227,8 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
                 except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as exc:
                     LOG.error("Candidata non applicata: %s",exc)
                     failed=locals().get("commit");retry_at=time.monotonic()+300
+                    LOG.warning("%s Nuovo tentativo tra almeno 5 minuti.",
+                                "Release precedente mantenuta." if child is not None and child.poll() is None else "Nessuna release attiva; server non disponibile.")
             if child is not None and child.poll() is not None:
                 LOG.warning("Server terminato: riavvio release verificata.")
                 time.sleep(10);child=start(active)

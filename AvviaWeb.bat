@@ -13,6 +13,7 @@ if not exist ".git" (
 )
 echo Verifica delle release con Python, Git, Node.js/npm e Chromium.
 echo Il primo avvio puo richiedere diversi minuti.
+echo Le fasi, i tempi e gli eventuali errori sono mostrati in questa finestra.
 echo.
 echo Avvio MTG Deck Studio Web. Lascia aperta questa finestra.
 echo Sul PC apri http://127.0.0.1:8000

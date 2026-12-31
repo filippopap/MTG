@@ -1,4 +1,4 @@
-MTG DECK STUDIO - RILASCIO WEB VERIFICATO (4.48.0)
+MTG DECK STUDIO - RILASCIO WEB VERIFICATO (4.48.1, supervisore aggiornato)
 
 ATTIVAZIONE UNA TANTUM
 1. Salva la partita e arresta il vecchio supervisore (CTRL+C per LAN;
@@ -7,6 +7,7 @@ ATTIVAZIONE UNA TANTUM
 3. Verifica Python 3.10+ con Tkinter, Git, Node compatibile Angular 20/npm.
 4. Avvia AvviaWeb.bat o AvviaServerWindows.bat.
 5. Il primo ciclo verifica tutto e puo richiedere diversi minuti.
+   La console mostra le fasi, l'output, i tempi e gli errori in tempo reale.
 6. ConfiguraAggiornamentiAutomatici.bat, scelta 1, se vuoi scaricare
    automaticamente origin/master. Scelta 2: solo nuovi commit locali puliti.
 
@@ -37,5 +38,33 @@ LOG E RELEASE
 <data-dir>/server-logs/auto-restart.log
 <data-dir>/auto-restart/<id>/active-release.json
 <data-dir>/auto-restart/<id>/releases/<commit>/verify.log
+<data-dir>/auto-restart/<id>/releases/<commit>/verify.previous.log (tentativo precedente)
 Viene conservata la release attiva e la precedente. Non modificare la cache
 a mano. Abilitare aggiornamento automatico solo se ci si fida dei commit.
+
+AVANZAMENTO, TIMEOUT E CACHE
+- Ogni fase stampa INIZIO, output, IN CORSO ogni 15 secondi e OK/ERRORE/TIMEOUT.
+  Le stesse informazioni sono in verify.log; auto-restart.log ruota come prima.
+- Timeout: virtualenv 600s, pip 900s, npm ci 900s, test frontend e typecheck
+  300s ciascuno, build e test Python 900s ciascuno, install Chromium 900s,
+  ciascun test browser 300s. Verifica completa: massimo 6000s.
+- Un fallimento interrompe la candidata e preserva la release attiva; il
+  supervisore riprova dopo almeno 5 minuti in caso di errore di verifica.
+- Cache download condivise per repository:
+  <data-dir>/auto-restart/<id>/downloads/pip e downloads/npm.
+  PIP_CACHE_DIR e npm_config_cache, se impostate dall'utente, sono rispettate.
+  npm ci --prefer-offline controlla comunque il lockfile e l'integrita'.
+  Playwright riutilizza la sua cache versionata. Virtualenv, node_modules e
+  build rimangono isolati e ricreati per ogni nuova SHA; nessun test saltato.
+- La prima esecuzione puo' ancora richiedere diversi minuti: nessuna release
+  non verificata viene avviata.
+- Dopo modifiche al supervisore, chiudi quello vecchio con Ctrl+C e aggiorna
+  manualmente il checkout prima di riavviare AvviaWeb.bat.
+
+COMPATIBILITA WINDOWS
+- Le connessioni SQLite del catalogo vengono chiuse a fine transazione,
+  anche in caso di rollback, invece di attendere il garbage collector.
+  Questo evita che i test trattengano i database temporanei (WinError 32).
+- Il test del modo file POSIX 0600 del backup resta obbligatorio su POSIX;
+  Windows verifica comunque il backup e il ripristino, ma non quei bit.
+- GitHub Actions esegue il gate anche su Windows con Python 3.13.

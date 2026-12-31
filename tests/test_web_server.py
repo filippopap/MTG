@@ -304,18 +304,26 @@ class WebTests(unittest.TestCase):
         self.assertIsNone(self.req("PUT",url+"/bracket",{"value":None}).get_json()["analysis"]["brackets"]["declared"])
 
     def test_auto_bracket_after_edit_and_status(self):
-        import time
+        import time,threading
+        release=threading.Event()
         auto=self.app.extensions["studio_auto_bracket"];auto.enabled=True;auto.delay=.03
         self.login()
         self.db.upsert([legal("forest","Forest","Basic Land — Forest","G")])
         did=self.req("POST","/api/decks",{"name":"Auto","format":"Commander","public":True}).get_json()["id"]
         url=f"/api/decks/{did}"
         self.db.add_many(did,[("cmd","Comandante",1),("forest","Mazzo",99)])
+        def post_mock(endpoint,payload):
+            if endpoint=="find-my-combos":
+                if not release.wait(10):
+                    raise RuntimeError("Il test non ha sbloccato l'analisi.")
+                return {"results":{"included":[]}}
+            return {"twoCardCombos":True}
         try:
-            with patch.object(auto.spellbook,"post",side_effect=[{"results":{"included":[]}},{"twoCardCombos":True}]) as post:
+            with patch.object(auto.spellbook,"post",side_effect=post_mock) as post:
                 reply=self.req("PUT",url+"/entries",{"card_id":"forest","zone":"Mazzo","quantity":98}).get_json()
                 self.assertEqual(reply["analysis"]["bracket_auto"]["state"],"pending")
-                until=time.monotonic()+3
+                release.set()
+                until=time.monotonic()+5
                 while time.monotonic()<until:
                     status=self.req("GET",url+"/analysis/status").get_json()
                     if status["state"]!="pending":break
@@ -326,6 +334,7 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(post.call_count,2)
                 self.assertEqual(self.req("GET",url).get_json()["analysis"]["brackets"]["suggested"],4)
         finally:
+            release.set()
             auto.shutdown()
             if auto.thread:auto.thread.join(2)
 

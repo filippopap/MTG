@@ -24,6 +24,15 @@ def compact(c):
                 url=c.get("scryfall_uri",""), legalities=c.get("legalities",{}),
                 aliases=[f.get("name","") for f in faces]+[c.get("printed_name","")], printing_id=c.get("id",""), collector=c.get("collector_number",""), set_name=c.get("set_name",""), edhrec_rank=c.get("edhrec_rank"), keywords=c.get("keywords",[]), pt=(str(c["power"])+"/"+str(c["toughness"])) if "power" in c and "toughness" in c else "", token_parts=related_token_parts(c), **preview_metadata(c), **market_metadata(c))
 
+class ManagedConnection(sqlite3.Connection):
+    """Keep SQLite transaction semantics, then release the file handle promptly."""
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 class DB:
     def __init__(self, path, audit_desktop=False):
         self.path=path
@@ -74,7 +83,7 @@ class DB:
         install(self)
         self.audit_desktop=audit_desktop
     def connect(self):
-        c=sqlite3.connect(self.path,timeout=60)
+        c=sqlite3.connect(self.path,timeout=60,factory=ManagedConnection)
         c.row_factory=sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
         if self.audit_desktop:

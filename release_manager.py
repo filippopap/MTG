@@ -12,6 +12,7 @@ import sys
 import time
 import urllib.request
 import zipfile
+from release_process import run_logged
 
 LOG=logging.getLogger("mtg-reload")
 ORIGINS={"https://github.com/filippopap/mtg","https://github.com/filippopap/mtg.git","git@github.com:filippopap/mtg","git@github.com:filippopap/mtg.git","ssh://git@github.com/filippopap/mtg.git"}
@@ -47,40 +48,84 @@ def state_write(path, data):
     tmp.write_text(json.dumps(data),encoding="utf-8")
     os.replace(tmp,path)
 
+def dependency_env(cache):
+    """Share download caches, never installed packages or build results."""
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
+               PIP_NO_INPUT="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
+    for key in ("PYTHONPATH", "PYTHONHOME", "MTG_WATCH_PARENT", "MTG_WEB_DIST"):
+        env.pop(key, None)
+    downloads = cache/"downloads"
+    downloads.mkdir(parents=True, exist_ok=True)
+    env.setdefault("PIP_CACHE_DIR", str(downloads/"pip"))
+    env.setdefault("npm_config_cache", str(downloads/"npm"))
+    # Playwright already shares its versioned browser downloads per user.
+    return env
+
+
 def stage(root, cache, commit):
     """Git archive pinned to SHA, isolated virtualenv and npm install. Gate every SHA."""
-    from auto_restart import run_checked
-    if not re.fullmatch(r"[0-9a-f]{40,64}",commit):raise ValueError("Commit non valido.")
-    release=cache/"releases"/commit
+    if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        raise ValueError("Commit non valido.")
+    release = cache/"releases"/commit
     if (release/"verified.json").is_file() and python_path(release).is_file() and (release/"app"/"web_dist"/"index.html").is_file():
+        LOG.info("Release %s gia verificata: riuso artefatti della stessa SHA.", commit)
         return release
-    shutil.rmtree(release,ignore_errors=True)
-    release.mkdir(parents=True)
+    release.mkdir(parents=True, exist_ok=True)
+    log_path = release/"verify.log"
+    if log_path.is_file():
+        os.replace(log_path, release/"verify.previous.log")
+    for folder in ("app", "venv"):
+        path = release/folder
+        if path.exists():
+            shutil.rmtree(path)
+    for name in ("source.zip", "verified.json"):
+        (release/name).unlink(missing_ok=True)
+    started = time.monotonic()
+    LOG.info("Log completo: %s", log_path)
     try:
-        archive=release/"source.zip";app=release/"app";app.mkdir()
-        git_command(root,"archive","--format=zip","--output="+str(archive),commit)
-        with zipfile.ZipFile(archive) as z:
-            for info in z.infolist():
-                dest=(app/info.filename).resolve()
-                if not dest.is_relative_to(app.resolve()):raise ValueError("Percorso archivio non valido.")
-            z.extractall(app)
-        archive.unlink()
-        env=dict(os.environ)
-        for key in ("PYTHONPATH","PYTHONHOME","MTG_WATCH_PARENT","MTG_WEB_DIST"):env.pop(key,None)
-        run_checked([sys.executable,"-m","venv",str(release/"venv")],cwd=app,env=env)
-        py=str(python_path(release))
-        # Verification may not use live data or assets. Output goes to release log.
-        with (release/"verify.log").open("w",encoding="utf-8") as log:
-            run_checked([py,"-m","pip","install","-r","requirements.txt","-r","requirements-web.txt","playwright"],cwd=app,timeout=900,env=env,stdout=log,stderr=subprocess.STDOUT)
-            run_checked([py,"verify_release.py"],cwd=app,timeout=1800,env=env,stdout=log,stderr=subprocess.STDOUT)
-        shutil.rmtree(app/"frontend"/"node_modules",ignore_errors=True)
-        shutil.rmtree(app/"frontend"/".angular",ignore_errors=True)
-        state_write(release/"verified.json",{"commit":commit,"version":version(release)})
+        with log_path.open("w", encoding="utf-8") as log:
+            def emit(line):
+                log.write(line + "\n")
+                log.flush()
+                LOG.info("%s", line)
+            try:
+                archive = release/"source.zip"
+                app = release/"app"
+                app.mkdir()
+                emit("INIZIO Estrazione commit " + commit)
+                git_command(root, "archive", "--format=zip", "--output="+str(archive), commit)
+                with zipfile.ZipFile(archive) as z:
+                    for info in z.infolist():
+                        dest = (app/info.filename).resolve()
+                        if not dest.is_relative_to(app.resolve()):
+                            raise ValueError("Percorso archivio non valido.")
+                    z.extractall(app)
+                archive.unlink()
+                emit("OK Estrazione commit")
+                env = dependency_env(cache)
+                emit("Cache download pip: " + env["PIP_CACHE_DIR"])
+                emit("Cache download npm: " + env["npm_config_cache"])
+                run_logged([sys.executable, "-m", "venv", str(release/"venv")],
+                           label="Creazione ambiente Python isolato", cwd=app, env=env, timeout=600, emit=emit)
+                py = str(python_path(release))
+                run_logged([py, "-m", "pip", "install", "--progress-bar", "off",
+                            "-r", "requirements.txt", "-r", "requirements-web.txt", "playwright"],
+                           label="Installazione dipendenze Python", cwd=app, env=env, timeout=900, emit=emit)
+                run_logged([py, "verify_release.py"], label="Verifica completa",
+                           cwd=app, env=env, timeout=6000, emit=emit)
+                shutil.rmtree(app/"frontend"/"node_modules", ignore_errors=True)
+                shutil.rmtree(app/"frontend"/".angular", ignore_errors=True)
+                state_write(release/"verified.json", {"commit":commit, "version":version(release)})
+                emit(f"VERIFICA COMPLETATA: {time.monotonic()-started:.1f}s totali")
+            except BaseException as exc:
+                emit(f"VERIFICA INTERROTTA: {type(exc).__name__}: {exc}")
+                raise
         return release
-    except Exception:
-        LOG.error("Commit %s respinto; verifica %s",commit,release/"verify.log")
-        shutil.rmtree(release/"venv",ignore_errors=True)
-        shutil.rmtree(release/"app",ignore_errors=True)
+    except BaseException:
+        LOG.error("Commit %s respinto; verifica %s", commit, log_path)
+        shutil.rmtree(release/"venv", ignore_errors=True)
+        shutil.rmtree(release/"app", ignore_errors=True)
+        (release/"verified.json").unlink(missing_ok=True)
         raise
 
 def prune_releases(cache, keep):

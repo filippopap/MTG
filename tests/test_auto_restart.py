@@ -70,8 +70,14 @@ class AutoRestartTests(unittest.TestCase):
                 destination=next(a.split("=",1)[1] for a in args if str(a).startswith("--output="))
                 with zipfile.ZipFile(destination,"w") as archive:archive.writestr("verify_release.py","raise RuntimeError('failed')")
                 return ""
-            with patch.object(release,"git_command",side_effect=git),patch.object(watcher,"run_checked",side_effect=[None,None,subprocess.CalledProcessError(1,"verify")]):
+            with patch.object(release,"git_command",side_effect=git),patch.object(release,"run_logged",side_effect=[None,None,subprocess.CalledProcessError(1,"verify")]):
                 with self.assertRaises(subprocess.CalledProcessError):release.stage(root,cache,commit)
+            self.assertFalse((cache/"releases"/commit/"verified.json").exists())
+            self.assertIn("VERIFICA INTERROTTA", (cache/"releases"/commit/"verify.log").read_text(encoding="utf-8"))
+            self.assertFalse((cache/"releases"/commit/"app").exists())
+            with patch.object(release,"git_command",side_effect=git),patch.object(release,"run_logged",side_effect=[None,None,subprocess.CalledProcessError(2,"verify")]):
+                with self.assertRaises(subprocess.CalledProcessError):release.stage(root,cache,commit)
+            self.assertIn("returned non-zero exit status 1", (cache/"releases"/commit/"verify.previous.log").read_text(encoding="utf-8"))
             self.assertFalse((cache/"releases"/commit/"verified.json").exists())
 
     def test_http_health_checks_real_endpoint_pid_and_version(self):

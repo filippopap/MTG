@@ -36,6 +36,8 @@ secondo processo concorrente sul database di produzione per fare prove.
 4. Se necessario, fermare l'istanza precedente. Avviare `AvviaWeb.bat` con
    doppio clic (o `.\AvviaWeb.bat` in PowerShell).
    Lo script avvia il supervisore. La prima verifica può richiedere alcuni minuti.
+   La console mostra output, fasi, durata ed errori; ogni 15 secondi viene
+   visualizzato un aggiornamento di avanzamento anche durante comandi silenziosi.
    Al primo avvio senza credenziali viene richiesta una password Web di 12–256
    caratteri; non è il PIN di Windows.
 5. Sul PC: http://127.0.0.1:8000. Sugli altri dispositivi della stessa LAN:
@@ -457,6 +459,25 @@ py -3 verify_release.py
 La pipeline produce `web_dist` nel checkout di sviluppo; il daemon la esegue
 su uno snapshot separato. Per le release conservate:
 `<data-dir>/auto-restart/<id>/active-release.json`, `releases/<commit>/verify.log`.
+I download pip/npm sono condivisi tra release dello stesso repository nella
+cartella `<data-dir>/auto-restart/<id>/downloads/`; Playwright riusa la cache
+versionata del browser. Gli ambienti e le build restano isolati per SHA.
+La verifica usa timeout per fase e un limite globale di 6000 secondi per la
+pipeline (esclusa la preparazione Python); i dettagli sono in `AUTO_RESTART.txt`.
+Con PowerShell si può seguire l'ultimo log senza fermare il daemon:
+
+```powershell
+$log = Get-ChildItem "$env:LOCALAPPDATA\MTGDeckStudio\auto-restart" -Recurse -Filter verify.log |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Get-Content $log.FullName -Tail 30 -Wait
+```
+
+Per una directory dati personalizzata, sostituire il percorso. Il supervisore
+aggiornato non sostituisce il proprio processo: chiuderlo, eseguire
+`git pull --ff-only origin master` con checkout pulito e riaprire AvviaWeb.
+La CI esegue anche lo stesso gate su Windows con Python 3.13, mantenendo
+il job Linux esistente. Su Windows, la chiusura esplicita delle connessioni
+SQLite a fine transazione evita il lock dei database temporanei.
 Il daemon conserva la precedente release verificata per rollback. Non modifica
 la configurazione GitHub di protezione branch; per imporre il check a ogni merge,
 configurare il required status check "verify" nelle impostazioni del repository.

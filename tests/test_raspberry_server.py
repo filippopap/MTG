@@ -96,7 +96,9 @@ class RaspberryTests(unittest.TestCase):
         (self.root/'web_auth.json').write_text(json.dumps(credential('a secure password')))
         archive=backup(self.root)
         self.assertTrue(archive.exists())
-        self.assertEqual(archive.stat().st_mode & 0o777,0o600)
+        # Windows stat/chmod cannot represent POSIX owner-only mode bits.
+        if os.name != 'nt':
+            self.assertEqual(archive.stat().st_mode & 0o777,0o600)
         target=self.root/'restored'
         restore(target,archive,restore_auth=True)
         self.assertEqual(DB(target/'studio.sqlite3').rows('SELECT name FROM decks')[0]['name'],'Personal')
