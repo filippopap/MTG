@@ -39,6 +39,7 @@ class DB:
             CREATE TABLE IF NOT EXISTS aliases(key TEXT, card_id TEXT REFERENCES cards(id), PRIMARY KEY(key,card_id));
             CREATE TABLE IF NOT EXISTS entries(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE, card_id TEXT REFERENCES cards(id), zone TEXT, qty INTEGER CHECK(qty>0), PRIMARY KEY(deck_id,card_id,zone));
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+            CREATE TABLE IF NOT EXISTS deck_sections(id INTEGER PRIMARY KEY,deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,UNIQUE(deck_id,name));
             CREATE TABLE IF NOT EXISTS card_printings(card_id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,data TEXT NOT NULL,updated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS deck_art(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE,card_id TEXT REFERENCES cards(id) ON DELETE CASCADE,data TEXT NOT NULL,PRIMARY KEY(deck_id,card_id));
             CREATE TABLE IF NOT EXISTS web_users(username TEXT PRIMARY KEY,salt TEXT NOT NULL,hash TEXT NOT NULL);
@@ -386,15 +387,17 @@ def iter_json_rows(source, chunk_size=65536,initial=""):
         if sep!=",":raise ValueError("Catalogo ristampe: array JSON incompleto.")
         if peek()=="]":raise ValueError("Catalogo ristampe: virgola finale non valida.")
 
-def parse_list(text):
+def parse_list(text, custom_zones=()):
     """Supports plain lists, Arena, Forge and common section headings."""
     rows=[]; invalid=[]; zone="Mazzo"
     headings={"deck":"Mazzo","main":"Mazzo","mainboard":"Mazzo","mazzo":"Mazzo","commander":"Comandante","commanders":"Comandante","comandante":"Comandante","sideboard":"Sideboard","maybeboard":"Maybeboard","considering":"Maybeboard","companion":"Companion"}
+    custom={z.casefold():z for z in custom_zones}
     for raw in text.splitlines():
         s=raw.strip().lstrip("\ufeff")
         if not s:continue
         h=s.strip("[]:#/ ").lower()
         if h in headings:zone=headings[h];continue
+        if s.startswith("[") and s.endswith("]") and h in custom:zone=custom[h];continue
         if s.startswith(("#","//",";")):continue
         z=zone
         if s.upper().startswith("SB:"):z="Sideboard";s=s[3:].strip()
@@ -408,26 +411,27 @@ def parse_list(text):
         rows.append((qty,name,z))
     return rows,invalid
 
-def make_import(db,api,text,online,online_only=False):
-    rows,invalid=parse_list(text)
+def make_import(db,api,text,online,online_only=False,custom_zones=(),existing=()):
+    rows,invalid=parse_list(text,custom_zones)
+    known={norm(c["name"]):c for c,_,_ in existing}
     if online_only:
         # Guest imports never resolve missing names against the personal cache.
-        fetched=api.resolve(list(dict.fromkeys(name for _,name,_ in rows))) if rows else []
+        fetched=api.resolve(list(dict.fromkeys(name for _,name,_ in rows if norm(name) not in known))) if any(norm(name) not in known for _,name,_ in rows) else []
         db.upsert(fetched)
-        by_name={}
+        by_name=dict(known)
         for c in fetched:
             for n in [c["name"],*c.get("aliases",[])]:
                 if n:by_name[norm(n)]=c
         return ([(by_name[norm(n)]["id"],z,q,by_name[norm(n)]["name"]) for q,n,z in rows if norm(n) in by_name],
                 [*invalid,*[f"{q} {n} [{z}]" for q,n,z in rows if norm(n) not in by_name]],None)
-    missing=list(dict.fromkeys(name for _,name,_ in rows if not db.find(name)))
+    missing=list(dict.fromkeys(name for _,name,_ in rows if norm(name) not in known and not db.find(name)))
     error=None
     if missing and online:
         try:db.upsert(api.resolve(missing))
         except Exception as e:error=str(e)
     resolved=[]; unresolved=list(invalid)
     for qty,name,zone in rows:
-        card=db.find(name)
+        card=known.get(norm(name)) or db.find(name)
         if card:resolved.append((card["id"],zone,qty,card["name"]))
         else:unresolved.append(f"{qty} {name} [{zone}]")
     return resolved,unresolved,error

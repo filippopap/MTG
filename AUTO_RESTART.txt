@@ -1,37 +1,41 @@
-MTG DECK STUDIO - RIAVVIO AUTOMATICO WEB
+MTG DECK STUDIO - RILASCIO WEB VERIFICATO (4.48.0)
 
-ATTIVAZIONE
-1. Esegui git pull dalla cartella del repository.
-2. Arresta una volta l'istanza del server gia in esecuzione.
-   - LAN: CTRL+C nella finestra AvviaWeb.bat, poi esegui AvviaWeb.bat.
-   - Server Windows pianificato: ArrestaServerWindows.bat, poi AvviaServerWindows.bat.
-     Non occorre reinstallare l'attivita pianificata.
-3. Il monitor viene avviato insieme al server, senza un secondo server sulla stessa porta.
+ATTIVAZIONE UNA TANTUM
+1. Salva la partita e arresta il vecchio supervisore (CTRL+C per LAN;
+   ArrestaServerWindows.bat per il server pianificato).
+2. Controlla git status, poi git pull --ff-only origin master.
+3. Verifica Python 3.10+ con Tkinter, Git, Node compatibile Angular 20/npm.
+4. Avvia AvviaWeb.bat o AvviaServerWindows.bat.
+5. Il primo ciclo verifica tutto e puo richiedere diversi minuti.
+6. ConfiguraAggiornamentiAutomatici.bat, scelta 1, se vuoi scaricare
+   automaticamente origin/master. Scelta 2: solo nuovi commit locali puliti.
 
-Il monitor rileva ogni 2 secondi le modifiche a file Python, sorgenti Angular, configurazioni
-di build, dipendenze e web_dist. Raggruppa le modifiche ravvicinate e riavvia il processo Web
-una sola volta. Se cambiano le dipendenze Python tenta pip install; se cambia Angular ma non
-il bundle distribuito, ricompila in una cartella separata sotto la directory dati, senza
-sporcare Git. Node.js/npm sono necessari solo per ricompilare (npm ci quando necessario).
-Se non riesce la build, mantiene il server precedente e riprova dopo 60 secondi.
-Se il processo termina, tenta un nuovo avvio dopo 10 secondi.
-Database, backup, configurazioni utente, cache, log, node_modules e .git non sono monitorati.
-Non riavvia Windows, Tailscale o l'app Desktop. Ricaricare la pagina nel browser dopo il riavvio.
-Una sessione di test del mazzo in memoria puo perdersi quando il server viene riavviato.
-Se viene modificato auto_restart.py, riavviare manualmente il monitor per caricare la nuova
-logica del supervisore stesso.
+GATE (ogni nuovo commit, non file non committati)
+Il monitor controlla ogni 60 secondi. Estrae il commit in una directory
+isolata, usa un virtualenv separato, npm ci, test Node, typecheck, build
+Angular, test Python e browser Chromium (Router ed Editor). Playwright
+scarica Chromium se necessario. La pipeline GitHub Actions usa lo stesso
+script verify_release.py su push/pull request.
+La release in uso non viene fermata se il gate fallisce. Se passa, viene
+creato un backup prima del rilascio; il nuovo processo deve rispondere
+/api/health con versione e PID attesi, DB e asset essenziali disponibili.
+Solo allora il checkout viene aggiornato fast-forward e salvata la release
+attiva. Se health fallisce viene ripristinata la precedente release verificata.
+La prima esecuzione del nuovo supervisore non ha una precedente release
+verificata. Nessun ripristino automatico del DB: backup disponibile per
+intervento manuale; usare migrazioni retrocompatibili.
+La partita in memoria non sopravvive al cambio del processo.
+I sorgenti non committati non sono pubblicati. Per test locali:
+  py -3 -m pip install -r requirements.txt -r requirements-web.txt playwright
+  py -3 -m playwright install chromium
+  py -3 verify_release.py
+Le copie ZIP si avviano direttamente con web_server.py --lan (senza gate).
+Il supervisore non si aggiorna da solo: quando auto_restart.py o
+release_manager.py cambiano, arrestare e riavviare il daemon.
 
-AGGIORNAMENTI GITHUB (FACOLTATIVO)
-Eseguire ConfiguraAggiornamentiAutomatici.bat e scegliere 1 per autorizzare il download
-automatico da origin/master del repository filippopap/MTG, ogni 60 secondi.
-Il monitor accetta esclusivamente merge fast-forward su master con file tracciati puliti.
-Non esegue reset, stash, push, cambio branch o sovrascrittura forzata; se ci sono conflitti
-o modifiche locali lascia il repository invariato. Git deve essere installato sul PC.
-Abilitare solo se ci si fida di tutte le persone che possono scrivere sul repository:
-i commit accettati vengono eseguiti automaticamente dal server con l'account Windows corrente.
-Per disattivare il download Git, aprire lo stesso BAT e scegliere 2: il monitor locale resta attivo.
-La preferenza e salvata in auto-update.enabled nella directory dati, non in Git.
-
-LOG
-%LOCALAPPDATA%\MTGDeckStudio\server-logs\auto-restart.log
-(o nella directory MTG_DATA_DIR se personalizzata).
+LOG E RELEASE
+<data-dir>/server-logs/auto-restart.log
+<data-dir>/auto-restart/<id>/active-release.json
+<data-dir>/auto-restart/<id>/releases/<commit>/verify.log
+Viene conservata la release attiva e la precedente. Non modificare la cache
+a mano. Abilitare aggiornamento automatico solo se ci si fida dei commit.

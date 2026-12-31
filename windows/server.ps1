@@ -32,6 +32,10 @@ function Start-Server {
             if($health.status -eq "ok" -and $session.profile -eq $cfg.profile -and !$session.guests -and !$session.registration -and (Get-ScheduledTask -TaskName $Task).State -eq "Running"){Write-Host "Server disponibile: $($cfg.url)" -ForegroundColor Green;return}
         }catch{}
     }
+    if((Get-ScheduledTask -TaskName $Task).State -eq "Running"){
+        Write-Warning "Supervisore in esecuzione; possibile verifica iniziale ancora in corso. Controlla StatoServerWindows.bat e $Data\server-logs\auto-restart.log."
+        return
+    }
     throw "Server non raggiungibile. Controlla $Data\server-logs\server.log e Utilita di pianificazione."
 }
 function Select-Profile {

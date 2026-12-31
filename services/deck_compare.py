@@ -181,6 +181,7 @@ def load_typical(service,db,api,commanders,progress=lambda _:None,force=False):
 
 def compare_decks(a,b,scope="Main + Commander",owned=None):
     if scope not in SCOPES:raise ValueError("Zona di confronto non valida.")
+    allowed=tuple({z for _,z,_ in [*a,*b]}) if scope=="Tutte le zone" else SCOPES[scope]
     # Both sides keyed by oracle id if available, then matched by normalized name for unresolved rows.
     resolved={}
     for c,z,q in list(a)+list(b):
@@ -188,7 +189,7 @@ def compare_decks(a,b,scope="Main + Commander",owned=None):
     def collect(entries):
         counts=Counter();cards={};zones={}
         for c,z,q in entries:
-            if z not in SCOPES[scope]:continue
+            if z not in allowed:continue
             key=resolved.get(norm(c["name"]),c.get("id") or norm(c["name"]))
             counts[key]+=q
             if key not in cards or cards[key].get("unresolved"):cards[key]=c
@@ -204,9 +205,9 @@ def compare_decks(a,b,scope="Main + Commander",owned=None):
     rows.sort(key=lambda r:r["card"]["name"].casefold())
     total_a=sum(ac.values());total_b=sum(bc.values());common=sum(r["common"] for r in rows);union=total_a+total_b-common
     def totals(entries):
-        value,known,count=market_total([(c,z,q) for c,z,q in entries if z in SCOPES[scope]])
+        value,known,count=market_total([(c,z,q) for c,z,q in entries if z in allowed])
         return {"price":price_text(value) if known else "—","priced":known,"total":count}
-    stats_a=statistics(a,SCOPES[scope],owned or {});stats_b=statistics(b,SCOPES[scope],owned or {})
+    stats_a=statistics(a,allowed,owned or {});stats_b=statistics(b,allowed,owned or {})
     return {"stats_a":stats_a,"stats_b":stats_b,"statistics":statistic_groups(stats_a,stats_b),"rows":rows,"total_a":total_a,"total_b":total_b,"common":common,"only_a":total_a-common,"only_b":total_b-common,"similarity":round(common/union*100,1) if union else None,"value_a":totals(a),"value_b":totals(b)}
 
 def payload_typical(d,owned):

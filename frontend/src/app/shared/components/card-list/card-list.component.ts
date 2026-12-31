@@ -26,6 +26,11 @@ export class Cards {
     view = 'Elenco dettagliato';
     @Input()
     selected = '';
+    @Input() multiSelect = false;
+    @Input() selectionMode = false;
+    @Input() selectedKeys: ReadonlySet<string> = new Set();
+    @Output() multiPick = new EventEmitter<any>();
+    isSelected(e: any) { return this.multiSelect ? this.selectedKeys.has(this.key(e)) : this.key(e) === this.selected; }
     @Input()
     contextEnabled = true;
     @Input()
@@ -63,7 +68,7 @@ export class Cards {
         entry: any;
     }>();
     ui = inject(Studio);
-    choose(e: any) { this.ui.setDetailSequence(this.navigationRows || this.rows, e); this.pick.emit(e); }
+    choose(e: any, event?: Event) { if (this.multiSelect && (this.selectionMode || (event as MouseEvent)?.ctrlKey || (event as MouseEvent)?.metaKey)) { event?.preventDefault(); this.multiPick.emit(e); return; } this.ui.setDetailSequence(this.navigationRows || this.rows, e); this.pick.emit(e); }
     holdDetails(e: any) { const rows = this.navigationRows || this.rows; if (e.partners?.length) {
         this.ui.detail({ card: e.partners[0] }, e.partners.map((card: any) => ({ card })));
         return;
@@ -86,7 +91,7 @@ export class Cards {
         case 'Stampa': return [c.set, c.collector].filter(Boolean).join(' ') || '—';
         case 'Rarità': return c.rarity || '—';
         case 'MV': return c.cmc ?? '—';
-        case 'Zona': return ZONES[e.zone] || e.zone;
+        case 'Zona': return Object.hasOwn(ZONES,e.zone) ? ZONES[e.zone] : e.zone;
         case 'Inclusione %': return e.pct == null ? '—' : Number(e.pct).toFixed(1) + '%';
         case 'Lift ×': return e.lift == null ? '—' : Number(e.lift).toFixed(2) + '×';
         case 'Sinergia %': return e.synergy == null ? '—' : Number(e.synergy).toFixed(1) + '%';

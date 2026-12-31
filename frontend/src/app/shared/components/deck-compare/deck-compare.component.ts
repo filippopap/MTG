@@ -43,7 +43,7 @@ export class Compare implements OnInit {
     } }); }
     valueFor(side: string) { return listValue((this.result?.rows || []).map(x => ({ card: this.ui.currentCard(x.card), quantity: x[side] }))); }
     get rows() { return (this.result?.rows || []).filter(x => matches(x, this.q) && typeMatch(x.card, this.kind) && (this.filter === 'Tutte' || this.filter === x.status || this.filter === 'Differenze' && x.status !== 'In comune' || this.filter === 'In comune' && x.common > 0)); }
-    zoneLabel(z: any) { return Object.keys(z || {}).map(k => ZONES[k]).join(', '); }
+    zoneLabel(z: any) { return Object.keys(z || {}).map(k => Object.hasOwn(ZONES,k) ? ZONES[k] : k).join(', '); }
     numeric(v: any) { return typeof v === 'number'; }
     peak(g: any) { return Math.max(1, ...g.rows.flatMap(x => [x.a, x.b]).filter(x => typeof x === 'number')); }
     format(v: any, unit: string) { return v == null ? '—' : typeof v === 'number' ? v.toLocaleString('it-IT', { maximumFractionDigits: 2 }) + (unit ? ' ' + unit : '') : String(v); }

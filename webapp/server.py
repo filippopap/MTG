@@ -41,6 +41,8 @@ from services.batch_spellbook import BatchSpellbook
 from services.rule0 import render_rule0
 from services.moxfield import fetch_deck,MAX_ROWS
 from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,score as local_power,simulate as simulate_swaps,protected_combo_cards,SOURCES as IMPROVE_SOURCES
+from core.deck_sections import sections, section_name, rules_zone
+from services.deck_cuts import excess, suggest_cuts
 from core.version import VERSION
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
@@ -92,6 +94,20 @@ class NewListForm(DeckForm):text:str=Field(min_length=1,max_length=150000)
 class ArtForm(BaseModel):printing_id:str|None=None
 class EntryForm(BaseModel):card_id:str=Field(min_length=1,max_length=128);zone:str="Mazzo";quantity:int=Field(ge=0,le=9999);collection_only:bool=False
 class MoveForm(BaseModel):card_id:str;source:str;target:str
+class BatchMoveItem(BaseModel):
+    card_id:str=Field(min_length=1,max_length=128)
+    source:str
+    quantity:int|None=Field(default=None,ge=1,le=9999)
+class BatchMoveForm(BaseModel):
+    items:list[BatchMoveItem]=Field(min_length=1,max_length=500)
+    target:str
+    revision:str|None=None
+class SectionForm(BaseModel):name:str=Field(min_length=1,max_length=40)
+class BulkEditForm(BaseModel):
+    text:str=Field(max_length=150000)
+    revision:str=Field(min_length=64,max_length=64)
+    online:bool=True
+
 class ImportForm(BaseModel):text:str=Field(max_length=5_000_000);online:bool=True;commit:bool=False;replace:bool=False
 class CollectionForm(BaseModel):card_id:str;quantity:int=Field(ge=1,le=1000000)
 class LotForm(BaseModel):quantity:int=Field(ge=0,le=1000000)
@@ -211,7 +227,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(did,actor,action,description))
     @app.before_request
     def guard():
-        if request.path.startswith("/api/"):
+        if request.path.startswith("/api/") and request.path != "/api/health":
             if request.method not in ("GET","HEAD","OPTIONS"):
                 if request.headers.get("X-MTG-Request")!="1":return jsonify(detail="Richiesta non autorizzata."),403
                 if request.content_length is None or request.content_length>MAX_BODY:return jsonify(detail="Richiesta troppo grande o senza lunghezza."),413
@@ -251,6 +267,15 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         try:db.rows("SELECT 1")
         except Exception:return jsonify(status="unavailable"),503
         return jsonify(status="ok")
+    @app.get("/api/health")
+    def api_health():
+        try:
+            db.rows("SELECT 1")
+            index=(ASSETS/"index.html").read_text(encoding="utf-8")
+            required=re.findall(r'(?:src|href)="([^"]+\.(?:js|css))"',index)
+            if not required or not all((ASSETS/name.lstrip("/")).is_file() for name in required):raise RuntimeError("Asset frontend mancanti")
+        except Exception:return jsonify(status="unavailable"),503
+        return jsonify(status="ok",version=VERSION,pid=os.getpid())
     # Explicit Angular Router deep links. API endpoints and absent assets remain 404.
     @app.get("/")
     @app.get("/dashboard")
@@ -400,8 +425,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         rows=db.rows("SELECT data FROM cards WHERE id=?",(cid,))
         if not rows:raise HTTPException(404,"Carta non trovata.")
         return json.loads(rows[0]["data"])
-    def check_zone(zone):
-        if zone not in ZONES:raise ValueError("Zona non valida.")
+    def check_zone(zone,did=None):
+        if zone not in (sections(db,did) if did is not None else ZONES):raise ValueError("Zona non valida.")
     def check_fmt(fmt):
         if fmt not in FORMATS:raise ValueError("Formato non valido.")
     def priced(entries):
@@ -441,11 +466,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         elif d["format"]!="Commander":auto.cancel(did)
         settings=load_layout(prefs());columns=layout_columns("editor")
         grouped={}
-        for zone in ZONES:
+        zones=sections(db,did)
+        for zone in zones:
             rows={c["id"]:(c,z,q) for c,z,q in entries if z==zone}
             grouped[zone]=grouped_payload(rows,settings,multi_tags=True)
-        with db.connect() as con:undo_state=revisions.capabilities(con,did,revision_actor()) if d["editable"] else {"undo":False,"redo":False}
-        return {**d,"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns),"deck_id":did,"art_editable":d["editable"]} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
+        with db.connect() as con:
+            undo_state=revisions.capabilities(con,did,revision_actor()) if d["editable"] else {"undo":False,"redo":False}
+            revision=improvement_revision(con,did)
+        return {**d,"zones":zones,"revision":revision,"excess":excess(entries,d["format"]),"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns),"deck_id":did,"art_editable":d["editable"]} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
     @register(app,"GET","/api/server/status")
@@ -675,16 +703,17 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             claim(con,new)
             con.execute("INSERT INTO entries SELECT ?,card_id,zone,qty FROM entries WHERE deck_id=?",(new,did))
             con.execute("INSERT INTO deck_art SELECT ?,card_id,data FROM deck_art WHERE deck_id=?",(new,did))
+            con.execute("INSERT INTO deck_sections(deck_id,name) SELECT ?,name FROM deck_sections WHERE deck_id=? ORDER BY id",(new,did))
             record(con,new,"Creazione","Duplicato da "+d["name"])
         if d["format"]=="Commander":auto.request(new,db.deck_entries(new))
         return {"id":new}
     @register(app,"PUT","/api/decks/{did}/entries")
     def set_entry(did:int,data:EntryForm):
         with lock:
-            d=deck(did,True);check_zone(data.zone);c=card(data.card_id);e=db.deck_entries(did)
+            d=deck(did,True);check_zone(data.zone,did);c=card(data.card_id);e=db.deck_entries(did)
             old=next((q for x,z,q in e if x["id"]==c["id"] and z==data.zone),0)
             if data.quantity>old:
-                err=candidate_error(c,context_for(e,d["format"],data.zone,store().counts() if data.collection_only and g.account else None),data.quantity-old)
+                err=candidate_error(c,context_for(e,d["format"],rules_zone(data.zone),store().counts() if data.collection_only and g.account else None),data.quantity-old)
                 if err:raise ValueError(err)
             with db.connect() as con:
                 con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
@@ -697,14 +726,14 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @register(app,"POST","/api/decks/{did}/move")
     def move(did:int,data:MoveForm):
         with lock:
-            d=deck(did,True);check_zone(data.source);check_zone(data.target)
+            d=deck(did,True);check_zone(data.source,did);check_zone(data.target,did)
             if data.source==data.target:return entries_payload(did)
             c=card(data.card_id);e=db.deck_entries(did)
             qty=next((q for x,z,q in e if x["id"]==c["id"] and z==data.source),0)
             if not qty:raise ValueError("Carta assente nella zona.")
             remaining=[(x,z,q) for x,z,q in e if not (x["id"]==c["id"] and z==data.source)]
-            if data.source!="Comandante" or data.target in ("Comandante","Companion"):
-                error=candidate_error(c,context_for(remaining,d["format"],data.target),qty)
+            if rules_zone(data.target)!="Maybeboard" and (data.source!="Comandante" or data.target in ("Comandante","Companion")):
+                error=candidate_error(c,context_for(remaining,d["format"],rules_zone(data.target)),qty)
                 if error:raise ValueError(error)
             with db.connect() as con:
                 con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
@@ -714,9 +743,75 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 revision_save(con,did,"Spostamento",before)
                 record(con,did,"Spostamento",f'{qty} × {c["name"]}: {data.source} → {data.target}')
             return entries_payload(did)
+    @register(app,"POST","/api/decks/{did}/sections")
+    def create_section(did:int,data:SectionForm):
+        with lock,db.connect() as con:
+            deck(did,True);name=section_name(data.name,sections(db,did))
+            con.execute("INSERT INTO deck_sections(deck_id,name) VALUES(?,?)",(did,name))
+            record(con,did,"Sezione","Creata "+name)
+        return entries_payload(did)
+
+    @register(app,"POST","/api/decks/{did}/move-batch")
+    def move_batch(did:int,data:BatchMoveForm):
+        with lock,db.connect() as con:
+            d=deck(did,True);check_zone(data.target,did)
+            con.execute("BEGIN IMMEDIATE");before=revisions.snapshot(con,did)
+            if data.revision and improvement_revision(con,did)!=data.revision:raise ValueError("Mazzo cambiato: aggiorna prima di spostare.")
+            entries={(c["id"],z):[c,q] for c,z,q in db.deck_entries(did)}
+            seen=set()
+            for item in data.items:
+                check_zone(item.source,did);key=(item.card_id,item.source)
+                if key in seen or item.source==data.target or key not in entries:raise ValueError("Selezione non valida o carta assente.")
+                seen.add(key);c,q=entries[key];qty=item.quantity if item.quantity is not None else q
+                if qty>q:raise ValueError("Quantità non disponibile.")
+                if qty==q:del entries[key]
+                else:entries[key][1]-=qty
+                remaining=[(x,z,n) for (_,z),(x,n) in entries.items()]
+                if rules_zone(data.target)!="Maybeboard" and (item.source!="Comandante" or data.target in ("Comandante","Companion")):
+                    error=candidate_error(c,context_for(remaining,d["format"],rules_zone(data.target)),qty)
+                    if error:raise ValueError(c["name"]+": "+error)
+                dest=(item.card_id,data.target)
+                entries.setdefault(dest,[c,0])[1]+=qty
+                if entries[dest][1]>9999:raise ValueError("Quantità eccessiva.")
+            con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
+            con.executemany("INSERT INTO entries VALUES(?,?,?,?)",[(did,i,z,n) for (i,z),(_,n) in entries.items()])
+            con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+            revision_save(con,did,"Spostamento multiplo",before)
+            record(con,did,"Spostamento multiplo",f"{len(seen)} carte → {data.target}")
+        return entries_payload(did)
+
+    @register(app,"PUT","/api/decks/{did}/bulk")
+    def bulk_edit(did:int,data:BulkEditForm):
+        deck(did,True)
+        existing=db.deck_entries(did);zones=sections(db,did)
+        found,missing,error=make_import(db,api,data.text,data.online,online_only=not g.account,custom_zones=zones[len(ZONES):],existing=existing)
+        if missing or error:raise ValueError("Lista non salvata. Carte non riconosciute: "+", ".join(missing[:30])+((" · "+error) if error else ""))
+        totals=Counter()
+        for i,z,q,_ in found:
+            totals[i,z]+=q
+            if totals[i,z]>9999:raise ValueError("Quantità eccessiva.")
+        with lock,db.connect() as con:
+            deck(did,True);con.execute("BEGIN IMMEDIATE")
+            if improvement_revision(con,did)!=data.revision:raise ValueError("Mazzo cambiato: riapri Bulk edit.")
+            before=revisions.snapshot(con,did)
+            con.execute("DELETE FROM entries WHERE deck_id=?",(did,))
+            con.executemany("INSERT INTO entries VALUES(?,?,?,?)",[(did,i,z,q) for (i,z),q in totals.items()])
+            con.execute("UPDATE decks SET updated=CURRENT_TIMESTAMP WHERE id=?",(did,))
+            revision_save(con,did,"Bulk edit",before)
+            record(con,did,"Bulk edit",f"{sum(totals.values())} carte")
+        return entries_payload(did)
+
+    @register(app,"GET","/api/decks/{did}/cuts")
+    def cuts(did:int):
+        with lock,db.connect() as con:
+            d=deck(did);entries=db.deck_entries(did);revision=improvement_revision(con,did)
+        if not improve_lock.acquire(blocking=False):raise HTTPException(429,"Un'altra analisi è in corso.")
+        try:return {"excess":excess(entries,d["format"]),"revision":revision,"suggestions":suggest_cuts(entries,d["format"],spellbook.cached(entries))}
+        finally:improve_lock.release()
+
     @register(app,"POST","/api/decks/{did}/import")
     def import_deck(did:int,data:ImportForm):
-        deck(did,True);found,missing,error=make_import(db,api,data.text,data.online,online_only=not g.account)
+        deck(did,True);found,missing,error=make_import(db,api,data.text,data.online,online_only=not g.account,custom_zones=sections(db,did)[len(ZONES):],existing=db.deck_entries(did))
         if data.commit and not found:raise ValueError("Nessuna carta riconosciuta. Il mazzo non è stato modificato.")
         if data.commit:
             with lock,db.connect() as con:
@@ -861,9 +956,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return {"changes":result,"next_before":rows[99]["id"] if len(rows)>100 else None}
     @register(app,"GET","/api/search")
     def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name"):
-        check_zone(zone);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
+        check_zone(zone,deck_id);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
         if deck_id is not None:
-            d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],zone,counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
+            d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],rules_zone(zone),counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
             if d["format"]=="Commander" and zone!="Comandante":
                 if not commander_group_valid(ctx["commanders"]):raise ValueError("Imposta prima un comandante valido.")
                 colors=identity(ctx["commanders"])

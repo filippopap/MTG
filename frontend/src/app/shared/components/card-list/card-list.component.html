@@ -6,7 +6,7 @@
  @for(e of visibleRows;track key(e)){<tr
               [studioPrice]="e.partners?.length?e.partners:[e.card]"
               tabindex="0"
-              [class.table-active]="key(e)===selected"
+              [class.table-active]="isSelected(e)"
               [class.revision-add]="e.revision_kind==='add'"
               [class.revision-remove]="e.revision_kind==='remove'"
               [class.swap-add]="e.swap_kind==='add'"
@@ -16,8 +16,8 @@
               studioHold
               (holdAction)="holdDetails(e)"
               (contextAction)="openMenu($event,e)"
-              (click)="choose(e)"
-              (keydown.enter)="choose(e)"
+              (click)="choose(e,$event)"
+              (keydown.enter)="choose(e,$event)"
               (dblclick)="showDetails(e)"
               (mouseenter)="hover($event,e)"
               (mouseleave)="ui.preview.set(null)">
@@ -34,7 +34,7 @@
           class="compact-card-row"
           [studioPrice]="e.partners?.length?e.partners:[e.card]"
           tabindex="0"
-          [class.selected]="key(e)===selected"
+          [class.selected]="isSelected(e)"
           [class.revision-add]="e.revision_kind==='add'"
           [class.revision-remove]="e.revision_kind==='remove'"
           [class.swap-add]="e.swap_kind==='add'"
@@ -44,8 +44,8 @@
           studioHold
           (holdAction)="holdDetails(e)"
           (contextAction)="openMenu($event,e)"
-          (click)="choose(e)"
-          (keydown.enter)="choose(e)"
+          (click)="choose(e,$event)"
+          (keydown.enter)="choose(e,$event)"
           (dblclick)="showDetails(e)"
           (mouseenter)="hover($event,e)"
           (mouseleave)="ui.preview.set(null)"
@@ -66,7 +66,7 @@
  }@else {
  <div class="art-grid" [class.detailed]="view==='Griglia dettagliata'">@for(e of visibleRows;track key(e)){<div
           class="art-tile"
-          [class.selected]="key(e)===selected"
+          [class.selected]="isSelected(e)"
           [class.revision-add]="e.revision_kind==='add'"
           [class.revision-remove]="e.revision_kind==='remove'"
           [class.swap-add]="e.swap_kind==='add'"
@@ -79,7 +79,7 @@
             studioHold
             (holdAction)="holdDetails(e)"
             (contextAction)="openMenu($event,e)"
-            (click)="choose(e)"
+            (click)="choose(e,$event)"
             (dblclick)="showDetails(e)"
             (mouseenter)="e.swap_kind&&hover($event,e)"
             (mouseleave)="ui.preview.set(null)">

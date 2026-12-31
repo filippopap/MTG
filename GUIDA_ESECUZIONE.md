@@ -1,4 +1,4 @@
-# MTG Deck Studio 4.47.0 — guida di esecuzione e parametri
+# MTG Deck Studio 4.48.0 — guida di esecuzione e parametri
 
 ## 1. Quale server avviare?
 
@@ -22,8 +22,8 @@ secondo processo concorrente sul database di produzione per fare prove.
 ### Primo avvio LAN (Windows)
 
 1. Aprire CMD o PowerShell nella cartella del repository MTG.
-2. Verificare che Git e Python 3.10+ siano installati; per modificare/compilare
-   Angular installare anche Node compatibile con Angular 20.3 (20.19+ della
+2. Verificare che Git, Python 3.10+ (con Tkinter) e Node/npm siano installati.
+   Il supervisore verifica anche Angular e Chromium; usare Node compatibile con Angular 20.3 (20.19+ della
    serie 20, 22.12+ della serie 22, oppure 24+) e npm.
 3. Controllare le modifiche locali prima di aggiornare:
 
@@ -35,7 +35,7 @@ secondo processo concorrente sul database di produzione per fare prove.
    Se ci sono modifiche locali, controllarle prima del pull; non sovrascriverle.
 4. Se necessario, fermare l'istanza precedente. Avviare `AvviaWeb.bat` con
    doppio clic (o `.\AvviaWeb.bat` in PowerShell).
-   Lo script verifica le dipendenze; se manca il frontend lo compila con npm.
+   Lo script avvia il supervisore. La prima verifica può richiedere alcuni minuti.
    Al primo avvio senza credenziali viene richiesta una password Web di 12–256
    caratteri; non è il PIN di Windows.
 5. Sul PC: http://127.0.0.1:8000. Sugli altri dispositivi della stessa LAN:
@@ -43,18 +43,34 @@ secondo processo concorrente sul database di produzione per fare prove.
    http://192.168.1.13:8000. Se Windows chiede accesso firewall, autorizzare
    solamente la rete privata fidata. Non pubblicare la porta 8000 sul router.
 6. Lasciare aperta la finestra del supervisore. `Ctrl+C` ferma il server.
-   Se il supervisore è già in esecuzione con Git automatico abilitato, non
-   avviarne un altro: attendere il prossimo ciclo di aggiornamento e ricaricare.
+   Dalla 4.48.0 serve un riavvio manuale una tantum del vecchio supervisore.
+   In seguito non avviarne un altro: attendere la verifica e il prossimo rilascio.
 
 ### Supervisore, aggiornamenti Git e restart
 
-`ConfiguraAggiornamentiAutomatici.bat`: scelta 1 abilita Git automatico,
-2 lo disabilita. Il monitoraggio dei file locali resta attivo in entrambi i casi.
-Git è opt-in; verifica ogni 60 secondi il repository origin/master, solo
-fast-forward e senza sovrascrivere modifiche locali. Il monitor dei file gira
-ogni 2 secondi, riavvia il backend quando necessario e compila le modifiche
-Angular se non è disponibile un bundle coerente. Node/npm servono per le build
-locali. Se la build fallisce, conserva gli asset attivi; verificare il log.
+ `ConfiguraAggiornamentiAutomatici.bat`: scelta 1 abilita download Git, 2 lo
+disabilita. Ogni 60 secondi il supervisore verifica un nuovo commit pulito
+sul branch master, locale o remoto (solo fast-forward). I file non committati
+restano intatti e non vengono eseguiti in produzione.
+
+1. Estrae il commit in una directory separata sotto la directory dati.
+2. Crea un virtualenv isolato e installa dipendenze Python e Playwright.
+3. Esegue `verify_release.py`: npm ci, test frontend, typecheck, build,
+   unittest Python, Chromium Router ed Editor. GitHub Actions esegue la stessa
+   pipeline su push e pull request.
+4. Se la verifica fallisce non ferma il server attivo.
+5. Se riesce, crea un backup DB pre-rilascio, avvia la candidata e verifica
+   `/api/health` (DB, asset essenziali, versione e PID).
+6. Solo dopo l'esito positivo registra la release attiva e aggiorna il checkout.
+   In caso di health check fallito riavvia la precedente release verificata.
+   Non riprova la stessa candidata non sana finché non cambia commit o
+   viene riavviato il supervisore.
+
+La prima attivazione non ha una precedente release verificata; se fallisce
+non avvia alcun candidato non verificato. Il rollback riguarda codice,
+bundle e dipendenze, non ripristina automaticamente il database; il backup
+rimane disponibile per un ripristino esplicito. Per copie ZIP senza Git usare
+l'avvio diretto di web_server.py; il gate automatico richiede un repository.
 
 ```powershell
 py -3 auto_restart.py --enable-git
@@ -72,7 +88,7 @@ py -3 auto_restart.py --help
 | `--enable-git` / `--disable-git` | Alternativi, cambiano l'impostazione ed escono |
 | `-h`, `--help` | Guida CLI |
 
-Gli intervalli sopra sono impostazioni del codice, non opzioni CLI. Log:
+Intervallo di polling: 60 s per Git, 2 s per processo. Log:
 `<data-dir>/server-logs/auto-restart.log`. Salvare le partite prima di aggiornare:
 il tavolo resta in memoria durante la navigazione Angular, non è un salvataggio
 durabile attraverso un cambio di processo o un refresh completo.
@@ -393,6 +409,7 @@ consapevolmente e usare `docker compose config` per verificarla.
 ## 9. Controlli operativi e diagnostica
 
 ```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/health
 Invoke-RestMethod http://127.0.0.1:8000/healthz
 Invoke-RestMethod http://127.0.0.1:8000/api/session
 Get-NetTCPConnection -LocalPort 8000 -State Listen
@@ -412,3 +429,34 @@ git log -1 --oneline
   `py -3 -m pip install playwright`, `py -3 -m playwright install chromium`,
   `py -3 tests/test_angular_router_browser.py`.
   Può usare CHROMIUM_PATH per un Chromium esterno. Usa dati temporanei, non il DB reale.
+
+## 10. Editor 4.48.0 e verifica completa
+
+- Ctrl+click (Cmd+click su macOS) seleziona/deseleziona carte nelle quattro viste;
+  su touch attivare Selezione multipla. Sposta selezione esegue un'unica
+  operazione annullabile e conserva la sezione sorgente.
+- La barra delle sezioni e delle azioni di selezione resta sticky.
+- + Sezione crea una zona di pianificazione persistente per il mazzo, anche
+  se vuota. Non modifica Main/Commander, legalità, power o tavolo di prova.
+- Bulk edit precompila l'intera lista, usa intestazioni [Main], [Sideboard],
+  [Nome personalizzato]. È sostitutivo, con conferma e Undo; nessun
+  salvataggio parziale su nomi sconosciuti o revisione cambiata.
+- Taglia (X) carte vale per Commander/Brawl (100 main+commander secondo il
+  controllo attuale). Il modello propone tagli nonland, senza comandanti e
+  combo complete note; non garantisce un aumento reale del power. I tagli
+  confermati vanno nel Maybeboard e sono annullabili. Se i candidati protetti
+  non bastano mostra i tagli mancanti da scegliere a mano.
+- Per eseguire il gate manuale su modifiche locali:
+
+```powershell
+py -3 -m pip install -r requirements.txt -r requirements-web.txt playwright
+py -3 -m playwright install chromium
+py -3 verify_release.py
+```
+
+La pipeline produce `web_dist` nel checkout di sviluppo; il daemon la esegue
+su uno snapshot separato. Per le release conservate:
+`<data-dir>/auto-restart/<id>/active-release.json`, `releases/<commit>/verify.log`.
+Il daemon conserva la precedente release verificata per rollback. Non modifica
+la configurazione GitHub di protezione branch; per imporre il check a ogni merge,
+configurare il required status check "verify" nelle impostazioni del repository.

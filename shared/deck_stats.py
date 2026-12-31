@@ -38,7 +38,7 @@ def deck_metrics(entries,owned,scope="Deck"):
         quantities[card["id"]]+=q;names[card["id"]]=card["name"]
     missing=[(names[i],n-owned.get(i,0)) for i,n in quantities.items() if n>owned.get(i,0)]
     total=sum(quantities.values());covered=total-sum(q for _,q in missing)
-    return dict(total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,role_tags=role_tags,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in LABELS}))
+    return dict(total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,role_tags=role_tags,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in dict.fromkeys([*LABELS,*(zz for _,zz,_ in entries)])}))
 
 def integer(x):
     try:return int(x)

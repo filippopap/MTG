@@ -1,0 +1,3 @@
+<p class="text-secondary">Modifica quantità, nomi e intestazioni delle sezioni. Usa una carta per riga (es. 1 Sol Ring); le sezioni personalizzate già create sono incluse. Tutta la lista viene sostituita solo se ogni carta è riconosciuta.</p>
+<textarea class="form-control bulk-editor-text" aria-label="Lista completa del mazzo" rows="18" [(ngModel)]="text" [disabled]="pending" spellcheck="false"></textarea>
+<div class="toolbar mt-2"><label><input type="checkbox" class="form-check-input" [(ngModel)]="online" [disabled]="!ui.auth()||pending"> Cerca online le carte mancanti</label><button class="btn btn-primary ms-auto" [disabled]="pending" (click)="save()">Salva lista completa</button></div>

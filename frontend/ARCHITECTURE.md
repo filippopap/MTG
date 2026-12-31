@@ -114,3 +114,14 @@ Per routing, test e file toccati vedi [CHANGESET_4.47.0.md](CHANGESET_4.47.0.md)
 Per avvio e parametri vedi [GUIDA_ESECUZIONE.md](../GUIDA_ESECUZIONE.md).
 Ogni modifica futura deve riportare i percorsi dei file toccati, il risultato dei
 test eseguiti e il relativo commit.
+
+## Editor 4.48.0
+
+- Editor coordina la selezione multipla e la barra sticky; CardList rimane
+  riutilizzabile, con opt-in multiSelect e output multiPick.
+- Bulk edit e deck-cuts sono componenti standalone della feature decks.
+- Le zone aggiuntive sono restituite da API deck.zones (anche se vuote).
+- Gli spostamenti multipli e il bulk edit sono transazioni con revisione
+  ottimistica e Undo/Redo. I tagli sono spostamenti nel Maybeboard.
+- La pipeline verify_release.py ricompila e prova i sorgenti di ogni commit
+  prima del rilascio. Vedi CHANGESET_4.48.0.md e GUIDA_ESECUZIONE.md.

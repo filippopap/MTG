@@ -1,0 +1,11 @@
+<p class="text-secondary">Tagli proposti dal modello locale in base al contributo marginale al mazzo. Comandanti, terre e carte in combo complete note sono protetti. Nessuna carta viene eliminata: i tagli confermati vanno nel Maybeboard.</p>
+@if(pending){<p role="status">Calcolo in corso…</p>}
+@if(result){
+  <div class="toolbar"><strong>{{result.excess}} carte in eccesso · {{chosen}} selezionate</strong><button class="btn btn-secondary ms-auto" [disabled]="pending" (click)="calculate()">Ricalcola</button></div>
+  @if(!result.suggestions.length){<p>Nessun taglio sicuro suggerito.</p>}
+  @for(r of result.suggestions;track r.card.id){
+    <div class="cut-row panel"><studio-art [card]="r.card"></studio-art><div class="grow"><button class="link-button" (click)="ui.detail(r)">{{r.card.name}}</button><p class="small text-secondary mb-0">{{r.reason}} @if(r.delta!==null){Δ power {{r.delta|number:'1.2-2'}}}</p></div><label>Copie<input class="form-control qty" type="number" min="0" [max]="r.quantity" [ngModel]="quantities.get(r.card.id)" (ngModelChange)="setQuantity(r,$event)" [disabled]="pending"></label></div>
+  }
+  @if(chosen<result.excess){<p class="text-warning">Restano {{result.excess-chosen}} tagli da scegliere manualmente.</p>}
+  <button class="btn btn-primary mt-2" [disabled]="pending||!chosen||chosen>result.excess" (click)="apply()">Sposta {{chosen}} nel Maybeboard</button>
+}

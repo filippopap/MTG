@@ -378,4 +378,4 @@ class CompareWindow(tk.Toplevel):
             c=line["card"];s=line["status"];f=self.status.get()
             if f!="Tutte" and not (f=="Differenze" and s!="In comune") and not (f=="In comune" and line["common"]) and f!=s:continue
             if norm(self.query.get()) not in norm(c["name"]) or not matches_type(c,self.kind.get()):continue
-            row=self.tree.insert("","end",values=(c["name"],line["a"],line["b"],f"{line['delta']:+d}",s,", ".join(LABELS[z] for z in line["zones_a"]),", ".join(LABELS[z] for z in line["zones_b"]),c.get("type") or "Non risolta",owned.get(c["id"],0),cost(c)),tags=(s,));self.rows[row]=c
+            row=self.tree.insert("","end",values=(c["name"],line["a"],line["b"],f"{line['delta']:+d}",s,", ".join(LABELS.get(z,z) for z in line["zones_a"]),", ".join(LABELS.get(z,z) for z in line["zones_b"]),c.get("type") or "Non risolta",owned.get(c["id"],0),cost(c)),tags=(s,));self.rows[row]=c

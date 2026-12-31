@@ -6,22 +6,13 @@ if errorlevel 1 (
 ) else (
     set "PYTHON=py -3"
 )
-%PYTHON% -c "import flask,waitress,pydantic,PIL; assert int(pydantic.__version__.split('.')[0]) >= 2" >nul 2>nul
-if errorlevel 1 (
-    echo Primo avvio: installazione delle dipendenze Web.
-    %PYTHON% -m pip install --disable-pip-version-check -r requirements.txt -r requirements-web.txt
-    if errorlevel 1 goto error
+if not exist ".git" (
+    echo Il supervisore verificato richiede un repository Git.
+    echo Per una copia ZIP esegui manualmente web_server.py --lan dopo aver installato le dipendenze.
+    goto error
 )
-if not exist "web_dist\index.html" (
-    where npm >nul 2>nul
-    if errorlevel 1 goto error
-    pushd frontend
-    call npm ci
-    if errorlevel 1 goto error
-    call npm run build
-    if errorlevel 1 goto error
-    popd
-)
+echo Verifica delle release con Python, Git, Node.js/npm e Chromium.
+echo Il primo avvio puo richiedere diversi minuti.
 echo.
 echo Avvio MTG Deck Studio Web. Lascia aperta questa finestra.
 echo Sul PC apri http://127.0.0.1:8000

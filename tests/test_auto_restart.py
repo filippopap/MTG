@@ -27,68 +27,74 @@ class AutoRestartTests(unittest.TestCase):
             (root / "core/version.py").write_text("updated version")
             self.assertEqual(watcher.changes(before, watcher.snapshot(root)), {"core/version.py"})
 
-    def test_git_does_not_touch_dirty_tree(self):
+    def test_dirty_checkout_does_not_select_candidate(self):
+        import release_manager as release
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            values = [str(root), "master", "https://github.com/filippopap/MTG.git", " M core/version.py"]
-            with patch.object(watcher, "find_exe", return_value="git"), patch.object(watcher, "run_checked") as run:
-                run.side_effect = [subprocess.CompletedProcess([], 0, stdout=x) for x in values]
-                self.assertFalse(watcher.sync_git(root))
-                self.assertEqual(run.call_count, 4)
-                self.assertNotIn("fetch", str(run.call_args_list))
+            root=Path(temp).resolve()
+            with patch.object(release,"git_command",side_effect=[str(root),"master"," M core/version.py"]) as git:
+                self.assertIsNone(release.target_commit(root,download=True))
+                self.assertEqual(git.call_count,3)
 
-    def test_git_uses_fast_forward_only(self):
+    def test_git_candidate_is_fetched_not_merged(self):
+        import release_manager as release
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            values = [str(root), "master", "https://github.com/filippopap/MTG.git", "", "",
-                      "old", "new", "", ""]
-            with patch.object(watcher, "find_exe", return_value="git"), patch.object(watcher, "run_checked") as run:
-                run.side_effect = [subprocess.CompletedProcess([], 0, stdout=x) for x in values]
-                self.assertTrue(watcher.sync_git(root))
-                self.assertEqual(run.call_args.args[0], ["git", "merge", "--ff-only", "FETCH_HEAD"])
+            root=Path(temp).resolve()
+            values=[str(root),"master","","old","https://github.com/filippopap/MTG.git","","new","","","old"]
+            with patch.object(release,"git_command",side_effect=values) as git:
+                self.assertEqual(release.target_commit(root,download=True),"new")
+                self.assertIn("merge-base",str(git.call_args_list))
+                self.assertNotIn("'merge',",str(git.call_args_list))
 
-    @unittest.skipIf(os.name == "nt", "Integration test of the POSIX signal path")
-    def test_real_child_restarts_once_after_two_edits(self):
+    def test_health_failure_rolls_back(self):
+        import release_manager as release
+        from unittest.mock import Mock
+        previous=Path("previous");candidate=Path("candidate")
+        start=Mock(side_effect=["new-child","old-child"]);stop=Mock()
+        check=Mock(side_effect=[False,True])
+        self.assertEqual(release.activate(previous,candidate,"running",start,stop,check),(previous,"old-child",False))
+        self.assertEqual([x.args for x in stop.call_args_list],[("running",),("new-child",)])
+        self.assertEqual([x.args for x in start.call_args_list],[(candidate,),(previous,)])
+
+    def test_successful_health_promotes(self):
+        import release_manager as release
+        from unittest.mock import Mock
+        previous=Path("previous");candidate=Path("candidate")
+        self.assertEqual(release.activate(previous,candidate,"running",Mock(return_value="new"),Mock(),Mock(return_value=True)),(candidate,"new",True))
+
+    def test_gate_failure_never_marks_release_verified(self):
+        import release_manager as release
+        import zipfile
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp) / "app"
-            data = Path(temp) / "data"
-            root.mkdir()
-            data.mkdir()
-            (root / "web_dist").mkdir()
-            (root / "web_dist/index.html").write_text("Test")
-            (root / "core").mkdir()
-            (root / "core/version.py").write_text("VERSION=1")
-            marker = data / "starts.txt"
-            (root / "web_server.py").write_text(
-                "import time\n"
-                f"with open({str(marker)!r},'a') as f: f.write('start\\n')\n"
-                "while True: time.sleep(0.1)\n"
-            )
-            code = ("from auto_restart import supervise; from pathlib import Path; "
-                    f"supervise(Path({str(data)!r}), 'lan', root=Path({str(root)!r}), interval=.2)")
-            process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL)
-            def wait_for(count):
-                deadline = time.monotonic() + 8
-                while time.monotonic() < deadline:
-                    if marker.exists() and len(marker.read_text().splitlines()) >= count:
-                        return
-                    time.sleep(.1)
-                self.fail(f"Expected {count} starts")
-            try:
-                wait_for(1)
-                (root / "core/version.py").write_text("VERSION=2")
-                (root / "core/other.py").write_text("a=1")
-                wait_for(2)
-                time.sleep(.6)
-                self.assertEqual(marker.read_text().splitlines(), ["start", "start"])
-                (data / "studio.sqlite3").write_text("data")
-                time.sleep(.5)
-                self.assertEqual(marker.read_text().splitlines(), ["start", "start"])
-            finally:
-                process.send_signal(__import__("signal").SIGINT)
-                process.wait(timeout=15)
+            root=Path(temp);cache=root/"cache";commit="a"*40
+            def git(*args):
+                destination=next(a.split("=",1)[1] for a in args if str(a).startswith("--output="))
+                with zipfile.ZipFile(destination,"w") as archive:archive.writestr("verify_release.py","raise RuntimeError('failed')")
+                return ""
+            with patch.object(release,"git_command",side_effect=git),patch.object(watcher,"run_checked",side_effect=[None,None,subprocess.CalledProcessError(1,"verify")]):
+                with self.assertRaises(subprocess.CalledProcessError):release.stage(root,cache,commit)
+            self.assertFalse((cache/"releases"/commit/"verified.json").exists())
 
+    def test_http_health_checks_real_endpoint_pid_and_version(self):
+        import release_manager as release
+        import json,threading
+        from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+        from unittest.mock import Mock
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                assert self.path=="/api/health"
+                self.send_response(200);self.end_headers()
+                self.wfile.write(json.dumps({"status":"ok","pid":123,"version":"test"}).encode())
+            def log_message(self,*args):pass
+        server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        child=Mock(pid=123);child.poll.return_value=None
+        try:
+            self.assertTrue(release.health(child,server.server_port,"test",timeout=1))
+            self.assertFalse(release.health(child,server.server_port,"wrong",timeout=.1))
+            child.pid=456
+            self.assertFalse(release.health(child,server.server_port,"test",timeout=.1))
+        finally:
+            server.shutdown();server.server_close();thread.join()
 
-if __name__ == "__main__":
+if __name__=="__main__":
     unittest.main()

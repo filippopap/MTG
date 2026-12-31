@@ -1,4 +1,4 @@
-"""Supervise the Web server, coalescing source changes into one restart."""
+"""Supervise isolated verified Web releases, with health-gated rollback."""
 from __future__ import annotations
 
 import argparse
@@ -70,61 +70,6 @@ def find_exe(name):
     return exe
 
 
-def sync_git(root):
-    """Opt-in, fast-forward only; never reset, stash, switch branches or push."""
-    git = find_exe("git")
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
-
-    def command(*args):
-        return run_checked([git, *args], cwd=root, timeout=45, env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout.strip()
-
-    if command("rev-parse", "--show-toplevel").replace("\\", "/").lower() != str(root.resolve()).replace("\\", "/").lower():
-        raise RuntimeError("La cartella applicazione non e la radice Git.")
-    if command("branch", "--show-current") != "master":
-        raise RuntimeError("Aggiornamento automatico consentito solo sul branch master.")
-    origin = command("remote", "get-url", "origin").lower().rstrip("/")
-    if origin not in {"https://github.com/filippopap/mtg", "https://github.com/filippopap/mtg.git",
-                      "git@github.com:filippopap/mtg.git", "ssh://git@github.com/filippopap/mtg.git"}:
-        raise RuntimeError("Origin non corrisponde al repository MTG autorizzato.")
-    if command("status", "--porcelain", "--untracked-files=no"):
-        return False
-    command("fetch", "--no-tags", "origin", "master")
-    if command("rev-parse", "HEAD") == command("rev-parse", "FETCH_HEAD"):
-        return False
-    # Re-check after the network round trip to avoid touching concurrent edits.
-    if command("status", "--porcelain", "--untracked-files=no"):
-        return False
-    command("merge", "--ff-only", "FETCH_HEAD")
-    return True
-
-
-def build_frontend(root, cache, source_sig, install=False):
-    """Compile outside the checkout; a failed build leaves live assets intact."""
-    dest = cache / ("assets-" + source_sig)
-    if (dest / "index.html").is_file() and not install:
-        return dest
-    front = root / "frontend"
-    node = find_exe("node")
-    cli = front / "node_modules" / "@angular" / "cli" / "bin" / "ng.js"
-    if install or not cli.is_file():
-        npm = find_exe("npm.cmd" if os.name == "nt" else "npm")
-        run_checked([npm, "ci"], cwd=front)
-    staging = cache / ("build-" + source_sig)
-    shutil.rmtree(staging, ignore_errors=True)
-    try:
-        run_checked([node, str(cli), "build", "--output-path", str(staging)], cwd=front)
-        output = staging if (staging / "index.html").is_file() else staging / "browser"
-        if not (output / "index.html").is_file():
-            raise RuntimeError("Build Angular priva di index.html.")
-        if dest.exists():
-            shutil.rmtree(dest)
-        output.rename(dest)
-        return dest
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-
-
 def stop_child(child):
     if child is None or child.poll() is not None:
         return
@@ -180,12 +125,14 @@ def guard_parent():
     threading.Thread(target=wait_parent, name="monitor-parent", daemon=True).start()
 
 
-def launch_child(root, data, mode, assets):
+def launch_child(root, data, mode, assets, python=None):
     env = dict(os.environ, MTG_WEB_DIST=str(assets), MTG_WATCH_PARENT=str(os.getpid()), PYTHONUNBUFFERED="1")
+    if python:
+        for key in ("PYTHONPATH","PYTHONHOME"):env.pop(key,None)
     if mode == "managed":
-        cmd = [sys.executable, str(root / "server_host.py"), "--data-dir", str(data), "run", "--log", "--worker"]
+        cmd = [str(python or sys.executable), str(root / "server_host.py"), "--data-dir", str(data), "run", "--log", "--worker"]
     else:
-        cmd = [sys.executable, str(root / "web_server.py"), "--lan", "--data-dir", str(data)]
+        cmd = [str(python or sys.executable), str(root / "web_server.py"), "--lan", "--data-dir", str(data)]
     options = dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else {}
     return subprocess.Popen(cmd, cwd=root, env=env, **options)
 
@@ -198,85 +145,88 @@ def read_state(path):
 
 
 def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
+    from release_manager import target_commit, stage, merge_healthy, python_path, version, health, activate, state_write, prune_releases
+    from server_host import load_settings
     cache = data / "auto-restart" / hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
     cache.mkdir(parents=True, exist_ok=True)
-    state_path = cache / "state.json"
-    old = snapshot(root)
+    state_path = cache / "active-release.json"
     state = read_state(state_path)
-    source = frontend_signature(old, "frontend/")
-    bundle = frontend_signature(old, "web_dist/")
-    assets = root / "web_dist"
-    if state.get("bundle") == bundle:
-        built = cache / ("assets-" + source)
-        if built.joinpath("index.html").is_file():
-            assets = built
-        elif state.get("source") and state["source"] != source:
-            assets = build_frontend(root, cache, source, install=True)
-    if not assets.joinpath("index.html").is_file():
-        assets = build_frontend(root, cache, source, install=True)
-
-    def save():
-        state_path.write_text(json.dumps({"source": source, "bundle": bundle}), encoding="utf-8")
-
-    save()
+    active = None
     child = None
-    candidate = old
-    stable_since = time.monotonic()
-    next_git = time.monotonic() + git_interval
-    retry_at = 0.0
     failed = None
-    LOG.info("Monitor attivo (%s); intervallo %ss. Aggiornamento Git: %s", mode, interval,
-             "attivo" if (data / "auto-update.enabled").exists() else "disattivato")
+    retry_at = 0.0
+    next_git = 0.0
+    port = load_settings(data/"server-config.json").port if mode=="managed" else 8000
+    def start(release):
+        app=release/"app"
+        return launch_child(app,data,mode,app/"web_dist",python_path(release))
+    def check(process,release):return health(process,port,version(release))
+    # Retain active release across daemon restarts. Do not start a failed HEAD.
+    saved=state.get("commit","")
+    if len(saved)==40 and all(c in "0123456789abcdef" for c in saved):
+        candidate=cache/"releases"/saved
+        if (candidate/"verified.json").is_file():
+            active=candidate
     try:
+        if active is not None:
+            child=start(active)
+            if not check(child,active):
+                stop_child(child);child=None
+                previous=state.get("previous","")
+                if len(previous)==40 and all(c in "0123456789abcdef" for c in previous):
+                    fallback=cache/"releases"/previous
+                    if (fallback/"verified.json").is_file():
+                        child=start(fallback)
+                        if check(child,fallback):
+                            failed=active.name;retry_at=float("inf")
+                            active=fallback;state_write(state_path,{"commit":active.name})
+                        else:stop_child(child);child=None
+                if child is None:raise RuntimeError("Nessuna release verificata avviabile.")
         while True:
-            now = time.monotonic()
-            if now >= next_git:
-                next_git = now + git_interval
-                if (data / "auto-update.enabled").exists():
-                    try:
-                        if sync_git(root):
-                            LOG.info("Aggiornamento Git scaricato.")
-                    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-                        LOG.warning("Git non aggiornato: %s", exc)
-            current = snapshot(root)
-            if current != candidate:
-                candidate = current
-                stable_since = now
-            changed = changes(old, current)
-            if changed and now - stable_since >= interval and (failed != current or now >= retry_at):
-                LOG.info("Modifiche rilevate: %s", ", ".join(sorted(changed)))
-                new_source = frontend_signature(current, "frontend/")
-                new_bundle = frontend_signature(current, "web_dist/")
-                new_assets = assets
+            now=time.monotonic()
+            if now>=next_git:
+                next_git=now+git_interval
                 try:
-                    if new_bundle != bundle and (root / "web_dist" / "index.html").is_file():
-                        new_assets = root / "web_dist"
-                    elif new_source != source or new_bundle != bundle:
-                        new_assets = build_frontend(root, cache, new_source,
-                            install=bool(changed & {"frontend/package.json", "frontend/package-lock.json"}))
-                    # An edit during compilation must be processed as a new batch.
-                    if snapshot(root) != current:
-                        continue
-                    stop_child(child)
-                    child = None
-                    if changed & REQUIREMENTS:
-                        run_checked([sys.executable, "-m", "pip", "install", "-r", str(root / "requirements.txt"),
-                                     "-r", str(root / "requirements-web.txt")], cwd=root)
-                    assets, source, bundle = new_assets, new_source, new_bundle
-                    old = current
-                    save()
-                    failed = None
-                    retry_at = 0
-                    LOG.info("Riavvio applicazione.")
-                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-                    LOG.error("Aggiornamento non applicato, riprovo tra 60s: %s", exc)
-                    failed, retry_at = current, time.monotonic() + 60
-            if child is None and not (failed == current and changed & REQUIREMENTS and now < retry_at):
-                child = launch_child(root, data, mode, assets)
-            elif child is not None and child.poll() is not None:
-                LOG.warning("Server terminato (codice %s): nuovo tentativo tra 10s.", child.returncode)
-                time.sleep(10)
-                child = None
+                    commit=target_commit(root,download=(data/"auto-update.enabled").exists())
+                    if commit and (active is None or commit!=active.name) and (commit!=failed or now>=retry_at):
+                        LOG.info("Verifica candidata %s (release attiva=%s)",commit,active)
+                        candidate=stage(root,cache,commit)
+                        # No activation if user changed branch/checkout during verification.
+                        current=target_commit(root,download=False)
+                        if current is None:raise RuntimeError("Checkout cambiato durante verifica.")
+                        from release_manager import git_command
+                        git_command(root,"merge-base","--is-ancestor",current,commit)
+                        previous=active
+                        if not (data/"web_auth.json").is_file():
+                            run_checked([str(python_path(candidate)),str(candidate/"app"/"web_server.py"),"--data-dir",str(data),"--init-only"],cwd=candidate/"app")
+                        if previous is not None and (data/"studio.sqlite3").is_file():
+                            from server_admin import backup
+                            LOG.info("Backup pre-rilascio: %s",backup(data,keep=7))
+                        active,child,ok=activate(active,candidate,child,start,stop_child,check)
+                        if ok:
+                            state_write(state_path,{"commit":active.name,"previous":previous.name if previous else ""})
+                            try:merge_healthy(root,commit)
+                            except (OSError,RuntimeError,subprocess.SubprocessError):LOG.warning("Release attiva, checkout Git non aggiornato.",exc_info=True)
+                            LOG.info("Release %s attiva e sana.",commit)
+                            prune_releases(cache,{active.name,previous.name if previous else ""})
+                            failed=None
+                        else:
+                            failed=commit;retry_at=float("inf")
+                except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as exc:
+                    LOG.error("Candidata non applicata: %s",exc)
+                    failed=locals().get("commit");retry_at=time.monotonic()+300
+            if child is not None and child.poll() is not None:
+                LOG.warning("Server terminato: riavvio release verificata.")
+                time.sleep(10);child=start(active)
+                if not check(child,active):
+                    stop_child(child);child=None
+                    saved=read_state(state_path).get("previous","")
+                    fallback=cache/"releases"/saved
+                    if saved and (fallback/"verified.json").is_file():
+                        old=active;active,child,ok=activate(None,fallback,None,start,stop_child,check)
+                        if ok:
+                            failed=old.name;retry_at=float("inf");state_write(state_path,{"commit":active.name})
+                    if child is None:raise RuntimeError("Release attiva non sana dopo il riavvio.")
             time.sleep(interval)
     finally:
         stop_child(child)
@@ -299,7 +249,7 @@ def main(argv=None):
             print("Aggiornamento Git automatico attivato (branch master, solo fast-forward).")
         else:
             marker.unlink(missing_ok=True)
-            print("Aggiornamento Git automatico disattivato. Monitor locale invariato.")
+            print("Aggiornamento Git automatico disattivato. I commit locali puliti restano soggetti ai test.")
         return
     logs = data / "server-logs"
     logs.mkdir(exist_ok=True)
