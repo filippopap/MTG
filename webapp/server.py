@@ -44,7 +44,7 @@ from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,
 from core.version import VERSION
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
-ASSETS=Path(__file__).resolve().parents[1]/"web_dist"
+ASSETS=Path(os.environ["MTG_WEB_DIST"]).resolve() if os.environ.get("MTG_WEB_DIST") else Path(__file__).resolve().parents[1]/"web_dist"
 COOKIE="mtg_session"; PRACTICE_COOKIE="mtg_practice_guest"; TTL=12*3600; MAX_BODY=6*1024*1024
 def credential(password):
     salt=secrets.token_hex(16)
@@ -1337,6 +1337,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     return app
 
 def main(argv=None):
+    if os.environ.get("MTG_WATCH_PARENT"):
+        from auto_restart import guard_parent
+        guard_parent()
     parser=argparse.ArgumentParser(description="MTG Deck Studio Web")
     parser.add_argument("--lan",action="store_true",help="accesso dalla rete locale (HTTP)")
     parser.add_argument("--https-proxy",action="store_true",help="solo localhost, cookie HTTPS, dietro proxy/tunnel")

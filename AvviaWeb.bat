@@ -26,7 +26,7 @@ echo.
 echo Avvio MTG Deck Studio Web. Lascia aperta questa finestra.
 echo Sul PC apri http://127.0.0.1:8000
 echo Negli altri dispositivi usa l'indirizzo LAN indicato dal server.
-%PYTHON% web_server.py --lan
+%PYTHON% auto_restart.py --mode lan
 if errorlevel 1 goto error
 goto end
 :error

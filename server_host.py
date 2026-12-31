@@ -56,7 +56,7 @@ def main(argv=None):
     sub=p.add_subparsers(dest="command",required=True)
     c=sub.add_parser("configure");c.add_argument("--profile",choices=("server-lite","server-performance"));c.add_argument("--port",type=int);c.add_argument("--remote-host",default=None)
     sub.add_parser("show");sub.add_parser("init")
-    r=sub.add_parser("run");r.add_argument("--log",action="store_true")
+    r=sub.add_parser("run");r.add_argument("--log",action="store_true");r.add_argument("--worker",action="store_true",help=argparse.SUPPRESS)
     m=sub.add_parser("maintenance");m.add_argument("--log",action="store_true")
     a=p.parse_args(argv);root=a.data_dir.expanduser().resolve();path=root/"server-config.json"
     cfg=load_settings(path)
@@ -69,6 +69,10 @@ def main(argv=None):
         if (root/"studio.sqlite3").is_file():print(backup(root,keep=7))
         print(prune_preview(root,max_mb=512 if cfg.profile=="server-lite" else 2048))
     else:
+        if a.command=="run" and a.log and not a.worker:
+            from auto_restart import main as watch
+            watch(["--mode","managed","--data-dir",str(root)])
+            return
         if a.command=="run" and a.log:setup_log(root,"server")
         # Managed server is always private, even with inherited legacy environment.
         os.environ["MTG_ALLOW_GUESTS"]="0";os.environ["MTG_ALLOW_REGISTRATION"]="0"
