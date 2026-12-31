@@ -1,0 +1,57 @@
+/* Combo cards use the same presentation in both tabs. */
+.combo-card.is-present,.combo-card.is-missing{border:1px solid;border-radius:7px;padding:5px}
+.combo-card.is-present{background:#193e37;border-color:#58a792}
+.combo-card.is-missing{background:#482a32;border-color:#d06875}
+.combo-card.is-present strong,.combo-card.is-present .combo-card-status{color:#9ae7ba}
+.combo-card.is-missing strong,.combo-card.is-missing .combo-card-status{color:#ff9da7}
+.combo-card-status{font-weight:600;font-size:11px}
+.combo-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.8rem;margin:6px 0}
+.combo-legend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.combo-legend .present:before{background:#70dcb0}.combo-legend .missing:before{background:#ed8996}
+.combo-legend .present{color:#a7e8c5}.combo-legend .missing{color:#ffb1b8}
+.combo-content .combo-action-row{margin-top:8px;flex-wrap:wrap}
+
+/* Optional binary collection indicator in the deck editor. */
+.ownership-check{display:inline-flex;align-items:center;justify-content:center;min-width:1.1em;font-size:1.05em;line-height:1;font-weight:700;color:#9aa9bd}
+.ownership-check.owned{color:#6edbc0}
+.art-button{position:relative}
+.ownership-overlay{position:absolute;top:6px;left:6px;display:grid;place-items:center;background:#172431e8;border:1px solid #536576;border-radius:5px;width:24px;height:24px;pointer-events:none}
+
+/* Near-combo proximity and collection are independent status indicators. */
+.combo-size-filter{display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px}
+.combo-size-filter .form-select{width:auto;min-width:100px}
+.combo-heading .score-status{display:flex;align-items:flex-end;flex-direction:column;gap:3px;text-align:right}
+.combo-missing-stat{font-weight:700;color:#e8c66b;white-space:nowrap}
+.combo-efficiency{font-size:11px;color:#aab8c7}
+.combo-ownership{font-size:11px;line-height:1.2;color:#b1bfcc;font-weight:600}
+.combo-ownership.owned{color:#9ae7ba}
+.combo-ownership.not-owned{color:#ffb6bf}
+@media(max-width:680px){.combo-size-filter{flex:1 1 auto}.combo-heading .score-status{flex-shrink:0}}
+
+.power-provisional{display:inline-block;color:#ffcf80!important;font-size:11px;font-weight:600;line-height:1.3}
+.combo-owned-filter{gap:10px;flex-wrap:wrap}
+.combo-owned-filter .form-check{font-size:13px}
+
+.spellbook-batch{margin-top:4px;flex-wrap:wrap}
+.spellbook-batch progress{accent-color:#6edbc0;max-width:180px;height:7px;min-width:80px}
+.spellbook-batch details{flex-basis:100%;font-size:12px}
+
+.printing-gallery{margin-top:1rem;border-top:1px solid var(--bs-border-color);padding-top:.75rem}
+.printing-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:.7rem;max-height:65vh;overflow:auto;padding:.35rem}
+.printing-tile{min-width:0;display:flex;flex-direction:column;gap:.2rem;border:1px solid var(--bs-border-color);border-radius:8px;padding:.45rem;background:var(--bs-tertiary-bg)}
+.printing-tile.chosen{border-color:#67d8bd;box-shadow:0 0 0 1px #67d8bd}
+.printing-tile small{font-size:.73rem;overflow-wrap:anywhere;color:var(--bs-secondary-color)}
+.printing-faces{display:flex;gap:3px;align-items:center;justify-content:center}
+.printing-faces img{width:100%;min-width:0;flex:1;object-fit:contain;aspect-ratio:5/7;border-radius:5px}
+.printing-tile .btn{margin-top:auto}
+
+/* Badges are positioned relative to the card image, not its optional caption. */
+.art-side-badges{position:absolute;z-index:2;right:2px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-end;gap:3px;pointer-events:none}
+.art-side-badges .gc-overlay{position:static;transform:none;flex:none}
+.quantity-overlay{min-width:28px;padding:4px 6px;border:1px solid #a9c5cb;border-radius:5px;background:#152733eb;color:#f5fbff;font-size:clamp(12px,1.4vw,16px);font-weight:750;line-height:1;text-align:center;box-shadow:0 2px 6px #000b}
+.printing-gallery:not(.embedded-gallery){border-top:0;margin-top:0;padding-top:0}
+.printing-editions{font-size:.73rem;color:var(--bs-secondary-color);margin-bottom:3px}
+.printing-editions summary{cursor:pointer;color:var(--accent)}
+.printing-editions a{display:block;color:var(--bs-secondary-color);overflow-wrap:anywhere;padding:2px 0}
+.printing-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr))}
+

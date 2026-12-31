@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import Mock,patch
 from flask.testing import FlaskClient
 from core.catalog import DB
+from core.version import VERSION
 from tests.test_collection import legal
 from webapp.server import create_app,credential
 
@@ -486,7 +487,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/cards/g/research").status_code,200)
         with patch("webapp.server.cardtrader_link",return_value="https://www.cardtrader.com/en/cards/123"):
             self.assertEqual(self.client.get("/api/cards/g/cardtrader").get_json()["url"],"https://www.cardtrader.com/en/cards/123")
-        self.assertEqual(self.client.get("/api/session").get_json()["version"],"4.44.0")
+        self.assertEqual(self.client.get("/api/session").get_json()["version"],VERSION)
         self.assertEqual(self.req("PUT","/api/preferences",{"section":"card_research","view":"Griglia dettagliata"}).status_code,200)
         self.assertEqual(self.client.get("/api/preferences",params={"section":"card_research"}).get_json()["view"],"Griglia dettagliata")
     def test_deck_analysis_access_and_payload(self):

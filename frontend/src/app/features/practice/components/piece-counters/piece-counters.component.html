@@ -1,0 +1,7 @@
+@for (counter of counters | keyvalue; track counter.key) {
+  <div class="counter-row">
+    <button (click)="counterChange.emit({name: counter.key, number: -1})" [disabled]="counter.value === 0">−</button>
+    <span>{{counter.key}} {{counter.value}}</span>
+    <button (click)="counterChange.emit({name: counter.key, number: 1})">+</button>
+  </div>
+}

@@ -1,0 +1,49 @@
+/* v4.34: role labels are compact, non-mana markers. */
+.role-dots{display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center;vertical-align:middle;max-width:85px;margin-inline:3px}
+.role-dot{width:7px;height:7px;border-radius:50%;background:#e8c34b;display:inline-block;position:relative;cursor:help;flex:none}
+.role-tooltip{display:none;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#131d27;color:#fff;padding:4px 7px;border-radius:4px;box-shadow:0 2px 6px #0008;z-index:100;font-size:12px;font-weight:normal}
+.role-dot:hover .role-tooltip,.role-dot:focus .role-tooltip{display:block}
+.role-filter{display:flex;justify-content:flex-end;margin-bottom:5px}
+.card-tag-editor{margin:12px 0;padding:10px;border:1px solid #53616a;border-radius:6px}
+.role-chips{display:flex;flex-wrap:wrap;gap:5px}.role-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #b39a43;border-radius:12px;padding:2px 8px;color:#edce67;font-size:.85rem}
+.role-chip button{color:inherit;background:none;border:0;padding:0 2px;font-size:1rem}
+.tag-history{margin-top:8px;max-height:200px;overflow:auto}
+.revision-flash{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.revision-flash span{border-radius:4px;padding:4px 8px}
+.revision-add,.revision-add td{color:#74e59a!important;background-color:#1d523b!important}
+.revision-remove,.revision-remove td{color:#ff8587!important;background-color:#512d35!important}
+.revision-remove .compact-name,.revision-remove .card-name{text-decoration:line-through}
+
+/* v4.35: dots adjacent to name, with 50% overlap and distinct accessible targets. */
+.compact-name-block{display:flex;align-items:center;flex:1;min-width:0;gap:3px}
+.compact-name-block .compact-name{flex:0 1 auto;min-width:0}
+.compact-name-block studio-tag-dots{flex:0 0 auto;min-width:0}
+.role-dots{gap:0;flex-wrap:nowrap;max-width:none;margin-inline:2px;white-space:nowrap;vertical-align:middle}
+.role-dot{border:1px solid #856d25;box-sizing:border-box}
+.role-dot+.role-dot{margin-left:-3.5px}
+.role-dot:focus-visible{outline:2px solid #fff;z-index:102}
+.role-dot:hover{z-index:101}
+.role-filter-menu{position:relative;display:inline-block}
+.role-filter-menu summary{list-style:none;white-space:nowrap}
+.role-filter-menu summary::-webkit-details-marker{display:none}
+.role-filter-panel{position:absolute;top:calc(100% + 4px);left:0;z-index:45;width:min(300px,85vw);background:#192733;border:1px solid #53616a;border-radius:6px;box-shadow:0 8px 24px #0008;padding:8px}
+.role-filter .role-filter-panel{left:auto;right:0}
+.role-filter-options{display:flex;flex-direction:column;gap:5px;max-height:265px;overflow:auto;padding:6px 0}
+.role-filter-options label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.role-distribution .studio-chart{max-height:460px;overflow:auto}
+.role-distribution .chart-label{white-space:normal;min-width:110px}
+
+.role-distribution .chart-column{grid-template-columns:minmax(110px,40%) minmax(0,1fr) 32px}
+
+/* Random commander identity: existing mana symbols with readable faction names. */
+.identity-picker{position:relative;flex:0 0 auto;min-width:0}
+.identity-trigger{display:flex;align-items:center;gap:7px;list-style:none;max-width:100%;text-align:left}
+.identity-trigger::-webkit-details-marker{display:none}
+.identity-chevron{margin-left:auto;color:#adc3d0}
+.identity-options{position:absolute;z-index:35;top:calc(100% + 4px);right:0;width:min(310px,calc(100vw - 28px));max-height:min(480px,60vh);overflow-y:auto;overscroll-behavior:contain;background:#20313e;border:1px solid #3c5965;border-radius:6px;box-shadow:0 10px 24px #0008;padding:5px}
+.identity-group-label{font-size:.68rem;color:#91acbd;padding:9px 9px 3px;border-top:1px solid #344858;margin-top:3px}
+.identity-option{display:flex;align-items:center;gap:9px;min-height:32px;width:100%;text-align:left;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:transparent;color:#e3edf4;font-size:.81rem}
+.identity-option studio-mana{flex:0 0 78px}.identity-option:hover,.identity-option:focus-visible{background:#304657;outline:1px solid #5b8294}
+.identity-option.chosen{color:#9be5d2;border-color:#528578;background:#24453e}
+.power-assessment-group{display:flex;gap:4px;flex-wrap:wrap;max-width:100%}
+.power-assessment-group .assessment-chip{border-color:#4c7780}
+@media(max-width:680px){.identity-options{right:auto;left:0;width:min(285px,calc(100vw - 30px))}.identity-trigger{white-space:normal}.power-assessment-group{gap:4px;flex-basis:100%}}

@@ -1,0 +1,6 @@
+@if(owned!=null){<span
+      class="ownership-check"
+      [class.owned]="!!owned"
+      role="img"
+      [attr.aria-label]="owned?'In collezione':'Non in collezione'"
+      [title]="owned?'In collezione':'Non in collezione'">{{owned?'✓':'○'}}</span>}

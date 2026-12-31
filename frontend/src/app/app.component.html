@@ -1,0 +1,33 @@
+@if (!ui.expanded()) {
+  <studio-header-shell></studio-header-shell>
+  <studio-navigation></studio-navigation>
+  <studio-status></studio-status>
+}
+<main class="studio-main" [class.expanded]="ui.expanded()">
+  @if (!ui.ready()) {
+    <div class="loading-panel">Avvio applicazione…</div>
+  } @else if (ui.page() === 'login') {
+    <studio-login></studio-login>
+  } @else {
+    @switch (ui.page()) {
+      @case ('dashboard') { <studio-dashboard></studio-dashboard> }
+      @case ('deck-search') { <studio-deck-browser mode="deck-search"></studio-deck-browser> }
+      @case ('my-decks') { @if (ui.auth()) { <studio-deck-browser mode="my-decks"></studio-deck-browser> } }
+      @case ('admin-decks') { @if (ui.administrator()) { <studio-deck-browser mode="admin-decks"></studio-deck-browser> } }
+      @case ('editor') { <studio-editor></studio-editor> }
+      @case ('collection') { <studio-collection></studio-collection> }
+      @case ('research') { <studio-research></studio-research> }
+      @case ('typical') { <studio-typical></studio-typical> }
+      @case ('practice') {}
+    }
+  }
+  <!-- Deliberately keep the practice board mounted when navigating to other pages. -->
+  @if (ui.ready() && ui.practiceMounted() && (ui.auth() || ui.guests())) {
+    <studio-practice [hidden]="ui.page() !== 'practice'"></studio-practice>
+  }
+</main>
+<span class="app-version">v{{ui.version()}}</span>
+<studio-dialog-host></studio-dialog-host>
+<studio-context-menu></studio-context-menu>
+<studio-hover-preview></studio-hover-preview>
+<studio-toast-host></studio-toast-host>

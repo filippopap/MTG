@@ -1,0 +1,32 @@
+
+ <section class="printing-gallery" [class.embedded-gallery]="!editable">
+  <div class="toolbar">
+   <input
+      class="form-control grow"
+      placeholder="Filtra per espansione, artista o lingua"
+      aria-label="Filtra illustrazioni"
+      [(ngModel)]="query">
+   <button class="btn btn-sm btn-secondary" [disabled]="loading||saving" (click)="load(true)">Aggiorna stampe</button>
+   @if(canEdit&&entry.card._deck_art){<button class="btn btn-sm btn-secondary" [disabled]="saving" (click)="choose(null)">Ripristina art predefinita</button>}
+  </div>
+  @if(loading){<p class="text-secondary" role="status">Caricamento delle illustrazioni…</p>}
+  @if(error){<p class="text-warning small">{{error}}</p>}
+  @if(groups.length){
+   <div class="small text-secondary mb-2">{{filteredGroups.length}} illustrazioni · {{filteredPrintCount}} stampe</div>
+   <div class="printing-grid">@for(g of filteredGroups;track g.key){<article class="printing-tile" [class.chosen]="isCurrent(g)">
+    @let p = displayed(g);<div class="printing-faces">@for(url of (p.thumbnails?.length?p.thumbnails:p.images);track $index){<img [src]="url" [alt]="entry.card.name+' · '+p.artist" loading="lazy" decoding="async">}</div>
+    <b>{{p.artist||'Artista non disponibile'}}</b>
+    <small>{{p.set_name}} · {{p.collector}} · {{(p.lang||'').toUpperCase()}}</small>
+    <details class="printing-editions"><summary>{{g.count}} {{g.count===1?'stampa':'stampe'}} {{isCurrent(g)?'· Art attuale':''}}</summary>@for(p of g.editions;track p.printing_id){<a [href]="p.url" target="_blank" rel="noopener noreferrer" [title]="p.set_name">{{p.set}} · {{p.collector}} · {{(p.lang||'').toUpperCase()}}</a>}</details>
+    @if(canEdit){@if(g.count>1){<label class="small">Stampa<select
+              class="form-select form-select-sm"
+              [attr.aria-label]="'Stampa di '+p.artist"
+              [ngModel]="chosenId(g)"
+              (ngModelChange)="choices[g.key]=$event">@for(e of g.editions;track e.printing_id){<option [value]="e.printing_id">{{e.set_name||e.set}} · {{e.collector}} · {{(e.lang||'').toUpperCase()}}{{e.printing_id===currentId?' ✓':''}}</option>}</select></label>}<button
+              type="button"
+              class="btn btn-sm btn-primary"
+              [disabled]="saving||chosenId(g)===currentId"
+              (click)="choose(chosenId(g))">{{chosenId(g)===currentId?'Stampa attuale':'Usa questa stampa'}}</button>}
+   </article>}@empty{<p class="text-secondary">Nessuna illustrazione corrisponde al filtro.</p>}</div>
+  }@else if(!loading&&!error){<p class="text-secondary">Nessuna illustrazione disponibile.</p>}
+ </section>

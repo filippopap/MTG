@@ -1,0 +1,39 @@
+
+ <div class="page-heading"><div><h1>Collezione</h1><p class="subtle">{{status}}</p></div><div class="toolbar m-0"><button
+      class="btn btn-primary"
+      [disabled]="!ui.auth()"
+      (click)="ui.open('Aggiungi alla collezione',searchTpl)">+ Aggiungi carta</button><button class="btn btn-secondary" [disabled]="pending||refreshing||!rows.length" (click)="refreshCards()">Aggiorna dati carte</button><button class="btn btn-secondary" [disabled]="!ui.auth()" (click)="importExport($event)">Importa/esporta ▾</button><button class="btn btn-secondary" (click)="openRanking()">Esplora comandanti</button></div></div>
+ @if(!ui.auth()){<div class="alert alert-info py-2">Modalità ospite: tutte le carte sono ricercate online su Scryfall, non nella collezione personale. Accedi per gestire le tue carte.</div>}<div class="toolbar"><input
+    class="form-control grow"
+    [placeholder]="ui.auth()?'Cerca nella collezione':'Cerca su Scryfall · t:creature c:R'"
+    [(ngModel)]="query"
+    (keydown.enter)="load()"><button class="btn btn-primary" [disabled]="pending" (click)="load()">Cerca</button><select
+    class="form-select compact"
+    [ngModel]="view"
+    (ngModelChange)="view=$event;ui.saveView('collection',$event)">@for(v of views;track v){<option>{{v}}</option>}</select></div>
+ @if(rows.length){<div class="panel list-value-bar"><div><small>Valore lista caricata · Cardmarket</small><strong>{{value.amount}} @if(value.partial){<small>(parziale)</small>}</strong></div><div><small>{{value.quoted | number}} / {{value.copies | number}} {{ui.auth()?'copie':'carte'}} quotate · {{rows.length | number}} risultati</small>@if(next!==null){<small>Altri risultati disponibili</small>}@if(ui.auth()){<small>Stima: prezzo di catalogo × copie possedute</small>}</div></div>}
+ <studio-cards
+  [rows]="rows"
+  [showRefresh]="false"
+  [columns]="columns"
+  [view]="view"
+  (pick)="ui.detail($event)"
+  (details)="lots($event)"
+  (menu)="menu($event)"></studio-cards>
+ @if(next!==null||loadingAll){<div class="toolbar mt-2"><button class="btn btn-secondary" [disabled]="pending||refreshing" (click)="load(true)">Altri risultati</button>@if(loadingAll){<button class="btn btn-secondary" (click)="stopAll()">Interrompi</button>}@else{<button
+            class="btn btn-primary"
+            [disabled]="pending||refreshing||(!ui.auth()&&!activeQuery)"
+            (click)="loadAll()">Carica tutto</button>@if(!ui.auth()&&!activeQuery){<small class="text-secondary">Per caricare tutti i risultati online, inserisci un filtro di ricerca.</small>}}</div>}
+ <ng-template #searchTpl><studio-search mode="collection" (saved)="load()"></studio-search></ng-template>
+ <ng-template #importTpl><studio-import mode="collection" (saved)="load()"></studio-import></ng-template>
+ <ng-template #lotTpl let-e><button class="btn btn-secondary mb-2" (click)="ui.detail(e)">Dettagli carta</button>@for(l of e.lots;track l.id){<div class="panel toolbar"><span class="grow">{{l.details.set}} {{l.details.collector}} · {{l.details.foil}}</span><input type="number" min="0" class="form-control qty" [(ngModel)]="l.quantity"><button class="btn btn-primary" (click)="saveLot(l)">Salva</button></div>}</ng-template>
+ <ng-template #rankingTpl><div class="toolbar"><input class="form-control grow" placeholder="Nome" [(ngModel)]="rankQ" (keydown.enter)="rank()"><label><input class="form-check-input" type="checkbox" [(ngModel)]="rankOwned" [disabled]="!ui.auth()"> Solo collezione</label><button class="btn btn-primary" (click)="rank()">Cerca</button><select
+      class="form-select compact"
+      [ngModel]="rankView"
+      (ngModelChange)="rankView=$event;ui.saveView('ranking',$event)">@for(v of views;track v){<option>{{v}}</option>}</select></div><p class="text-secondary">{{rankStatus}}</p><studio-cards
+    [rows]="rankRows"
+    [view]="rankView"
+    [columns]="rankCols"
+    (pick)="ui.detail($event)"
+    (details)="ui.detail($event)"
+    (menu)="rankMenu($event)"></studio-cards>@if(rankNext!==null){<button class="btn btn-secondary" (click)="rank(true)">Altri risultati</button>}</ng-template>

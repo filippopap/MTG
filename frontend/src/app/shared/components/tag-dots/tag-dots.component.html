@@ -1,0 +1,6 @@
+<span class="role-dots">@for(tag of tags;track tag){<span
+      class="role-dot"
+      [attr.title]="tag"
+      [attr.aria-label]="tag"
+      tabindex="0"
+      (mouseenter)="ui.preview.set(null)"><span class="role-tooltip">{{tag}}</span></span>}</span>

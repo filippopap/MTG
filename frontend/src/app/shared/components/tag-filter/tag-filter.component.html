@@ -1,0 +1,7 @@
+
+ <details class="role-filter-menu"><summary class="btn btn-secondary btn-sm">Etichette @if(value.labels.length){({{value.labels.length}} · {{value.mode}})} ▾</summary><div class="role-filter-panel">
+ <div class="toolbar"><label class="small"><input type="radio" [name]="radioName" [checked]="value.mode==='OR'" (change)="mode('OR')"> OR</label><label class="small"><input type="radio" [name]="radioName" [checked]="value.mode==='AND'" (change)="mode('AND')"> AND</label><button class="btn btn-sm btn-secondary ms-auto" (click)="clear()">Azzera</button></div>
+ <input class="form-control form-control-sm" placeholder="Cerca etichetta" [(ngModel)]="query">
+ <div class="role-filter-options">@for(t of visible;track t){<label><input type="checkbox" class="form-check-input" [checked]="value.labels.includes(t)" (change)="toggle(t)"> {{t}}</label>}@empty{<small class="text-secondary">Nessuna etichetta</small>}</div>
+ <small class="text-secondary">{{value.mode==='AND'?'Tutte le etichette selezionate':'Almeno una delle etichette selezionate'}}</small>@if(loadedOnly){<small class="text-secondary d-block">Risultati caricati</small>}
+ </div></details>

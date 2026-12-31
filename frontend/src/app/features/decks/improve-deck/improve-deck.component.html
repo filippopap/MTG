@@ -1,0 +1,36 @@
+
+ <p class="small text-secondary">Scambi valutati sul mazzo reale: qualità delle carte, risorse, interazione, chiusure, sinergia e comandante. Le terre sono escluse dai tagli.</p>
+ <div class="toolbar"><label>Sorgente<select class="form-select" [(ngModel)]="source" [disabled]="pending" (ngModelChange)="reset()"><option>Sideboard</option><option>Maybeboard</option>@if(ui.auth()){<option>Collezione</option>}</select></label><button class="btn btn-primary" [disabled]="pending" (click)="calculate()">Analizza scambi</button></div>
+ @if(pending){<p class="text-secondary" role="status">Valutazione in corso…</p>}
+ @if(result){
+ <div class="toolbar swap-summary"><strong>Main · Power locale {{result.base}}</strong>@if(ui.deck()?.analysis?.power_provisional){<span class="power-provisional">Provvisorio</span>}<small class="text-secondary">Le anteprime stimano il mazzo modificato; combo da riconfermare.</small><span>{{remaining}} proposte · {{selected.size}} selezionate</span><span class="swap-legend-add">+ Aggiunte</span><span class="swap-legend-cut">− Tagli</span><select class="form-select compact ms-auto" aria-label="Vista anteprima mazzo" [(ngModel)]="view">@for(v of views;track v){<option>{{v}}</option>}</select></div>
+ @if(result.scanned<result.available){<p class="small text-secondary">Scansione limitata a {{result.scanned}} carte per non sovraccaricare il server.</p>}
+ <div class="panel batch-swap-controls">
+ <div class="toolbar"><button class="btn btn-secondary" [disabled]="pending||!remaining" (click)="acceptAll()">Accetta tutti</button><button class="btn btn-secondary" [disabled]="pending||!remaining" (click)="rejectAll()">Rifiuta tutti</button><button class="btn btn-secondary" [disabled]="pending||!selected.size" (click)="clearSelection()">Deseleziona tutti</button>@if(rejected.size){<button class="btn btn-secondary" [disabled]="pending" (click)="restore()">Ripristina rifiutati</button>}</div>
+ <div class="batch-score-grid"><div><small>Power Level</small><strong>{{result.baseline.value}} → {{selected.size?(simulation?.after?.value??'…'):result.baseline.value}}</strong>@if(simulation){<span [class.text-success]="simulation.delta>0" [class.text-warning]="simulation.delta<=0">{{simulation.delta>0?'+':''}}{{simulation.delta}}</span>}</div><div><small>Sinergia /10</small><strong>{{result.baseline.synergy}} → {{selected.size?(simulation?.after?.synergy??'…'):result.baseline.synergy}}</strong></div><div><small>Saltness /10</small><strong>{{result.baseline.saltness}} → {{selected.size?(simulation?.after?.saltness??'…'):result.baseline.saltness}}</strong></div></div>
+ @if(previewLoading){<small role="status" class="text-secondary">Simulazione complessiva in corso…</small>}@if(previewError){<small class="text-warning">{{previewError}}</small>}@if(simulation&&!simulation.improves){<small class="text-warning">La combinazione non aumenta il Power locale: seleziona un altro insieme di scambi.</small>}
+ <div class="toolbar"><button
+          class="btn btn-primary ms-auto"
+          [disabled]="pending||previewLoading||!simulation?.improves||!selected.size"
+          (click)="apply()">Conferma {{selected.size}} scambi</button></div>
+ </div>
+ @if(result.protected_combo_cards||result.edhrec_affinity_available){<p class="small text-secondary">@if(result.protected_combo_cards){ {{result.protected_combo_cards}} carte protette da combo complete note. }@if(result.edhrec_affinity_available){Affinità EDHREC del comandante utilizzata a parità di incremento locale (cache).}</p>}
+ @if(!remaining){<p>Nessun altro scambio suggerito.</p>}
+ @if(selectedSwap;as r){<div class="panel swap-explanation" aria-live="polite"><div class="toolbar"><strong class="swap-legend-add">+ {{r.add.name}}</strong><strong class="swap-legend-cut">− {{r.cut.name}}</strong><b>Singolo: {{r.before}} → {{r.after}} (+{{r.delta}})</b><button class="btn btn-primary btn-sm ms-auto" [disabled]="pending" (click)="toggle(r)">{{selected.has(r.add.id)?'Deseleziona':'Seleziona'}}</button><button class="btn btn-secondary btn-sm" [disabled]="pending" (click)="reject(r)">Scarta proposta</button></div><p>{{r.cut_reason}}</p></div>}
+ <div class="compact-groups swap-deck-preview" [class.compact-mode]="view==='Elenco compatto'">@for(g of groups;track g.label){<div class="deck-card-group" [class.long-group]="!g.label||g.rows.length>25">@if(g.label){<div class="group-head"><strong>{{g.label}}</strong><span>{{summary(g.rows)}}</span></div>}<studio-cards
+            [showQuantityBadge]="true"
+            [rows]="g.rows"
+            [navigationRows]="allRows"
+            [columns]="result.preview.columns"
+            [view]="view"
+            [compactSingle]="true"
+            [contextEnabled]="false"
+            [showRefresh]="false"
+            [swapPreview]="true"
+            [swapBusy]="pending"
+            [selected]="selectedId"
+            (pick)="pick($event)"
+            (details)="ui.detail($event)"
+            (swapAction)="act($event)"></studio-cards></div>}</div>
+ }
+ <p class="small text-secondary">Il risultato è ricalcolato sull'intera selezione, non sommando gli incrementi singoli. Nessuna modifica fino alla conferma; i tagli vanno nella sorgente selezionata (Maybeboard per Collezione).</p>

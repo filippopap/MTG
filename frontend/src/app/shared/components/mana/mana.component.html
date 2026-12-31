@@ -1,0 +1,1 @@
+<span class="mana" [attr.aria-label]="identity?'Identità '+value:'Mana '+value">@for(p of symbols;track $index){@if(p==='/'){<span class="mana-divider">/</span>}@else{<span class="mana-pip" [ngClass]="'mana-'+p">{{p}}</span>}}</span>

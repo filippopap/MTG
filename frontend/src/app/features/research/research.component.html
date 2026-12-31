@@ -1,0 +1,42 @@
+
+<div class="page-heading"><div><h1>Ricerca carte</h1><p class="subtle">Catalogo Scryfall e utilizzo in Commander da EDHREC</p></div></div>
+<form class="toolbar" (ngSubmit)="search()"><input
+    class="form-control grow"
+    placeholder="Nome carta o ricerca Scryfall · t:creature o:flying"
+    [(ngModel)]="q"
+    name="query"
+    aria-label="Cerca carte"><select class="form-select compact" name="order" [(ngModel)]="order" aria-label="Ordina ricerca"><option value="edhrec">Popolarità EDHREC</option><option value="name">Nome</option></select><button class="btn btn-primary" [disabled]="searching">Cerca</button></form>
+<div class="toolbar"><select
+    class="form-select compact"
+    [(ngModel)]="view"
+    (ngModelChange)="ui.saveView('card_research',$event)"
+    aria-label="Vista carte">@for(v of views;track v){<option>{{v}}</option>}</select>@if(next!==null){<button class="btn btn-secondary" (click)="search(true)" [disabled]="searching">Altri risultati</button>}</div>
+@if(searching){<p class="text-secondary">Ricerca carte in corso…</p>}
+<div class="research-split"><section class="research-list">@if(searched){<div class="research-results"><studio-cards
+            [rows]="results"
+            [view]="view"
+            [columns]="searchCols"
+            [selected]="selected?.card?.id||''"
+            (pick)="open($event)"
+            (details)="showDetails($event)"
+            (menu)="menu($event)"></studio-cards></div>}</section>
+@if(selected;as e){<section
+        class="panel research-card independent-detail"
+        [class.detail-expanded]="detailsExpanded"
+        id="research-card-detail"><div class="detail-panel-heading"><h4>Dettagli e ruling</h4><button
+            class="btn btn-sm btn-secondary"
+            (click)="detailsExpanded=!detailsExpanded"
+            [attr.aria-expanded]="detailsExpanded">{{detailsExpanded?'↙ Riduci':'↗ Espandi'}}</button></div><div class="page-heading"><div><h2>{{e.card.name}}</h2><studio-mana [value]="e.card.colors" [identity]="true"></studio-mana></div><div class="toolbar">@if(ui.canCollect(e.card)){<button class="btn btn-primary" (click)="ui.addToCollection(e)">+ Aggiungi alla collezione</button>}@if(canCommand(e.card)){<button class="btn btn-primary" (click)="ui.openTypical([e.card])">Mazzo tipico</button>}<button class="btn btn-secondary" (click)="open(e,true)" [disabled]="loading">Aggiorna</button>@if(data?.url){<a class="btn btn-secondary" [href]="data.url" target="_blank" rel="noopener noreferrer">Apri EDHREC ↗</a>}</div></div>
+ <div class="research-detail"><studio-details [entry]="e" [sequence]="detailSequence" (navigateEntry)="open($event,false,true)"></studio-details><div><h3>Informazioni</h3><div class="stat-line"><span>Rarità</span><b>{{e.card.rarity||'—'}}</b></div><div class="stat-line"><span>Set</span><b>{{e.card.set_name||e.card.set||'—'}}</b></div><div class="stat-line"><span>Rank EDHREC</span><b>{{e.card.edhrec_rank??'—'}}</b></div><div class="stat-line"><span>Mazzi EDHREC</span><b>{{data?.stats?.num_decks==null?'—':(data.stats.num_decks|number)}}</b></div><div class="stat-line"><span>Salt score</span><b>{{data?.stats?.salt==null?'—':(data.stats.salt|number:'1.2-2')}}</b></div><div class="stat-line"><span>Stampa</span><b>{{e.card.set}} · {{e.card.collector||'—'}}</b></div>@if(e.card.artist){<div class="stat-line"><span>Artista</span><b>{{e.card.artist}}</b></div>}@if(e.card.pt){<div class="stat-line"><span>Forza / Costituzione</span><b>{{e.card.pt}}</b></div>}@if(e.card.loyalty!=null){<div class="stat-line"><span>Loyalty</span><b>{{e.card.loyalty}}</b></div>}@if(e.card.keywords?.length){<div class="stat-line"><span>Parole chiave</span><b>{{e.card.keywords.join(' · ')}}</b></div>}<h4 class="mt-3">Legalità</h4><div class="legality-grid">@for(l of (e.card.legalities||{})|keyvalue;track l.key){<span class="legality" [class.legal]="l.value==='legal'">{{l.key}} · {{l.value}}</span>}</div></div></div>
+ <div class="toolbar mt-3"><button class="btn" [ngClass]="tab==='commanders'?'btn-primary':'btn-secondary'" (click)="tab='commanders'">Commander suggeriti</button><button class="btn" [ngClass]="tab==='similar'?'btn-primary':'btn-secondary'" (click)="tab='similar'">Carte simili</button><button class="btn" [ngClass]="tab==='languages'?'btn-primary':'btn-secondary'" (click)="tab='languages'">Nomi in altre lingue</button></div>
+ @if(loading){<div class="loading-panel">Caricamento EDHREC e stampe multilingue…</div>}
+ @else if(data){<p class="text-secondary small">{{data.source}}</p>@for(w of data.warnings;track w){<p class="text-warning">{{w}}</p>}
+ @if(tab==='languages'){@if(!data.languages.length){<p class="empty-state">Nomi localizzati non disponibili.</p>}@else{<div class="language-grid">@for(l of data.languages;track l.code){<div class="stat-line"><span>{{l.language}}</span><b>{{l.names.join(' · ')}}</b></div>}</div><p class="small text-secondary">Sono mostrate soltanto le traduzioni presenti nelle stampe Scryfall.</p>}}
+ @else{<studio-cards
+              [rows]="data[tab]"
+              [view]="view"
+              [columns]="tab==='commanders'?commanderCols:searchCols"
+              (pick)="open($event)"
+              (details)="showDetails($event)"
+              (menu)="menu($event)"></studio-cards>}}
+</section>}@else{<aside class="panel research-card"><p class="text-secondary">Seleziona una carta.</p></aside>}</div>

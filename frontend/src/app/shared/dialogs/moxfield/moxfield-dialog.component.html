@@ -1,0 +1,18 @@
+
+ <label class="form-label w-100">URL del mazzo Moxfield<input
+    class="form-control"
+    type="url"
+    [(ngModel)]="url"
+    placeholder="https://moxfield.com/decks/…"
+    [disabled]="pending"></label>
+ <button class="btn btn-primary" [disabled]="pending||!url.trim()" (click)="fetch()">Carica lista da URL</button>
+ <p class="small text-secondary mt-2">Se l'API non è disponibile o non autorizzata, esporta la lista testuale da Moxfield e incollala qui sotto. Il mazzo verrà creato come copia indipendente.</p>
+ @if(message){<p [class.text-danger]="failed" [class.accent]="!failed" role="status">{{message}}</p>}
+ <div class="row g-2"><label class="col-md-8">Nome mazzo<input class="form-control" [(ngModel)]="name" maxlength="150" [disabled]="pending"></label><label class="col-md-4">Formato<select class="form-select" [(ngModel)]="format" [disabled]="pending">@for(f of formats;track f){<option>{{f}}</option>}</select></label></div>
+ <label class="form-label w-100 mt-2">Lista importata / export testuale<textarea
+    class="form-control import-text"
+    [(ngModel)]="list"
+    [disabled]="pending"
+    placeholder="Commander&#10;1 Nome comandante&#10;Main&#10;1 Sol Ring"></textarea></label>
+ @if(ui.auth()){<label><input class="form-check-input" type="checkbox" [(ngModel)]="publicDeck" [disabled]="pending"> Rendi pubblico</label>}@else{<p class="small text-secondary">Come ospite il nuovo mazzo appartiene alla Community.</p>}
+ <div class="sticky-dialog-footer"><button class="btn btn-primary" [disabled]="pending||!name.trim()||!list.trim()" (click)="create()">Crea mazzo</button>@if(pending){<span class="text-secondary">Operazione in corso…</span>}</div>

@@ -1,0 +1,1 @@
+<div class="status-line" [class.busy]="ui.busy()>0"><span>@if(ui.busy()){<span class="spinner-border spinner-border-sm me-2"></span>Caricamento in corso…}@else{Pronto}</span><span class="text-secondary">{{ui.auth()?'Database condiviso':ui.guests()?'Modalità ospite · Community':'Accesso riservato'}}</span></div>

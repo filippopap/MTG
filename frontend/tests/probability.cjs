@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const ts=require('typescript');
-const source=fs.readFileSync(path.join(__dirname,'../src/app/probability.ts'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../src/app/shared/utils/probability.ts'),'utf8');
 const mod={exports:{}};
 vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:mod.exports});
 const {distribution}=mod.exports;

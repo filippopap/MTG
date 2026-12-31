@@ -1,0 +1,11 @@
+<div [studioContext]="false" studioHold (holdAction)="hold()">
+ @if(src&&!failed){<img
+        [src]="src"
+        [alt]="card?.name||'Carta'"
+        loading="lazy"
+        decoding="async"
+        draggable="false"
+        (error)="fail()">}
+ @else{<div class="art-placeholder"><span>{{card?.name||'Carta'}}</span><small>Immagine non disponibile</small></div>}
+ @if(card?.game_changer===true||quantity>1){<span class="art-side-badges">@if(card?.game_changer===true){<span class="gc-overlay" title="Game Changer" aria-label="Game Changer">⚡</span>}@if(quantity>1){<span class="quantity-overlay" [attr.aria-label]="quantity+' copie'" [title]="quantity+' copie'">x{{quantity}}</span>}</span>}
+</div>

@@ -1,0 +1,8 @@
+
+ <div class="studio-chart" [class.chart-vertical]="vertical" role="group" [attr.aria-label]="label">
+ @for(r of rows;track r.label){<div class="chart-column" [attr.aria-label]="r.label+': '+r.value"><span class="chart-label">{{r.label}}</span><div class="chart-track"><div
+          class="chart-fill"
+          [style.height.%]="vertical?100*r.value/max:null"
+          [style.width.%]="vertical?100:100*r.value/max"
+          [style.background]="r.color||'var(--accent)'"></div></div><b>{{r.value}}</b></div>}
+ </div>

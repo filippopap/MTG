@@ -1,0 +1,24 @@
+ @for(d of ui.dialogs();track d;let i=$index){<div class="dialog-backdrop" [hidden]="i!==ui.dialogs().length-1" (click)="ui.close()"><section
+      class="studio-dialog"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="d.title"
+      (click)="$event.stopPropagation()"><header><div><h2>{{d.title}}</h2><button class="link-button small" (click)="ui.navigate('dashboard')">MTG Deck Studio · Dashboard</button></div><button class="btn btn-secondary close-dialog" (click)="ui.close()" aria-label="Chiudi">×</button></header><div class="dialog-body">
+ @switch(d.kind){@case('template'){<ng-container *ngTemplateOutlet="d.template!;context:{$implicit:d.data}"></ng-container>}@case('detail'){<studio-details [entry]="d.data" [sequence]="d.sequence||[]" (navigateEntry)="ui.switchDetail(d,$event)"></studio-details>}@case('form'){<form (ngSubmit)="submit(d)" class="form-stack">
+ @for(f of d.fields;track f.key){@if(f.type==='checkbox'){<label class="form-check"><input class="form-check-input" type="checkbox" [(ngModel)]="d.data[f.key]" [name]="f.key"> {{f.label}}</label>}@else{<label class="form-label">{{f.label}}@switch(f.type){@case('select'){<select class="form-select" [(ngModel)]="d.data[f.key]" [name]="f.key">@for(v of f.values;track v){<option>{{v}}</option>}</select>}@case('password'){<input
+              class="form-control"
+              type="password"
+              [attr.autocomplete]="f.autocomplete||'new-password'"
+              maxlength="256"
+              [(ngModel)]="d.data[f.key]"
+              [name]="f.key"
+              required>}@case('textarea'){<textarea class="form-control" rows="12" [(ngModel)]="d.data[f.key]" [name]="f.key"></textarea>}@case('number'){<input
+              class="form-control"
+              type="number"
+              [min]="f.min??null"
+              [max]="f.max??null"
+              [(ngModel)]="d.data[f.key]"
+              [name]="f.key"
+              required>}@default{<input class="form-control" type="text" [(ngModel)]="d.data[f.key]" [name]="f.key" [required]="f.key!=='pt'">}}</label>}}
+ <div class="sticky-dialog-footer"><button type="button" class="btn btn-secondary" (click)="ui.close()">Annulla</button><button class="btn btn-primary" [disabled]="formPending">{{d.submitLabel}}</button></div></form>}}
+ </div></section></div>}

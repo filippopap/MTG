@@ -1,0 +1,65 @@
+import { CommonModule } from '@angular/common';
+import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { VIEWS } from '@core/config/studio.constants';
+import { Studio } from '@core/services/studio.service';
+import { Cards } from '@shared/components/card-list/card-list.component';
+import { params } from '@shared/utils/http-utils';
+@Component({ selector: 'studio-search', standalone: true, imports: [CommonModule, FormsModule, Cards], templateUrl: './search-dialog.component.html' })
+export class SearchDialog {
+    ngOnInit() { this.ui.run(async () => { this.view = await this.ui.getView("search_" + this.mode, this.view); }); }
+    @Input()
+    mode = 'deck';
+    @Input()
+    zone = 'Mazzo';
+    @Output()
+    saved = new EventEmitter<void>();
+    ui = inject(Studio);
+    query = '';
+    online = true;
+    owned = false;
+    view = 'Griglia dettagliata';
+    views = VIEWS;
+    columns = ['#0', 'Nome', 'Tipo', 'Possedute', 'Cardmarket €', 'Game Changer'];
+    rows: any[] = [];
+    selected: any;
+    qty = 1;
+    status = 'Inserisci una ricerca';
+    next: number | null = null;
+    pending = false;
+    seq = 0;
+    search(append = false) { const seq = ++this.seq; this.pending = true; this.status = this.ui.auth() ? 'Caricamento carte…' : 'Caricamento carte da Scryfall…'; if (!append) {
+        this.rows = [];
+        this.selected = null;
+    } this.ui.run(async () => { try {
+        const r = await this.ui.api('/search' + params({ q: this.query, online: this.online, owned: this.owned, page: append ? this.next : 0, ...(this.mode === 'deck' ? { deck_id: this.ui.deck().id, zone: this.zone } : {}) }));
+        if (seq !== this.seq)
+            return;
+        this.rows = [...this.rows, ...r.cards];
+        this.next = r.next;
+        this.status = this.rows.length + ' risultati';
+    }
+    catch (e: any) {
+        this.status = e.message;
+        throw e;
+    }
+    finally {
+        if (seq === this.seq)
+            this.pending = false;
+    } }); }
+    add(e: any) { this.ui.run(async () => { if (!Number.isInteger(this.qty) || this.qty < 1)
+        throw Error('Quantità non valida'); this.pending = true; try {
+        if (this.mode === 'deck') {
+            const d = this.ui.deck(), old = d.entries.find(x => x.zone === this.zone && x.card.id === e.card.id)?.quantity || 0;
+            this.ui.deck.set(await this.ui.api('/decks/' + d.id + '/entries', 'PUT', { card_id: e.card.id, zone: this.zone, quantity: old + this.qty, collection_only: this.owned }));
+        }
+        else
+            await this.ui.api('/collection', 'POST', { card_id: e.card.id, quantity: this.qty });
+        this.saved.emit();
+        this.ui.toast('Carta aggiunta');
+    }
+    finally {
+        this.pending = false;
+    } }); }
+    menu(x: any) { this.selected = x.entry; this.ui.context(x.event, x.entry.card.name, [{ label: 'Dettagli e ruling', run: () => this.ui.detail(x.entry) }, { label: 'Aggiungi ' + this.qty + ' copia/e', run: () => this.add(x.entry) }]); }
+}

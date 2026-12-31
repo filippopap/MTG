@@ -1,0 +1,5 @@
+
+ <div class="page-heading"><h1>Dashboard</h1></div>
+ <div class="overview-grid">
+ @for(t of tiles;track t.page){<button class="overview-tile" [attr.aria-label]="'Apri '+t.title" (click)="open(t.page)"><span class="overview-icon" aria-hidden="true">{{t.icon}}</span><span class="overview-copy"><strong>{{t.title}}</strong><small>{{t.description}}</small></span><span class="overview-arrow" aria-hidden="true">›</span></button>}
+ </div>

@@ -1,1 +1,38 @@
-{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","useDefineForClassFields":false,"experimentalDecorators":true,"strict":true,"noImplicitAny":false,"skipLibCheck":true,"lib":["ES2022","DOM"],"outDir":"./out-tsc"},"angularCompilerOptions":{"strictTemplates":true},"files":["src/main.ts"]}
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "useDefineForClassFields": false,
+    "experimentalDecorators": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "outDir": "./out-tsc",
+    "baseUrl": ".",
+    "paths": {
+      "@core/*": [
+        "src/app/core/*"
+      ],
+      "@shared/*": [
+        "src/app/shared/*"
+      ],
+      "@features/*": [
+        "src/app/features/*"
+      ],
+      "@layout/*": [
+        "src/app/layout/*"
+      ]
+    }
+  },
+  "angularCompilerOptions": {
+    "strictTemplates": true
+  },
+  "files": [
+    "src/main.ts"
+  ]
+}

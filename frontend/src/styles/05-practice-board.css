@@ -1,0 +1,129 @@
+/* Compact public opponent boards keep the active player's existing board central. */
+.ghost-setup{max-width:680px;margin:12px auto;display:grid;gap:12px}.ghost-setup .form-label{margin:0}.ghost-setup .btn{justify-self:start}
+.ghost-boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:7px;margin:8px 0;max-height:34vh;overflow:auto;scrollbar-width:thin}
+.ghost-board{min-width:0;background:#1a2934;border:1px solid #415667;border-radius:6px;padding:7px}
+.ghost-header{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.ghost-header strong{flex:1;font-size:13px;overflow-wrap:anywhere;min-width:105px}.ghost-header .btn{padding:2px 6px;min-height:26px;font-size:11px}
+.ghost-counts{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:4px 0}
+.ghost-field{display:flex;gap:5px;overflow-x:auto;min-width:0;scrollbar-width:thin}.ghost-lane{flex:1 0 70px;min-width:0;background:#142b31;border-radius:4px;padding:4px}.ghost-lane small{display:block;color:var(--muted);white-space:nowrap;font-size:10px}.ghost-cards{display:flex;gap:4px;overflow-x:auto;min-height:26px;align-items:flex-start;scrollbar-width:thin}.ghost-card{position:relative;flex:0 0 56px;width:56px;font-size:10px;min-width:0}.ghost-card.ghost-tapped studio-art{transform:rotate(90deg) scale(.72)}.ghost-counter{display:block;background:#254b4d;color:#eef5fc;padding:1px;font-size:9px;white-space:normal}.ghost-card .tap-badge{font-size:8px;top:1px;left:1px;padding:1px 2px}
+.expanded .ghost-boards{flex:none;max-height:23vh;margin:4px 0}.expanded .ghost-card{width:39px;flex-basis:39px}.expanded .ghost-header strong{font-size:11px}.expanded .ghost-board{padding:4px}
+@media(max-width:899px){.ghost-boards{grid-template-columns:1fr;max-height:30vh}.ghost-field{min-width:0}.ghost-card{width:48px;flex-basis:48px}.expanded .ghost-boards{max-height:20vh}}
+
+/* Universal battlefield: stable discrete cells, independently selectable fan stacks. */
+.board{grid-template-areas:"battlefield battlefield battlefield battlefield battlefield battlefield battlefield battlefield battlefield command command command" "battlefield battlefield battlefield battlefield battlefield battlefield battlefield battlefield battlefield piles piles piles" "hand hand hand hand hand hand hand hand hand hand hand hand"}
+.battlefield{grid-area:battlefield;min-width:0;min-height:0}.battle-grid-scroll{overflow:auto;flex:1;min-height:0;max-height:58vh;overscroll-behavior:contain}
+.battle-grid{display:grid;grid-template-columns:repeat(8,var(--card-width));gap:7px;padding:8px;align-items:stretch;width:max-content;min-width:100%}
+.battle-grid-cell{position:relative;min-height:calc(var(--card-width)*1.4 + 30px + max(0,var(--stack-depth) - 1)*25px + var(--counter-depth,0)*24px);border:1px dashed #3e6466;border-radius:4px;background:#1a3b3d;overflow:visible}
+.battle-grid-cell.occupied{background:#13292e;border-style:solid}.grid-piece{position:absolute;left:0;right:0;width:100%;margin:0;border:1px solid #456274;background:#162631;box-shadow:0 2px 6px #0007}.grid-piece.selected{border:2px solid var(--accent)}
+.grid-card-title{height:24px;width:100%;border:0;background:#27434b;color:#f1f6fc;font-size:11px;line-height:1;text-align:left;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;padding:3px 4px;display:block}.grid-card-title span{color:var(--accent)}
+.grid-piece .counter-row{position:relative;margin:0;font-size:10px;min-height:20px}.grid-piece .counter-row button{min-height:20px}
+.ghost-grid-scroll{overflow:auto;max-height:125px;scrollbar-width:thin}.ghost-battle-grid{display:grid;grid-template-columns:repeat(8,52px);gap:3px;width:max-content;min-width:100%;padding:2px;align-items:stretch}.ghost-grid-cell{position:relative;min-height:calc(80px + max(0,var(--stack-depth) - 1)*18px);background:#152e34;border:1px dashed #35525a;border-radius:3px}.ghost-grid-cell>.ghost-card{position:absolute;width:50px;left:0;background:#263743}.ghost-card-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9px;height:18px;padding:2px;color:var(--ink)}.ghost-command{display:flex;align-items:center;gap:4px;margin-top:3px}.ghost-command .ghost-card{width:37px;flex-basis:37px}.ghost-command small{color:var(--muted)}
+.expanded .board{grid-template-rows:minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr)}.expanded .battle-grid-scroll{max-height:none;min-height:0}.expanded .battlefield{min-height:0}
+@media(max-width:899px){.board{grid-template-areas:"battlefield battlefield battlefield battlefield command command" "battlefield battlefield battlefield battlefield piles piles" "hand hand hand hand hand hand"}.expanded .board{grid-template-rows:minmax(0,1fr) minmax(0,1fr) minmax(0,.75fr)}.battle-grid-scroll{max-height:45vh}}
+@media(max-width:575px){.board{grid-template-areas:"battlefield battlefield" "command piles" "hand hand"}.battle-grid-scroll{max-height:43vh}.expanded .board{grid-template-rows:minmax(0,1.3fr) minmax(0,.7fr) minmax(0,.8fr)}}
+/* v4.17: a continuous surface, rather than a matrix of card-sized cells. */
+.turn-colored{border-radius:8px;padding:8px;border:1px solid #ffffff25}
+.turn-board{background:var(--seat-color);border-radius:7px;padding:5px}
+.turn-board .battlefield,.turn-board .hand,.turn-board .command,.turn-board .pile{background:var(--seat-color)}
+.free-canvas,.ghost-free-canvas{position:relative;background-image:radial-gradient(circle,#ffffff14 .65px,transparent .8px),linear-gradient(#ffffff09 1px,transparent 1px),linear-gradient(90deg,#ffffff09 1px,transparent 1px);background-size:5px 5px,50px 50px,50px 50px;width:100%;min-height:100%}
+.free-canvas .free-piece{position:absolute;right:auto;width:var(--card-width);cursor:grab}
+.free-piece.attached-piece{border-color:#e0bb70;cursor:default}
+.ghost-free-canvas{min-width:100%;min-height:90px;background-size:5px 5px,50px 50px,50px 50px}
+.ghost-free-canvas .ghost-card{position:absolute;width:50px;left:auto;top:auto;background:#243545}
+.ghost-free-canvas .attached-piece{outline:1px solid #e0bb70}
+.empty-canvas-label{display:block;color:#a8bfc7;padding:12px;pointer-events:none}
+.battle-grid-scroll{min-height:180px}
+.expanded .battle-grid-scroll{min-height:0}
+/* TAP rotates the same portrait bitmap, without scaling or cropping. */
+.free-canvas .free-piece{--portrait-width:var(--card-width);--portrait-height:calc(var(--portrait-width)/.716);width:var(--portrait-width);max-width:none}
+.free-canvas .free-piece.tapped{width:var(--portrait-height);max-width:none}
+.free-canvas .free-piece .piece-art{width:var(--portrait-width);height:var(--portrait-height);aspect-ratio:auto}
+.free-canvas .free-piece.tapped .piece-art{width:var(--portrait-height);height:var(--portrait-width);aspect-ratio:auto}
+.free-canvas .free-piece .piece-art studio-art{width:var(--portrait-width);height:var(--portrait-height)}
+.free-canvas .free-piece.tapped .piece-art studio-art{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center}
+.ghost-free-canvas .ghost-card{--ghost-w:50px;--ghost-h:calc(var(--ghost-w)/.716);width:var(--ghost-w)}
+.ghost-free-canvas .ghost-card.ghost-tapped{width:var(--ghost-h)}
+.ghost-portrait{display:block;position:relative;width:var(--ghost-w);height:var(--ghost-h);overflow:hidden}
+.ghost-tapped .ghost-portrait{width:var(--ghost-h);height:var(--ghost-w)}
+.ghost-free-canvas .ghost-card .ghost-portrait studio-art{width:var(--ghost-w);height:var(--ghost-h)}
+.ghost-free-canvas .ghost-tapped .ghost-portrait studio-art{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center}
+.ghost-free-canvas .ghost-card .tap-badge{top:18px}
+.ghost-setup-slot{border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}.ghost-commander-results{display:flex;flex-wrap:wrap;gap:4px;max-height:160px;overflow:auto}
+.ghost-board .ghost-counts,.ghost-board .ghost-command small{color:#e0e6ea}.ghost-board .link-button{color:#d4fff0}
+
+.shortcut-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}.shortcut-list>div{display:flex;align-items:center;gap:8px}.shortcut-list kbd{background:#324756;border:1px solid #536a7b;border-radius:4px;padding:4px 7px;min-width:36px;text-align:center}
+/* Canvas titles are optional overlays rather than additional layout rows. */
+.free-canvas .grid-card-title{position:absolute;top:2px;left:2px;width:calc(100% - 4px);height:22px;z-index:3;border-radius:4px 4px 0 0;background:#142633dd;font-size:11px;text-shadow:0 1px 2px #000}
+.ghost-free-canvas .ghost-card-title{position:absolute;top:0;left:0;right:0;width:100%;height:17px;z-index:3;background:#142633df;border-radius:3px 3px 0 0;text-shadow:0 1px 2px #000}
+.free-canvas .tap-badge,.ghost-free-canvas .ghost-card .tap-badge{top:auto;bottom:2px;left:2px;z-index:2}
+.ownership-badge{position:absolute;right:2px;bottom:2px;max-width:95%;z-index:2;color:#fff;border:1px solid #ffffff72;padding:2px 4px;border-radius:3px;font-size:10px;font-weight:650;line-height:1.15;pointer-events:none}
+.ghost-free-canvas .ownership-badge{font-size:8px;padding:1px 2px}
+.free-piece.foreign-owned,.ghost-card.foreign-owned{outline:2px solid #dbb878;outline-offset:0}
+/* v4.20: compact selected-card controls, preserve board space */
+studio-practice[hidden]{display:none!important}
+.submenu-arrow{float:right;color:var(--accent);font-size:19px;line-height:1}
+.selected-card-panel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#202e3d;border:1px solid #4d7677;border-radius:6px;padding:7px 10px;margin:6px 0}
+.selected-thumbnail{width:37px;flex:none}.selected-card-info{display:flex;flex-direction:column;flex:1;min-width:110px}.selected-card-info small{color:var(--muted);font-size:11px}
+.selection-chip{position:absolute;bottom:5px;right:5px;border:1px solid #80daca;border-radius:5px;background:#152f33eb;color:#ccfff4;font-weight:700;z-index:3;padding:3px 7px;line-height:1.3}
+.hand .lane-head{align-items:center;gap:8px}.hand .lane-head .btn{min-height:26px;padding:3px 8px;font-size:11px}.hand .lane-head .btn[aria-pressed=true]{background:#356e63;color:white}
+.library-stack{position:relative;background:transparent;border:0;box-shadow:none;padding:0 10% 12% 0;isolation:isolate}
+.library-stack::before,.library-stack::after,.library-card-face{position:absolute;content:"";inset:0 10% 9% 0;border-radius:6px;border:2px solid #8099a9;background:#15242f;box-shadow:0 1px 5px #000b}
+.library-stack::before{transform:translate(10%,10%);z-index:-2}.library-stack::after{transform:translate(5%,5%);z-index:-1;background:#263b47}
+.library-card-face{display:grid;place-items:center;background:radial-gradient(ellipse at center,#476964 0%,#283e43 40%,#14242e 75%);border:3px double #b2c5bd;overflow:hidden}
+.library-card-face::before{content:"";position:absolute;inset:8%;border:1px solid #8eaca4;border-radius:48%;box-shadow:inset 0 0 12px #0009}
+.library-emblem{display:grid;place-items:center;color:#e1c88e;font-size:clamp(17px,3vw,44px);text-shadow:0 2px 6px #0009}
+.library-card-lines{position:absolute;bottom:12%;width:35%;height:3px;border-top:1px solid #b2c5bd;border-bottom:1px solid #b2c5bd}
+[data-card-hold]{-webkit-touch-callout:none;user-select:none}
+.practice-toolbar .btn[aria-pressed=true]{border-color:#79d5c1;background:#356e63;color:#e9fff9}
+.expanded .selected-card-panel{flex:none;padding:4px;margin:3px 0}
+.expanded .selected-thumbnail{width:24px}.expanded .selected-card-panel .btn{min-height:26px;padding:3px 5px;font-size:10px}
+.copy-badge{position:absolute;right:4px;bottom:4px;background:#215b64ed;color:#d9ffff;border:1px solid #a1dcda;font-size:10px;padding:2px 4px;border-radius:4px;pointer-events:none}
+/* v4.21 — no action dots below piles, compact multi-select toolbar */
+.multi-hand-tools{display:inline-flex;align-items:center;gap:4px;padding:3px 5px;border:1px solid #568c88;border-radius:5px;background:#1a3e40;flex-wrap:wrap}
+.multi-hand-tools strong{color:var(--accent);font-size:11px;white-space:nowrap}
+.multi-hand-tools .btn{min-height:28px;padding:4px 6px;font-size:11px}
+.saved-game-list{display:flex;flex-direction:column;gap:8px}
+.saved-game-row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;padding:12px;background:#233242;border:1px solid var(--line);border-radius:6px}
+.saved-game-row .grow{min-width:170px}.saved-game-row strong{display:block;color:var(--accent);overflow-wrap:anywhere}
+
+/* v4.22: selection shares the toolbar; public piles have no scrollable surfaces. */
+.practice-toolbar .selected-card-panel{flex:1 1 270px;min-width:0;max-width:100%;margin:0;padding:2px 4px;gap:4px;flex-wrap:nowrap}
+.practice-toolbar .selected-thumbnail{width:19px;flex:none}
+.practice-toolbar .selected-card-info{flex:1 1 auto;min-width:0;overflow:hidden;line-height:1.15}
+.practice-toolbar .selected-card-info strong,.practice-toolbar .selected-card-info small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.practice-toolbar .selected-card-info strong{font-size:11px}
+.practice-toolbar .selected-card-info small{font-size:10px}
+.practice-toolbar .selected-card-panel .btn{min-height:26px;padding:3px 5px;font-size:10px;flex:none}
+.expanded .practice-toolbar .selected-card-panel{flex:1 0 270px;min-height:28px}
+.turn-board .piles{align-self:start;min-height:0;overflow:hidden;gap:4px}
+.turn-board .pile{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;padding:4px;min-height:0;overflow:hidden}
+.turn-board .pile h4{flex:none;margin:0;font-size:10px;line-height:1.15}
+.turn-board .pile-button{flex:none;width:min(100%,82px);max-width:100%;margin:0 auto;aspect-ratio:.716}
+.turn-board .pile-button studio-art,.turn-board .pile-button studio-art img,.turn-board .pile-button .art-placeholder{width:100%;height:100%;object-fit:contain}
+.turn-board .pile-button .card-back,.turn-board .pile-button .empty-pile{width:100%;height:100%;box-shadow:none}
+.turn-board .library-emblem{font-size:clamp(12px,2vw,25px)}
+.expanded .turn-board .piles{height:100%;max-height:154px;align-self:end;container-type:size}
+.expanded .turn-board .pile{gap:2px;padding:3px;container-type:size}
+.expanded .turn-board .pile-button{width:min(100%,82px,max(0px,calc((100cqh - 27px)*.716)));max-width:100%}
+@media(min-width:576px){.expanded .turn-board{grid-template-rows:minmax(0,1.3fr) minmax(0,min(154px,32%)) minmax(0,.85fr)}}
+@media(max-width:575px){.practice-toolbar .selected-card-panel{flex-basis:100%}.expanded .practice-toolbar .selected-card-panel{flex:0 0 270px}.turn-board .pile{padding:2px;gap:2px}.turn-board .pile h4{font-size:9px}.turn-board .pile-button{width:min(100%,55px)}.expanded .turn-board .pile-button{width:min(100%,55px,max(0px,calc((100cqh - 25px)*.716)))}}
+
+/* v4.23: one persistent, fixed-height slot for either selection mode. */
+.practice-toolbar{--practice-control-height:34px}
+.practice-toolbar>.btn,.practice-toolbar .zoom-tools>.btn{height:var(--practice-control-height);min-height:var(--practice-control-height)}
+.practice-toolbar .selection-slot{display:flex;align-items:center;flex:1 0 320px;min-width:0;max-width:100%;height:var(--practice-control-height);min-height:var(--practice-control-height);max-height:var(--practice-control-height);overflow:hidden}
+.practice-toolbar .selection-slot .selected-card-panel,.practice-toolbar .selection-slot .multi-hand-tools{height:100%;min-height:0;max-height:100%;width:100%;flex:1 1 0;margin:0;padding:1px 3px;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.practice-toolbar .selection-slot .selected-card-panel::-webkit-scrollbar,.practice-toolbar .selection-slot .multi-hand-tools::-webkit-scrollbar{display:none}
+.practice-toolbar .selection-slot .selected-thumbnail{width:calc((var(--practice-control-height) - 6px)*.716);flex:none}
+.practice-toolbar .selection-slot .selected-card-info{min-width:24px;line-height:1.05}
+.practice-toolbar .selection-slot .btn{flex:none;height:calc(var(--practice-control-height) - 6px);min-height:0;padding:2px 5px;font-size:10px;line-height:1.1}
+.practice-toolbar .selection-slot .multi-hand-tools strong{flex:none}
+.expanded .practice-toolbar{--practice-control-height:28px}
+.expanded .practice-toolbar .selection-slot{flex:1 0 320px;max-width:none}
+@media(max-width:575px){.practice-toolbar{--practice-control-height:33px}.practice-toolbar .selection-slot{flex:1 0 100%}.expanded .practice-toolbar .selection-slot{flex:1 0 320px}}
+
+/* v4.24: touch pointer drag starts on the first contact, not a second tap. */
+@media(any-pointer:coarse){studio-practice [data-drag-uid][draggable="true"],studio-practice [data-drag-uid][draggable="true"] .piece-art,studio-practice [data-drag-uid][draggable="true"] .grid-card-title{touch-action:none;user-select:none;-webkit-touch-callout:none}}
+.touch-drag-preview{position:fixed!important;z-index:3000!important;pointer-events:none!important;opacity:.85;box-shadow:0 6px 18px #0009!important;overflow:hidden;border-radius:5px}
+.touch-drag-preview studio-art{height:100%;width:100%}.touch-drag-source{opacity:.45}
+.deck-history{display:grid;gap:6px}
+

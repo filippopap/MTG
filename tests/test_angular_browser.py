@@ -9,6 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from werkzeug.serving import make_server
 from PIL import Image,ImageDraw
 from core.catalog import DB
+from core.version import VERSION
 from services.deck_power import parse_combos
 from tests.test_collection import legal
 from webapp.server import create_app,credential
@@ -48,7 +49,7 @@ def main():
                 guest=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 guest.goto(url);expect(guest.get_by_role("button",name="Tavolo di prova",exact=True)).to_be_visible();guest.get_by_role("button",name="Collezione",exact=True).click();expect(guest.get_by_text("Modalità ospite:",exact=False)).to_be_visible();guest.get_by_role("button",name="Tavolo di prova",exact=True).click();expect(guest.get_by_text("Scegli il mazzo da provare")).to_be_visible();guest.close()
                 login(desktop)
-                expect(desktop.locator(".app-version")).to_have_text("v4.44.0")
+                expect(desktop.locator(".app-version")).to_have_text("v"+VERSION)
                 desktop.get_by_role("button",name="Utente · admin",exact=False).click()
                 dialog=desktop.get_by_role("dialog")
                 expect(dialog.locator('input[type="password"]')).to_have_count(3)

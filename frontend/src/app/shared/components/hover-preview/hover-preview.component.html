@@ -1,0 +1,1 @@
+@if(ui.preview();as p){<div class="hover-preview" [style.left.px]="previewX(p.x)" [style.top.px]="previewY(p.y,!!p.reason)"><studio-art [card]="p.card"></studio-art><strong>{{p.card.name}}</strong><studio-mana [value]="p.card.mana"></studio-mana>@if(p.reason){<p class="swap-hover-reason">{{p.reason}}</p>}</div>}

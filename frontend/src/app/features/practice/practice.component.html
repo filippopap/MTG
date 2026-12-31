@@ -1,0 +1,217 @@
+
+ @if(game;as g){
+ @if(!ui.expanded()){<div class="page-heading practice-heading"><div><div class="breadcrumb-line"><button class="link-button" (click)="returnToSource()">{{source?.name||g.deck_name}}</button> / Tavolo di prova</div><h1>Tavolo di prova</h1><p class="accent">{{g.turn?'Turno '+g.turn+' · '+g.phase:'Mano iniziale'}} · {{g.deck_format}}</p></div><div class="toolbar m-0"><button class="btn btn-primary" [disabled]="pending" (click)="saveGame()">Salva partita</button><button class="btn btn-secondary" [disabled]="pending" (click)="showSaves()">Partite salvate</button><button class="btn btn-secondary" (click)="retryImages()">Ricarica immagini</button><button class="btn btn-secondary" (click)="refreshCatalog()">Aggiorna dati carte</button><button class="btn btn-secondary" (click)="ui.open('Registro',logTpl)">Registro</button><button class="btn btn-secondary" (click)="openCompare(compareTpl)">Compare</button><button class="btn btn-secondary" (click)="reset()">Ricomincia</button><button class="btn btn-secondary" (click)="chooseDeck()">Cambia mazzo</button></div></div>}
+ @if(!g.configured){
+ <section class="panel ghost-setup"><h2>Configura il tavolo</h2><p class="text-secondary">Scegli fino a 3 avversari. I Ghost sono controllati manualmente a rotazione.</p>
+ <label class="form-label">Numero di Ghost <select class="form-select compact" [ngModel]="ghostCount" (ngModelChange)="setGhostCount($event)">@for(n of [0,1,2,3];track n){<option [ngValue]="n">{{n}}</option>}</select></label>
+ @for(id of ghostDeckIds;track $index;let i=$index){<div class="ghost-setup-slot"><label class="form-label">Ghost {{i+1}} · origine<select class="form-select" [(ngModel)]="ghostModes[i]"><option value="saved">Mazzo salvato</option><option value="typical">Mazzo tipico EDHREC</option></select></label>
+ @if(ghostModes[i]==='saved'){<label class="form-label">Mazzo<select class="form-select" [(ngModel)]="ghostDeckIds[i]"><option [ngValue]="0">Seleziona mazzo</option>@for(d of ghostChoices;track d.id){<option [ngValue]="d.id">{{d.name}} · {{d.format}}</option>}</select></label>}@else{
+ <div class="toolbar"><input
+              class="form-control grow"
+              placeholder="Cerca comandante"
+              [(ngModel)]="ghostQueries[i]"
+              (keydown.enter)="searchGhost(i)"><button class="btn btn-secondary" [disabled]="ghostSearching[i]" (click)="searchGhost(i)">Cerca</button></div>
+ <div class="toolbar">@for(c of ghostCommanders[i];track c.id){<button class="btn btn-sm btn-primary" (click)="removeGhostCommander(i,c.id)">{{c.name}} ×</button>}</div>
+ <div class="ghost-commander-results">@for(c of ghostResults[i];track c.id){<button
+              class="btn btn-sm btn-secondary"
+              [disabled]="ghostCommanders[i].some(matchId(c.id))||ghostCommanders[i].length>=2"
+              (click)="pickGhostCommander(i,c)">{{c.name}}</button>}</div>
+ <small>Seleziona uno o due comandanti compatibili.</small>}</div>}
+ <button class="btn btn-primary" [disabled]="pending||!ghostReady()" (click)="configureGhosts()">{{pending?'Preparazione mazzi…':'Prepara mani iniziali'}}</button>@if(ui.expanded()){<button class="btn btn-secondary" [disabled]="pending" (click)="saveGame()">Salva partita</button><button class="btn btn-secondary" [disabled]="pending" (click)="showSaves()">Partite salvate</button><button class="btn btn-secondary" (click)="toggleExpanded()">Esci da esteso</button>}</section>
+ }@else{
+ <div
+          class="life-strip turn-colored"
+          (click)="clearBlank($event)"
+          [style.background-color]="seatColor(g.active_index)"><div class="life-widget"><div class="life"><span>{{g.active_label}} · {{g.deck_name}}</span><strong>{{g.player_life}} <small>PV</small></strong><button class="btn btn-secondary" [disabled]="!g.turn" (click)="act('life',{target:'Tu',number:-1})">−</button><button class="btn btn-secondary" [disabled]="!g.turn" (click)="act('life',{target:'Tu',number:1})">+</button><button class="btn btn-secondary" [disabled]="!g.turn" (click)="life('Tu')">±</button></div></div><div class="text-secondary small">@if(ui.expanded()){ {{g.opening?'Mano iniziale':'Turno '+g.turn+' · '+g.phase}} · }Grimorio {{g.library}} · Terre giocate {{g.land_plays}} · Mano {{g.zones.Mano.length}} · Mulligan {{g.mulligans}} @for(cd of g.active_commander_damage;track cd.from+cd.commander){<span> · {{cd.from}} {{cd.commander}}: {{cd.damage}} danni comandante</span>}</div>@if(ui.expanded()){<button class="btn btn-secondary" [disabled]="pending" (click)="saveGame()">Salva partita</button><button class="btn btn-secondary" [disabled]="pending" (click)="showSaves()">Partite salvate</button><button class="btn btn-primary expand-toggle" (click)="toggleExpanded()">Esci da esteso</button>}</div>
+ @if(g.opponents.length){<div class="ghost-boards" (click)="clearBlank($event)">@for(o of g.opponents;track o.id){<section class="ghost-board" [style.background-color]="seatColor(+o.id.slice(1))"><div class="ghost-header"><strong>{{o.label}} · {{o.deck_name}}</strong><span>{{o.life}} PV</span><button class="btn btn-sm btn-secondary" [disabled]="!g.turn" (click)="act('life',{target:o.id,number:-1})">−</button><button class="btn btn-sm btn-secondary" [disabled]="!g.turn" (click)="act('life',{target:o.id,number:1})">+</button><button class="btn btn-sm btn-secondary" [disabled]="!g.turn" (click)="life(o.id,o.label)">±</button></div><div class="ghost-counts"><button class="link-button" (click)="opponentZoneMenu($event,o,'Mano')">Mano {{o.hand}}</button><button class="link-button" (click)="opponentZoneMenu($event,o,'Biblioteca')">Grimorio {{o.library}}</button><button class="link-button" (click)="publicZone(o,'Cimitero')">Cimitero {{o.grave}}</button><button class="link-button" (click)="publicZone(o,'Esilio')">Esilio {{o.exile}}</button>@for(cd of o.commander_damage;track cd.from+cd.commander){<span>{{cd.from}} · {{cd.commander}} {{cd.damage}}</span>}</div>
+ <div class="ghost-grid-scroll"><div
+              class="ghost-free-canvas"
+              [style.width.px]="canvasWidth(+o.id.slice(1),true)"
+              [style.height.px]="canvasHeight(+o.id.slice(1),true)"
+              [style.background-color]="seatColor(+o.id.slice(1))">@for(p of displayed(+o.id.slice(1));track p.uid){<button
+              class="ghost-card art-button"
+              [attr.data-drag-uid]="p.uid"
+              [style.left.px]="p.visualX*.32"
+              [style.top.px]="p.visualY*.32+p.visualOffset*18"
+              [class.ghost-tapped]="p.tapped"
+              [class.attached-piece]="p.attached_to"
+              [class.foreign-owned]="isStolen(p)"
+              [attr.draggable]="p.owner!==g.active_index"
+              (dragstart)="dragOpponent($event,p)"
+              (dragend)="dragUid=null"
+              studioContext
+              studioHold
+              (holdAction)="publicDetail(p)"
+              (contextAction)="fieldMenu($event,p)"
+              (click)="fieldMenu($event,p)"
+              [attr.aria-label]="p.card.name"
+              [attr.title]="cardTooltip(p)">@if(g.options.show_card_names){<span class="ghost-card-title">{{p.card.name}}</span>}<span class="ghost-portrait"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art></span>@if(isStolen(p)){<span class="ownership-badge" [style.background-color]="seatColor(p.owner_index)">{{p.owner_index===0?'Tu':'G'+p.owner_index}}</span>}@if(p.tapped){<span class="tap-badge">TAP</span>}@for(c of p.counters|keyvalue;track c.key){<span class="ghost-counter">{{c.key}} {{c.value}}</span>}</button>}@empty{<span class="empty-canvas-label">Campo vuoto</span>}</div></div>
+ <div class="ghost-command"><small>Comando</small>@for(p of o.zones.Comando;track p.uid){<button
+              class="ghost-card art-button"
+              studioContext
+              studioHold
+              (holdAction)="publicDetail(p)"
+              (contextAction)="publicMenu($event,o,p,'Comando')"
+              (click)="publicMenu($event,o,p,'Comando')"
+              [attr.aria-label]="p.card.name"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art></button>}@empty{<span class="text-secondary small">—</span>}</div></section>}</div>}
+ <div class="practice-toolbar toolbar" (click)="clearBlank($event)"><button class="btn btn-secondary" [disabled]="g.turn>0||pending" (click)="selected=[];act('mulligan')">Mulligan</button><button class="btn btn-primary" [disabled]="g.turn>0||pending" (click)="keep()">Tieni mano</button><button class="btn btn-primary" [disabled]="!g.turn||pending" (click)="act('turn')">Prossimo turno{{g.players>1?' · '+g.next_label:''}} ▶</button>
+ @for(cmd of commands;track cmd.label){<button class="btn btn-secondary" [disabled]="(!g.turn&&cmd.label!=='Dado')||pending" (click)="cmd.run()">{{cmd.label}}</button>}
+ <div class="selection-slot">@if(g.turn&&handSelection.length>1){<div class="multi-hand-tools"><strong>{{handSelection.length}} selezionate</strong><button
+              class="btn btn-secondary"
+              [disabled]="pending"
+              (click)="randomLibrary(false)"
+              title="Metti le carte selezionate in cima in ordine casuale">Cima random</button><button
+              class="btn btn-secondary"
+              [disabled]="pending"
+              (click)="randomLibrary(true)"
+              title="Metti le carte selezionate in fondo in ordine casuale">Fondo random</button><button class="btn btn-secondary" (click)="selected=[]" aria-label="Deseleziona tutte">×</button></div>}@if(selectedPiece;as p){@if(handSelection.length<=1){<div class="selected-card-panel"><div class="selected-thumbnail"><studio-art [card]="p.card" [pieceUid]="p.uid" [face]="faces[p.uid]||0"></studio-art></div><div class="selected-card-info" [attr.title]="p.card.name+' · '+zone(p)+' · '+p.card.type"><strong>{{p.card.name}}</strong><small>{{zone(p)}} · {{p.card.type}}</small></div><button class="btn btn-sm btn-secondary" (click)="publicDetail(p)">Dettagli e ruling</button><button class="btn btn-sm btn-secondary" (click)="cardMenu($event,p)">Azioni ⋯</button>@if(g.options.show_actions&&g.turn){@if(zone(p)==='Campo'){<button class="btn btn-sm btn-secondary" (click)="act('tap',{uid:p.uid})">TAP / STAP</button>}@else if(zone(p)==='Mano'||zone(p)==='Comando'){<button class="btn btn-sm btn-primary" (click)="quick(p)">Gioca</button>}}<button class="btn btn-sm btn-secondary" (click)="selected=[]" aria-label="Deseleziona carta">×</button></div>}}</div><div class="zoom-tools"><button class="btn btn-secondary" (click)="changeFieldWidth(-10)" aria-label="Riduci carte campo">−</button><button class="btn btn-secondary" (click)="fieldSizeDialog()">Campo: {{battlefieldWidth||'Auto'}} @if(battlefieldWidth){px}</button><button class="btn btn-secondary" (click)="changeFieldWidth(10)" aria-label="Ingrandisci carte campo">+</button><button
+              class="btn btn-secondary"
+              (click)="act('options',{options:{show_card_names:!g.options.show_card_names}})"
+              [attr.aria-pressed]="g.options.show_card_names">Nomi: {{g.options.show_card_names?'Sì':'No'}}</button><button class="btn btn-secondary" (click)="shortcuts()">Tasti</button>@if(!ui.expanded()){<span class="small text-secondary">{{zoom===0?'Auto':zoom+' px'}}</span><button class="btn btn-secondary" (click)="changeZoom(-1)">−</button><button class="btn btn-secondary" (click)="changeZoom(1)">+</button><button class="btn btn-secondary" (click)="zoom=0;saveDisplay()">Adatta</button>}<button class="btn btn-secondary" (click)="options()">Opzioni</button>@if(!ui.expanded()){<button class="btn btn-primary expand-toggle" (click)="toggleExpanded()">Estendi schermo</button>}</div></div>
+ @if(!g.turn&&g.bottom_due){<div class="alert alert-info py-2">Seleziona {{g.bottom_due}} carte da mettere in fondo ({{selected.length}} selezionate). Per selezionare più carte usa CTRL + click o attiva CTRL persistente.</div>}
+ <div
+          class="board turn-board"
+          (click)="clearBlank($event)"
+          [style.--seat-color]="seatColor(g.active_index)"
+          [style.--card-width]="zoom&&!ui.expanded()?zoom+'px':null">
+ <section class="battle-lane battlefield" [style.--card-width]="battlefieldWidth?battlefieldWidth+'px':null"><div class="lane-head"><strong>Campo di battaglia · {{g.active_label}}</strong><span>Snap 5 px</span></div><div class="battle-grid-scroll"><div
+              class="free-canvas"
+              [style.min-width.px]="canvasWidth(g.active_index)"
+              [style.height.px]="canvasHeight(g.active_index)"
+              (dragover)="allowDrop($event)"
+              (drop)="dropCanvas($event)">
+ @for(p of displayed(g.active_index);track p.uid){<div
+              class="piece grid-piece free-piece"
+              [attr.data-drag-uid]="p.uid"
+              [style.left.px]="p.visualX"
+              [style.top.px]="p.visualY+p.visualOffset*25"
+              [class.selected]="selected.includes(p.uid)"
+              [class.tapped]="p.tapped"
+              [class.attached-piece]="p.attached_to"
+              [class.foreign-owned]="isStolen(p)"
+              [attr.title]="cardTooltip(p)"
+              [attr.draggable]="p.owner===g.active_index&&!p.attached_to"
+              (dragstart)="drag($event,p)"
+              (dragend)="dragUid=null">@if(g.options.show_card_names){<button
+              class="grid-card-title"
+              studioContext
+              studioHold
+              (holdAction)="publicDetail(p)"
+              (click)="fieldMenu($event,p)"
+              (contextAction)="fieldMenu($event,p)"
+              [attr.aria-label]="'Azioni '+p.card.name">{{p.card.name}} @if(p.attached_to){<span>↳</span>}@else if(p.grid_group){<span>⛓</span>}</button>}<button
+              class="piece-art art-button"
+              studioContext
+              studioHold
+              (holdAction)="publicDetail(p)"
+              (contextAction)="fieldMenu($event,p)"
+              (click)="p.owner===g.active_index?select(p):fieldMenu($event,p)"
+              (dblclick)="p.owner===g.active_index?quick(p):act('opponent_tap',{uid:p.uid})"
+              [attr.aria-label]="p.card.name"><studio-art [card]="p.card" [pieceUid]="p.uid" [face]="faces[p.uid]||0" [version]="artVersion"></studio-art>@if(isStolen(p)){<span class="ownership-badge" [style.background-color]="seatColor(p.owner_index)">Prop. {{ownerLabel(p.owner_index)}}</span>}@if(p.tapped){<span class="tap-badge">TAP</span>}@if(p.card.copy_of){<span class="copy-badge">Copia</span>}@if(p.commander&&p.casts){<span class="cast-badge">+{{p.casts*2}}</span>}</button><studio-piece-counters
+              [counters]="p.counters"
+              (counterChange)="act(p.owner===g.active_index?'counter':'opponent_counter',{uid:p.uid,name:$event.name,number:$event.number})"></studio-piece-counters></div>}@empty{<span class="empty-canvas-label">Trascina le carte sul campo</span>}
+ </div></div></section>
+ <section
+            class="battle-lane command"
+            data-drop-zone="Comando"
+            (dragover)="allowDrop($event)"
+            (drop)="drop($event,'Comando')"><ng-container *ngTemplateOutlet="laneTpl;context:{$implicit:'Zona di comando',items:g.zones.Comando}"></ng-container></section>
+ <section class="piles">
+ <div
+              class="pile"
+              data-drop-zone="Biblioteca"
+              (dragover)="allowDrop($event)"
+              (drop)="drop($event,'Biblioteca')"><h4>Biblioteca <span>{{g.library}}</span></h4><button
+              class="pile-button"
+              studioContext
+              (contextAction)="libraryMenu($event)"
+              (click)="g.library?act('draw'):clearSelection()"
+              [disabled]="!g.turn||pending"
+              aria-label="Pesca dalla biblioteca"><div class="card-back library-stack" aria-hidden="true"><div class="library-card-face"><span class="library-emblem">✦</span><span class="library-card-lines"></span></div></div></button></div>
+ @for(z of ['Cimitero','Esilio'];track z){<div class="pile" [attr.data-drop-zone]="z" (dragover)="allowDrop($event)" (drop)="drop($event,z)"><h4>{{z}} <span>{{g.zones[z].length}}</span></h4><button
+              class="pile-button"
+              studioContext
+              studioHold
+              (holdAction)="pileMenu($event,z)"
+              (contextAction)="pileMenu($event,z)"
+              (click)="g.zones[z].length?browse(z):clearSelection()">@if(g.zones[z].length){<studio-art [card]="g.zones[z].at(-1).card" [pieceUid]="g.zones[z].at(-1).uid"></studio-art>}@else{<div class="empty-pile">Vuota</div>}</button></div>}
+ </section>
+ <section
+            class="battle-lane hand"
+            data-drop-zone="Mano"
+            (dragover)="allowDrop($event)"
+            (drop)="drop($event,'Mano')"><ng-container *ngTemplateOutlet="laneTpl;context:{$implicit:'Mano',items:g.zones.Mano}"></ng-container></section>
+ </div>
+ @if(g.options.show_mana&&!ui.expanded()){<div class="toolbar panel mt-2"><strong>Mana</strong>@for(m of g.mana|keyvalue;track m.key){<div class="mana-control"><button class="btn btn-secondary" (click)="act('mana',{target:m.key,number:-1})">−</button><span class="mana-pip" [ngClass]="'mana-'+m.key">{{m.key}}</span><strong>{{m.value}}</strong><button class="btn btn-secondary" (click)="act('mana',{target:m.key,number:1})">+</button></div>}</div>}
+ @if(!ui.expanded()){<p class="text-secondary small mt-2">Doppio click: gioca e impila copie identiche / TAP · trascina liberamente sul campo (5 px) · CTRL + click: seleziona più carte dalla mano · menu carta: raggruppa, assegna e interagisci.</p>}
+ }
+ <ng-template #shortcutsTpl><div class="shortcut-list">@for(pair of keyHelp;track pair[0]){<div><kbd>{{pair[0]}}</kbd><span>{{pair[1]}}</span></div>}</div><button class="btn btn-primary mt-2" (click)="ui.close()">Chiudi</button></ng-template>
+ <ng-template #publicTpl><div class="art-grid">@for(p of publicItems;track p.uid){<button
+            class="art-button"
+            (click)="publicMenu($event,publicOwner,p,publicZoneName)"
+            studioContext
+            studioHold
+            (holdAction)="publicDetail(p)"
+            (contextAction)="publicMenu($event,publicOwner,p,publicZoneName)"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art><span>{{p.card.name}}</span></button>}@empty{<p>Zona vuota.</p>}</div></ng-template>
+ <ng-template #laneTpl let-name let-items="items"><div class="lane-head"><strong>{{name}}</strong><span>{{items.length}}</span></div><div class="lane-cards">@for(p of items;track p.uid){<div
+            class="piece"
+            [attr.data-drag-uid]="p.uid"
+            [class.selected]="selected.includes(p.uid)"
+            [class.tapped]="p.tapped"
+            draggable="true"
+            (dragstart)="drag($event,p)"
+            (dragend)="dragUid=null"><button
+              class="piece-art art-button"
+              studioContext
+              studioHold
+              (holdAction)="publicDetail(p)"
+              (contextAction)="cardMenu($event,p)"
+              (click)="select(p,$event)"
+              (dblclick)="$event.ctrlKey?null:quick(p)"
+              [attr.aria-label]="p.card.name">
+ <studio-art [card]="p.card" [pieceUid]="p.uid" [face]="faces[p.uid]||0" [version]="artVersion"></studio-art>@if(p.tapped){<span class="tap-badge">TAP</span>}@if(p.commander&&p.casts){<span class="cast-badge">+{{p.casts*2}}</span>}</button>
+ @if(selected.includes(p.uid)){<button class="selection-chip" (click)="cardMenu($event,p)" [attr.aria-label]="'Azioni '+p.card.name">✓ · ⋯</button>}
+ <studio-piece-counters
+              [counters]="p.counters"
+              (counterChange)="act('counter',{uid:p.uid,name:$event.name,number:$event.number})"></studio-piece-counters>
+ @if(p.token&&p.card.art_status==='unavailable'){<button class="btn btn-sm btn-secondary" (click)="act('retry_token',{uid:p.uid})">Ricarica</button>}</div>}
+ @if(!items.length){<div class="lane-empty">Trascina le carte qui</div>}</div></ng-template>
+ <ng-template #logTpl><div class="log-list">@for(l of g.log;track $index){<p>{{l}}</p>}</div></ng-template>
+ <ng-template #compareTpl let-source><studio-compare [source]="source"></studio-compare></ng-template>
+ <ng-template #browseTpl><div class="toolbar"><input class="form-control grow" placeholder="Filtra carte" [(ngModel)]="browseQ"><button class="btn btn-secondary" (click)="act('shuffle');ui.close()">Mescola</button></div><div class="art-grid">@for(p of filteredBrowse;track p.uid){<div class="art-tile"><button
+              class="art-button"
+              studioContext
+              studioHold
+              (holdAction)="publicDetail(p)"
+              (click)="cardMenu($event,p)"
+              (contextAction)="cardMenu($event,p)"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art></button></div>}</div></ng-template>
+ <ng-template #diceTpl><h3>{{game.last_roll||'Scegli un dado'}}</h3><div class="toolbar">@for(s of sides;track s){<button class="btn btn-secondary" (click)="act('roll',{sides:s})">{{s===2?'Testa / Croce':'D'+s}}</button>}</div><div class="toolbar"><label>Facce personalizzate<input type="number" class="form-control" min="2" max="1000000" [(ngModel)]="customSides"></label><button class="btn btn-primary" (click)="act('roll',{sides:customSides})">Lancia</button></div></ng-template>
+ <ng-template #tokensTpl><p class="text-secondary">Pedine riconosciute nella carta</p>@for(s of tokenSpecs;track $index){<div class="panel toolbar"><div class="grow"><strong>{{s.name}} {{s.pt}}</strong><small class="d-block">{{s.type}}</small></div><button class="btn btn-primary" (click)="related(s,$index)">Crea</button></div>}@if(!tokenSpecs.length){<p>Nessuna pedina riconosciuta.</p><button class="btn btn-secondary" (click)="token()">Crea manualmente</button>}</ng-template>
+ }@else{<div class="page-heading"><h1>Tavolo di prova</h1><button class="btn btn-primary" [disabled]="pending" (click)="showSaves()">Partite salvate</button></div><div class="panel"><h3>Scegli il mazzo da provare</h3><div class="zone-tabs">@if(ui.auth()){<button [class.active]="choice==='personal'" (click)="choice='personal'">I miei mazzi</button>}<button [class.active]="choice==='public'" (click)="choice='public'">Mazzi pubblici</button><button [class.active]="choice==='common'" (click)="choice='common'">Mazzi Community</button><button [class.active]="choice==='typical'" (click)="choice='typical'">Mazzi tipici</button></div>
+ @if(choice==='typical'){<div class="toolbar"><input
+              class="form-control grow"
+              placeholder="Cerca comandante"
+              [(ngModel)]="commanderQ"
+              (keydown.enter)="searchCommanders()"><label><input type="checkbox" class="form-check-input" [(ngModel)]="commanderOnline" [disabled]="!ui.auth()"> Online</label><button class="btn btn-primary" (click)="searchCommanders()">Cerca</button><select
+              class="form-select compact"
+              [ngModel]="pickerView"
+              (ngModelChange)="pickerView=$event;ui.saveView('practice_picker',$event)">@for(v of views;track v){<option>{{v}}</option>}</select></div><studio-cards
+            [rows]="commanderRows"
+            [view]="pickerView"
+            [columns]="['Nome','Identità','Tipo']"
+            (pick)="pickCommander($event.card)"
+            (details)="ui.detail($event)"
+            (menu)="pickCommander($event.entry.card)"></studio-cards><div class="toolbar">@for(c of chosenCommanders;track c.id){<span class="commander-label">{{c.name}}</span>}<button class="btn btn-secondary" (click)="chosenCommanders=[]">Azzera</button><button
+              class="btn btn-primary"
+              [disabled]="!chosenCommanders.length||pending"
+              (click)="startTypical(chosenCommanders.map(commanderId))">Prova mazzo tipico</button></div>}
+ @else{@for(d of choices;track d.id){<div class="toolbar panel"><strong class="grow">{{d.name}}</strong><span>{{d.format}} · {{d.cards}} carte</span><button class="btn btn-primary" [disabled]="pending" (click)="startDeck(d.id)">Prova</button></div>}@if(!choices.length){<p class="empty-state">Nessun mazzo disponibile.</p>}}
+ @if(pending){<div class="loading-panel"><span class="spinner-border spinner-border-sm"></span> Preparazione tavolo di prova…</div>}</div>}
+ <ng-template #savedTpl>
+ <p class="text-secondary small">@if(guestSaves){In modalità ospite i salvataggi appartengono a questo browser. Per accedervi da altri dispositivi, usa un account prima di iniziare la partita.} @else{I salvataggi sono privati e accessibili con il tuo account anche dopo un riavvio del server.}</p>
+ <div class="saved-game-list">@for(s of savedGames;track s.id){<article class="saved-game-row"><div class="grow"><strong>{{s.name}}</strong><div class="text-secondary small">{{s.deck_names.join(' · ')}}</div><div class="text-secondary small">{{s.opening?'Mano iniziale':'Turno '+s.turn+' · '+s.phase}} · {{s.active_label}} · {{s.updated|date:'dd/MM/yyyy HH:mm'}}</div></div><div class="toolbar m-0"><button class="btn btn-primary" [disabled]="pending" (click)="resumeGame(s)">Riprendi</button><button
+            class="btn btn-secondary"
+            [disabled]="pending"
+            (click)="deleteSaved(s)"
+            [attr.aria-label]="'Elimina '+s.name">Elimina</button></div></article>}@empty{<p class="empty-state">Nessuna partita salvata.</p>}</div>
+ </ng-template>

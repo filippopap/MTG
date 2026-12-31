@@ -1,0 +1,11 @@
+
+ <section class="card-tag-editor"><h4>Etichette</h4><div class="role-chips">@for(tag of tags;track tag){<span class="role-chip" [title]="auto.includes(tag)?'Automatica':'Manuale'">{{tag}} @if(ui.auth()){<button type="button" [disabled]="busy" (click)="remove(tag)" [attr.aria-label]="'Rimuovi '+tag">×</button>}</span>}@empty{<small class="text-secondary">Nessuna etichetta</small>}</div>
+ @if(ui.auth()){<div class="toolbar mt-2"><input
+          class="form-control grow"
+          list="role-label-options"
+          placeholder="Scegli o scrivi un'etichetta"
+          [(ngModel)]="draft"
+          (keydown.enter)="add()"><datalist id="role-label-options">@for(t of available;track t){<option [value]="t"></option>}</datalist><button class="btn btn-sm btn-secondary" [disabled]="busy||!draft.trim()" (click)="add()">+ Etichetta</button><button class="btn btn-sm btn-secondary" [disabled]="busy" (click)="save(auto)">Ripristina automatiche</button></div>}@else{<small class="text-secondary">Accedi per modificare le etichette.</small>}
+ <button type="button" class="btn btn-sm btn-secondary mt-2" (click)="showHistory=!showHistory">{{showHistory?'Nascondi storico':'Storico etichette'}}</button>
+ @if(showHistory){<div class="tag-history">@for(h of history;track h.id){<p><small>{{h.created|date:'dd/MM/yy HH:mm'}} · {{h.actor}}</small><br>{{parse(h.before_tags)}} → {{parse(h.after_tags)}}</p>}@empty{<p class="text-secondary">Nessuna modifica manuale.</p>}</div>}
+ </section>

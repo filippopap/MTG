@@ -1,0 +1,15 @@
+
+ <div class="deck-advanced">
+ <label>Carte nel grimorio<input class="form-control" type="number" min="1" max="10000" [(ngModel)]="size"></label>
+ <label>Carte desiderate nel grimorio<input class="form-control" type="number" min="0" [(ngModel)]="targets"></label>
+ <label>Carte in mano iniziale<input class="form-control" type="number" min="0" [(ngModel)]="hand"></label>
+ <label>Turni di pesca<input class="form-control" type="number" min="0" [(ngModel)]="turns"></label>
+ <label>Pesche per turno<input class="form-control" type="number" min="0" [(ngModel)]="perTurn"></label>
+ <label>Pesche extra<input class="form-control" type="number" min="0" [(ngModel)]="extra"></label>
+ <label>Numero desiderato<input class="form-control" type="number" min="0" [(ngModel)]="wanted"></label>
+ <label>Evento<select class="form-select" [(ngModel)]="event"><option value="atLeast">Almeno</option><option value="exact">Esattamente</option><option value="atMost">Al massimo</option></select></label>
+ </div>
+ <div class="toolbar"><button class="btn btn-secondary" (click)="size=main;targets=lands">Usa Main e terre del mazzo</button><button class="btn btn-secondary" (click)="hand=7;turns=0;perTurn=1;extra=0;wanted=1;event='atLeast'">Ripristina parametri di pesca</button></div>
+ @if(valid){<div class="metric-strip"><div><small>Carte osservate</small><strong>{{drawn}}</strong></div><div><small>Probabilità</small><strong>{{probability*100|number:'1.2-2'}}%</strong></div></div>}@else{<p class="text-warning">Inserisci numeri interi coerenti: carte desiderate e osservate non possono superare il grimorio.</p>}
+ <p class="small text-secondary">Distribuzione ipergeometrica senza reinserimento, partendo da un grimorio mescolato. Non simula mulligan, tutori, scry o effetti condizionali. Imposta i turni di pesca effettivi.</p>
+ 

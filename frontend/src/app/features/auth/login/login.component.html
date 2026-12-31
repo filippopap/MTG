@@ -1,0 +1,7 @@
+<div class="login-panel panel"><h1>{{register?'Crea account':'Accedi'}}</h1><p class="text-secondary">Accedi per conservare i tuoi mazzi, la collezione e le preferenze personali.</p><form (ngSubmit)="login()"><label class="form-label w-100">Nome utente<input class="form-control" name="username" autocomplete="username" [(ngModel)]="username" required></label><label class="form-label w-100">Password<input
+        class="form-control"
+        type="password"
+        name="password"
+        [attr.autocomplete]="register?'new-password':'current-password'"
+        [(ngModel)]="password"
+        required></label>@if(register){<small>Almeno 12 caratteri.</small>}<button class="btn btn-primary w-100 mt-2" [disabled]="!username||!password||ui.busy()>0">{{register?'Registrati':'Accedi'}}</button></form>@if(ui.registration()){<button class="btn btn-secondary w-100 mt-2" (click)="register=!register">{{register?'Ho già un account':'Crea account'}}</button>}@if(ui.guests()){<button class="link-button mt-3" (click)="ui.navigate('dashboard')">Continua come ospite</button>}</div>
