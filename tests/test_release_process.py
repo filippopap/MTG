@@ -67,6 +67,12 @@ class ReleaseProcessTests(unittest.TestCase):
             self.assertEqual(env["PIP_CACHE_DIR"], "pip-user")
             self.assertEqual(env["npm_config_cache"], "npm-user")
 
+    def test_uppercase_npm_cache_override_is_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"NPM_CONFIG_CACHE":"npm-windows"}, clear=True):
+            env = dependency_env(Path(tmp))
+            self.assertEqual(env["npm_config_cache"], "npm-windows")
+            self.assertEqual([key for key in env if key.casefold()=="npm_config_cache"], ["npm_config_cache"])
+
 
 if __name__ == "__main__":
     unittest.main()

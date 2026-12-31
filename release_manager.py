@@ -57,7 +57,16 @@ def dependency_env(cache):
     downloads = cache/"downloads"
     downloads.mkdir(parents=True, exist_ok=True)
     env.setdefault("PIP_CACHE_DIR", str(downloads/"pip"))
-    env.setdefault("npm_config_cache", str(downloads/"npm"))
+    # Windows normalizes os.environ keys to uppercase. npm accepts either
+    # spelling, but a plain dict is case-sensitive and duplicate keys would
+    # be ambiguous when passed back to CreateProcess.
+    npm_cache = env.get("npm_config_cache")
+    for key in list(env):
+        if key.casefold() == "npm_config_cache":
+            value = env.pop(key)
+            if npm_cache is None:
+                npm_cache = value
+    env["npm_config_cache"] = npm_cache if npm_cache is not None else str(downloads/"npm")
     # Playwright already shares its versioned browser downloads per user.
     return env
 
