@@ -1,4 +1,7 @@
 import { Injectable, TemplateRef, signal, effect, inject } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { RouterHistory } from '@core/routing/router-history.service';
+import { isStudioPage, pageUrl, PAGE_PATHS, validReturnUrl } from '@core/routing/route-paths';
 import { VERSION } from '@core/config/version';
 import { Dialog, MenuItem, Field } from '@core/models/ui.models';
 import { detailRows, detailKey, canCommand } from '@shared/utils/card-utils';
@@ -8,6 +11,8 @@ import { ApiError, ApiService } from '@core/services/api.service';
 import { VisiblePriceService } from '@core/services/visible-price.service';
 @Injectable({ providedIn: 'root' })
 export class Studio {
+    private readonly router = inject(Router);
+    private readonly navigationHistory = inject(RouterHistory);
     private readonly transport = inject(ApiService);
     private readonly visiblePrices = inject(VisiblePriceService);
     version = signal(VERSION);
@@ -38,8 +43,8 @@ export class Studio {
     typicalSeed = signal<any[]>([]);
     catalogCards = signal<Record<string, any>>({});
     tagPatches = signal<Record<string, any>>({});
-    historyBack = signal<any[]>([]);
-    historyForward = signal<any[]>([]);
+    readonly historyBack = this.navigationHistory.backEntries;
+    readonly historyForward = this.navigationHistory.forwardEntries;
     deck = signal<any>(null);
     deckList = signal<any[]>([]);
     catalog = signal(0);
@@ -57,6 +62,15 @@ export class Studio {
         reason?: string;
     } | null>(null);
     constructor() {
+        this.router.events.subscribe(event => {
+            if (!(event instanceof NavigationEnd)) return;
+            const page = this.router.routerState.snapshot.root.firstChild?.data['page'];
+            if (typeof page !== 'string' || !isStudioPage(page)) return;
+            this.resetTransientNavigation();
+            if (page === 'practice') this.practiceMounted.set(true);
+            this.page.set(page);
+            window.scrollTo(0, 0);
+        });
         this.visiblePrices.configure({
             enabled: () => this.guests() || this.auth(),
             currentCard: card => this.currentCard(card),
@@ -120,8 +134,7 @@ export class Studio {
                 this.menu.set(null);
                 this.deck.set(null);
                 this.deckList.set([]);
-                this.historyBack.set([]);
-                this.historyForward.set([]);
+                this.navigationHistory.clear();
                 if (!this.guests() || ['my-decks', 'admin-decks', 'editor'].includes(this.page()))
                     this.navigate('login', false);
             }
@@ -142,35 +155,72 @@ export class Studio {
     toast(message: string, error = false) { this.notice.set(message); this.error.set(error); clearTimeout(this.noticeTimer); this.noticeTimer = setTimeout(() => this.notice.set(''), 6000); }
     private session(s: any) { this.deckStats.set(null); if (s.version)
         this.version.set(s.version); this.profile.set(s.profile || "standard"); this.guests.set(s.guests !== false); this.registration.set(s.registration !== false); this.auth.set(s.authenticated); this.user.set(s.username || ''); this.owner.set(!!s.owner); this.administrator.set(!!s.administrator); }
-    async init() { await this.run(async () => { this.session(await this.api('/session')); if (this.auth() || this.guests())
+    private initPromise?: Promise<void>;
+    init(): Promise<void> {
+        if (!this.initPromise) {
+            this.initPromise = (async () => {
+                try {
+                    this.session(await this.api('/session'));
+                    if (this.auth() || this.guests()) await this.run(() => this.loadDecks());
+                } catch (error: any) {
+                    this.guests.set(false);
+                    this.registration.set(false);
+                    this.toast(error?.message || 'Connessione non disponibile', true);
+                } finally {
+                    this.ready.set(true);
+                }
+            })();
+        }
+        return this.initPromise;
+    }
+    async login(username: string, password: string, register = false) {
+        const requested = this.router.parseUrl(this.router.url).queryParamMap.get('returnUrl');
+        this.session(await this.api(register ? '/register' : '/login', 'POST', { username, password }));
+        this.resetAccountState();
+        await this.router.navigateByUrl(validReturnUrl(requested) ? requested : PAGE_PATHS.dashboard, { replaceUrl: true });
         await this.loadDecks();
-    else
-        this.navigate('login', false); }); this.ready.set(true); }
-    async login(username: string, password: string, register = false) { this.session(await this.api(register ? '/register' : '/login', 'POST', { username, password })); this.practiceMounted.set(false); this.practiceRequest.set(null); this.deck.set(null); this.catalogCards.set({}); this.tagPatches.set({}); this.historyBack.set([]); this.historyForward.set([]); this.researchSeed.set(null); this.typicalSeed.set([]); this.navigate('dashboard', false); await this.loadDecks(); }
-    async logout() { await this.run(async () => { this.session(await this.api('/logout', 'POST')); this.practiceMounted.set(false); this.practiceRequest.set(null); this.deck.set(null); this.catalogCards.set({}); this.tagPatches.set({}); this.historyBack.set([]); this.historyForward.set([]); this.researchSeed.set(null); this.typicalSeed.set([]); this.navigate(this.guests() ? 'dashboard' : 'login', false); if (this.guests())
-        await this.loadDecks();
-    else
-        this.deckList.set([]); }); }
-    private snapshot() { return { page: this.page(), deck: this.deck(), research: this.researchSeed(), typical: this.typicalSeed(), practice: this.practiceCommanders() }; }
+    }
+    async logout() {
+        await this.run(async () => {
+            this.session(await this.api('/logout', 'POST'));
+            this.resetAccountState();
+            await this.navigate(this.guests() ? 'dashboard' : 'login', false);
+            if (this.guests()) await this.loadDecks();
+            else this.deckList.set([]);
+        });
+    }
+    private resetAccountState() {
+        this.practiceMounted.set(false);
+        this.practiceRequest.set(null);
+        this.deck.set(null);
+        this.catalogCards.set({});
+        this.tagPatches.set({});
+        this.navigationHistory.clear();
+        this.researchSeed.set(null);
+        this.typicalSeed.set([]);
+    }
     private detailSequence: any[] = [];
     setDetailSequence(rows: any[], e: any) { this.detailSequence = detailRows(rows); }
     sequenceFor(e: any) { return this.detailSequence.some(x => detailKey(x) === detailKey(e)) ? this.detailSequence : [e]; }
-    navigate(page: string, record = true) { if (!this.auth() && (!this.guests() || page === 'my-decks' || page === 'admin-decks'))
-        page = 'login';
-    else if (page === 'admin-decks' && !this.administrator())
-        page = 'dashboard'; this.detailSequence = []; if (record && page !== this.page()) {
-        this.historyBack.update(a => [...a, this.snapshot()].slice(-30));
-        this.historyForward.set([]);
-    } this.expanded.set(false); this.menu.set(null); this.preview.set(null); this.dialogs.set([]); if (page === 'practice')
-        this.practiceMounted.set(true); this.page.set(page); window.scrollTo(0, 0); }
-    requestPractice(request: {
-        deck?: number;
-        commanders?: string[];
-    }) { this.practiceRequest.set(request); this.navigate("practice"); }
-    back() { this.restore(this.historyBack, this.historyForward); }
-    forward() { this.restore(this.historyForward, this.historyBack); }
-    private restore(from: any, to: any) { const a = from(); if (!a.length)
-        return; const x = a[a.length - 1]; to.update((v: any[]) => [...v, this.snapshot()]); from.set(a.slice(0, -1)); this.deck.set(x.deck); this.researchSeed.set(x.research); this.typicalSeed.set(x.typical); this.practiceCommanders.set(x.practice); this.navigate(x.page, false); }
+    private resetTransientNavigation() {
+        this.detailSequence = [];
+        this.expanded.set(false);
+        this.menu.set(null);
+        this.preview.set(null);
+        this.dialogs.set([]);
+    }
+    navigate(page: string, record = true): Promise<boolean> {
+        if (!isStudioPage(page)) page = 'dashboard';
+        const destination = isStudioPage(page) ? page : 'dashboard';
+        this.resetTransientNavigation();
+        return this.router.navigateByUrl(pageUrl(destination, this.deck()?.id), { replaceUrl: !record });
+    }
+    requestPractice(request: { deck?: number; commanders?: string[] }) {
+        this.practiceRequest.set(request);
+        return this.navigate('practice');
+    }
+    back() { this.navigationHistory.back(); }
+    forward() { this.navigationHistory.forward(); }
     openResearch(c: any) { if (!c?.id || c.unresolved)
         return; this.researchSeed.set(c); this.navigate("research"); }
     openTypical(cards: any[]) { if (!cards.length || !cards.every(canCommand))
@@ -211,9 +261,10 @@ export class Studio {
     } }
     async getView(section: string, fallback: string) { return (await this.api('/preferences' + params({ section }))).view || fallback; }
     saveView(section: string, view: string) { this.run(() => this.api('/preferences', 'PUT', { section, view })); }
-    async loadDecks(background = false) { const page = this.page(); const d = await this.api('/decks' + (page === 'my-decks' ? '?personal_stats=true' : ''), 'GET', undefined, background); if (background && page !== this.page())
+    async loadDecks(background = false, page = this.page()) { const d = await this.api('/decks' + (page === 'my-decks' ? '?personal_stats=true' : ''), 'GET', undefined, background); if (background && page !== this.page())
         return; this.deckList.set(d.decks); this.folders.set(d.folders || []); this.catalog.set(d.catalog); this.deckStats.set(d.statistics || null); }
-    async openDeck(id: number) { this.deck.set(await this.api('/decks/' + id)); this.navigate('editor'); }
+    async ensureDeck(id: number) { if (this.deck()?.id !== id) this.deck.set(await this.api('/decks/' + id)); }
+    async openDeck(id: number) { this.deck.set(await this.api('/decks/' + id)); await this.navigate('editor'); }
     async refreshDeck() { if (this.deck())
         this.deck.set(await this.api('/decks/' + this.deck().id)); }
     open(title: string, template: TemplateRef<any>, data?: any) { this.preview.set(null); this.menu.set(null); this.dialogs.update(d => [...d, { title, kind: 'template', template, data }]); }

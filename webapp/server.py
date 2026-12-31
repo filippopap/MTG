@@ -251,8 +251,19 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         try:db.rows("SELECT 1")
         except Exception:return jsonify(status="unavailable"),503
         return jsonify(status="ok")
+    # Explicit Angular Router deep links. API endpoints and absent assets remain 404.
     @app.get("/")
-    def index():
+    @app.get("/dashboard")
+    @app.get("/decks/search")
+    @app.get("/decks/mine")
+    @app.get("/decks/admin")
+    @app.get("/decks/typical")
+    @app.get("/decks/<int:deck_id>/editor")
+    @app.get("/collection")
+    @app.get("/research")
+    @app.get("/practice")
+    @app.get("/login")
+    def index(deck_id=None):
         if not (ASSETS/"index.html").exists():return "Frontend non compilato: esegui npm ci e npm run build in frontend.",503
         return send_from_directory(ASSETS,"index.html")
     @app.get("/<path:asset>")

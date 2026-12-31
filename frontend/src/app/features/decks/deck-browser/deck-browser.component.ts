@@ -42,7 +42,7 @@ export class DeckBrowser implements OnInit, OnDestroy {
         this.pollBatch(); this.ui.run(async () => { if (this.mode === 'admin-decks') {
         await this.reloadAdmin();
         return;
-    } await this.ui.loadDecks(); this.dashView = await this.ui.getView(this.mode, 'Griglia'); }); }
+    } await this.ui.loadDecks(false, this.mode); this.dashView = await this.ui.getView(this.mode, 'Griglia'); }); }
     bulkState: any = null;
     bulkStarting = false;
     batchState: any = null;

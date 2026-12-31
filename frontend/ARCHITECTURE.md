@@ -8,14 +8,16 @@ frontend/
   package.json / package-lock.json      # dipendenze e comandi
   tsconfig.json                        # alias e compilatore TypeScript
   src/
-    main.ts                            # bootstrapApplication(App)
+    main.ts                            # bootstrapApplication(App, appConfig)
     styles.css                         # ordine di import dei CSS globali
     styles/                            # fogli per area (ordine invariato)
     app/
-      app.component.ts / .html          # shell e composizione delle pagine
+      app.component.ts / .html          # shell, outlet e tavolo persistente
+      app.config.ts / app.routes.ts    # provider Router e route lazy
       core/
         config/                        # costanti e versione fallback
         models/                        # contratti dialoghi / menu / form
+        routing/                       # URL, guard, history, reuse editor
         services/
           api.service.ts                # solo trasporto HTTP e ApiError
           studio.service.ts             # stato applicativo, sessione e navigazione
@@ -38,6 +40,7 @@ frontend/
         research/
         typical/
         practice/
+          practice-route/              # target della route /practice
           components/piece-counters/    # controllo segnalini riutilizzato
       shared/
         components/                    # carte, mana, tag, grafici, compare,
@@ -68,11 +71,15 @@ le logiche di partita e le chiamate agli endpoint restano inalterate.
 
 ## Compatibilita
 
-Questa release non cambia gli URL pubblici: mantiene la navigazione a signal con
-cronologia interna, necessaria anche a conservare il tavolo di prova montato al
-cambio pagina. Non introduce Angular Router, ne nuove dipendenze runtime.
-Il server Flask continua a servire SPA e API dagli stessi endpoint. Il database,
-autenticazione, impostazioni, formati import/export non sono migrati.
+Dalla 4.47.0 gli URL delle sezioni sono gestiti da Angular Router con lazy loading,
+guard per sessione e diritti, route data per riutilizzare il browser mazzi e ID
+nell'URL dell'editor. Il server Flask serve index.html solo per le route SPA
+riconosciute: API inesistenti e asset mancanti continuano a restituire 404.
+Il tavolo rimane montato nella shell, fuori dal router-outlet, ed e nascosto
+quando si cambia sezione. La cronologia usa quella del browser; logout/cambio
+account azzera il tavolo. Il refresh completo del browser non conserva la partita
+in RAM: usare il salvataggio partita esistente.
+Database, formati import/export e API di gioco non sono migrati.
 La logica della sessione (incluso 401) rimane nella facade Studio, separata dal
 nuovo ApiService. Il monitor prezzi e separato in VisiblePriceService.
 
@@ -103,5 +110,7 @@ Essi non sono utilizzati da index.html della versione corrente.
 ## Audit
 
 Per il dettaglio della riorganizzazione, vedi [CHANGESET_4.46.0.md](CHANGESET_4.46.0.md).
+Per routing, test e file toccati vedi [CHANGESET_4.47.0.md](CHANGESET_4.47.0.md).
+Per avvio e parametri vedi [GUIDA_ESECUZIONE.md](../GUIDA_ESECUZIONE.md).
 Ogni modifica futura deve riportare i percorsi dei file toccati, il risultato dei
 test eseguiti e il relativo commit.
