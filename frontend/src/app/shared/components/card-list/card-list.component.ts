@@ -27,7 +27,6 @@ export class Cards {
     @Input()
     selected = '';
     @Input() multiSelect = false;
-    @Input() selectionMode = false;
     @Input() selectedKeys: ReadonlySet<string> = new Set();
     @Output() multiPick = new EventEmitter<any>();
     isSelected(e: any) { return this.multiSelect ? this.selectedKeys.has(this.key(e)) : this.key(e) === this.selected; }
@@ -68,7 +67,7 @@ export class Cards {
         entry: any;
     }>();
     ui = inject(Studio);
-    choose(e: any, event?: Event) { if (this.multiSelect && (this.selectionMode || (event as MouseEvent)?.ctrlKey || (event as MouseEvent)?.metaKey)) { event?.preventDefault(); this.multiPick.emit(e); return; } this.ui.setDetailSequence(this.navigationRows || this.rows, e); this.pick.emit(e); }
+    choose(e: any, event?: Event) { if (this.multiSelect && (event?.type === 'click' && (event as MouseEvent).ctrlKey)) { event?.preventDefault(); this.multiPick.emit(e); return; } this.ui.setDetailSequence(this.navigationRows || this.rows, e); this.pick.emit(e); }
     holdDetails(e: any) { const rows = this.navigationRows || this.rows; if (e.partners?.length) {
         this.ui.detail({ card: e.partners[0] }, e.partners.map((card: any) => ({ card })));
         return;

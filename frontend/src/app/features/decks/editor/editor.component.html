@@ -32,9 +32,9 @@
         aria-label="Redo"
         [disabled]="!d.editable||!d.undo_state?.redo||ui.busy()>0"
         (click)="undoRedo('redo')"
-        title="Ripristina">↷</button><button class="btn btn-secondary" (click)="ui.open('Calcolatore probabilistico di pescata',drawTpl)">Probabilità pescata</button>@if(d.format==='Commander'||d.format==='Brawl'){<button class="btn btn-secondary" [disabled]="!d.editable||!d.excess" (click)="ui.open('Taglia carte',cutsTpl)">Taglia ({{d.excess||0}}) carte</button>}@if(d.format==='Commander'){<button class="btn btn-secondary" (click)="analysisTab='near';ui.open('Suggerisci combo',analysisTpl)">Suggerisci combo</button>}<button class="btn btn-primary" [disabled]="!d.editable" (click)="ui.open('Aggiungi carta',searchTpl)">+ Aggiungi carta</button><button class="btn btn-secondary" (click)="importExport($event)">Importa/esporta ▾</button><button class="btn btn-secondary" [disabled]="!d.editable" (click)="ui.open('Bulk edit',bulkTpl)">Bulk edit</button><button class="btn btn-secondary" (click)="ui.open('EDHREC e statistiche',statsTpl)">EDHREC e statistiche</button><button class="btn btn-secondary" (click)="ui.open('Compare',compareTpl,d)">Compare</button><button class="btn btn-secondary ms-md-auto" (click)="ui.open('Opzioni visualizzazione',layoutTpl)">Opzioni visualizzazione</button><button class="btn btn-secondary" (click)="market()">Aggiorna dati carte</button><button class="btn btn-secondary" (click)="manage($event)">Gestisci ▾</button></div>
+        title="Ripristina">↷</button><button class="btn btn-secondary" (click)="ui.open('Calcolatore probabilistico di pescata',drawTpl)">Probabilità pescata</button>@if((d.format==='Commander'||d.format==='Brawl')&&d.excess>0){<button class="btn btn-secondary" [disabled]="!d.editable" (click)="ui.open('Taglia carte',cutsTpl)">Taglia ({{d.excess}}) carte</button>}@else if(d.format==='Commander'){<button class="btn btn-secondary" [disabled]="!d.editable||d.metrics.total!==100" [title]="d.metrics.total!==100?'Completa il mazzo fino a 100 carte':''" (click)="ui.open('Migliora mazzo',improveTpl)">Migliora mazzo</button>}@if(d.format==='Commander'){<button class="btn btn-secondary" (click)="analysisTab='near';ui.open('Suggerisci combo',analysisTpl)">Suggerisci combo</button>}<button class="btn btn-primary" [disabled]="!d.editable" (click)="ui.open('Aggiungi carta',searchTpl)">+ Aggiungi carta</button><button class="btn btn-secondary" (click)="importExport($event)">Importa/esporta ▾</button><button class="btn btn-secondary" [disabled]="!d.editable" (click)="ui.open('Bulk edit',bulkTpl)">Bulk edit</button><button class="btn btn-secondary" (click)="ui.open('EDHREC e statistiche',statsTpl)">EDHREC e statistiche</button><button class="btn btn-secondary" (click)="ui.open('Compare',compareTpl,d)">Compare</button><button class="btn btn-secondary ms-md-auto" (click)="ui.open('Opzioni visualizzazione',layoutTpl)">Opzioni visualizzazione</button><button class="btn btn-secondary" (click)="market()">Aggiorna dati carte</button><button class="btn btn-secondary" (click)="manage($event)">Gestisci ▾</button></div>
  <div class="editor-zone-bar"><div class="zone-tabs">@for(z of zones;track z){<button [class.active]="zone===z" [attr.aria-pressed]="zone===z" (click)="changeZone(z)">{{names[z]}} <span>{{count(z)}}</span></button>}@if(d.editable){<button (click)="addSection()">+ Sezione</button>}</div>
- @if(d.editable){<div class="editor-selection-toolbar"><button class="btn btn-sm btn-secondary" [class.active]="selectionMode" [attr.aria-pressed]="selectionMode" (click)="selectionMode=!selectionMode">Selezione multipla</button><span>{{selectedEntries.length}} selezionate</span><button class="btn btn-sm btn-secondary" [disabled]="!selectedEntries.length||ui.busy()>0" (click)="multiMoveMenu($event)">Sposta selezione</button><button class="btn btn-sm btn-secondary" [disabled]="!selectedEntries.length" (click)="clearSelection()">Deseleziona</button></div>}</div>
+</div>
  <div class="toolbar"><studio-tag-filter [options]="tagOptions" [(value)]="tagFilter"></studio-tag-filter><input
         class="form-control grow"
         placeholder="Filtra mazzo · t:creature o:flying mv:5 c:R"
@@ -60,7 +60,7 @@
               [columns]="d.columns"
               [view]="d.layout.view"
               [selected]="selected?.card?.id||''"
-              [multiSelect]="d.editable" [selectionMode]="selectionMode" [selectedKeys]="selectedKeys"
+              [multiSelect]="d.editable" [selectedKeys]="selectedKeys"
               (multiPick)="toggleSelection($event)"
               (pick)="select($event)"
               (details)="ui.detail($event)"
@@ -73,6 +73,7 @@
  <ng-template #artTpl let-e><studio-art-gallery [entry]="e" [editable]="true"></studio-art-gallery></ng-template>
  <ng-template #drawTpl><studio-draw-calculator [deck]="d"></studio-draw-calculator></ng-template>
  <ng-template #cutsTpl><studio-deck-cuts></studio-deck-cuts></ng-template>
+ <ng-template #improveTpl><studio-improve-deck></studio-improve-deck></ng-template>
  <ng-template #bulkTpl><studio-bulk-edit></studio-bulk-edit></ng-template>
  <ng-template #commanderTpl><studio-search zone="Comandante"></studio-search></ng-template>
  <ng-template #analysisTpl><studio-analysis [initialTab]="analysisTab"></studio-analysis></ng-template>

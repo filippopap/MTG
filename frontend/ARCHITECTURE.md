@@ -115,13 +115,15 @@ Per avvio e parametri vedi [GUIDA_ESECUZIONE.md](../GUIDA_ESECUZIONE.md).
 Ogni modifica futura deve riportare i percorsi dei file toccati, il risultato dei
 test eseguiti e il relativo commit.
 
-## Editor 4.48.0
+## Editor 4.48.1
 
-- Editor coordina la selezione multipla e la barra sticky; CardList rimane
-  riutilizzabile, con opt-in multiSelect e output multiPick.
+- Editor coordina la selezione multipla solo con Ctrl+click e la barra sticky delle zone;
+  CardList rimane riutilizzabile, con opt-in multiSelect e output multiPick.
+  Gli spostamenti multipli sono nel menu contestuale; nessuna toolbar dedicata.
+- DeckCuts è visibile sopra 100 carte; a 100 un Commander usa ImproveDeck.
 - Bulk edit e deck-cuts sono componenti standalone della feature decks.
 - Le zone aggiuntive sono restituite da API deck.zones (anche se vuote).
 - Gli spostamenti multipli e il bulk edit sono transazioni con revisione
   ottimistica e Undo/Redo. I tagli sono spostamenti nel Maybeboard.
 - La pipeline verify_release.py ricompila e prova i sorgenti di ogni commit
-  prima del rilascio. Vedi CHANGESET_4.48.0.md e GUIDA_ESECUZIONE.md.
+  prima del rilascio. Vedi CHANGESET_4.48.0.md, CHANGESET_4.48.1.md e GUIDA_ESECUZIONE.md.

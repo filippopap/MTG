@@ -56,9 +56,6 @@ studio-art{position:relative}
 studio-editor{display:block}
 .editor-zone-bar{position:sticky;top:0;z-index:25;background:var(--bg);padding:4px 0;box-shadow:0 3px 8px #11182066}
 .editor-zone-bar .zone-tabs{margin:0 0 4px;overflow-x:auto}
-.editor-selection-toolbar{display:flex;align-items:center;gap:6px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
-.editor-selection-toolbar>*{flex-shrink:0}
-.editor-selection-toolbar .active{outline:2px solid var(--accent)}
 .bulk-editor-text{font-family:ui-monospace,monospace;min-height:45dvh;resize:vertical}
 .cut-row{display:flex;align-items:center;gap:10px;padding:8px;margin:6px 0}
 .cut-row studio-art{width:53px;flex-shrink:0}

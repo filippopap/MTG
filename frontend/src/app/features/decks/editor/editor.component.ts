@@ -6,6 +6,7 @@ import { Studio } from '@core/services/studio.service';
 import { DeckAnalysis } from '@features/decks/analysis/deck-analysis.component';
 import { DrawCalculator } from '@features/decks/draw-calculator/draw-calculator.component';
 import { DeckCuts } from '@features/decks/deck-cuts/deck-cuts.component';
+import { ImproveDeck } from '@features/decks/improve-deck/improve-deck.component';
 import { BulkEdit } from '@features/decks/bulk-edit/bulk-edit.component';
 import { Statistics } from '@features/decks/statistics/statistics.component';
 import { ArtGallery } from '@shared/components/art-gallery/art-gallery.component';
@@ -23,7 +24,7 @@ import { matches } from '@shared/utils/card-utils';
 import { compactSummary, listValue } from '@shared/utils/deck-value';
 import { params } from '@shared/utils/http-utils';
 import { TagSelection, matchesTags } from '@shared/utils/tag-selection';
-@Component({ selector: 'studio-editor', standalone: true, imports: [CommonModule, FormsModule, Cards, CardArt, Details, Mana, PriceWatch, TagFilter, ArtGallery, LayoutDialog, SearchDialog, ImportDialog, Statistics, Compare, DeckAnalysis, DrawCalculator, DeckCuts, BulkEdit], templateUrl: './editor.component.html' })
+@Component({ selector: 'studio-editor', standalone: true, imports: [CommonModule, FormsModule, Cards, CardArt, Details, Mana, PriceWatch, TagFilter, ArtGallery, LayoutDialog, SearchDialog, ImportDialog, Statistics, Compare, DeckAnalysis, DrawCalculator, DeckCuts, ImproveDeck, BulkEdit], templateUrl: './editor.component.html' })
 export class Editor implements OnDestroy {
     compactSummary(rows: any[], columns: string[]) { return compactSummary(this.ui.pricedRows(rows), columns); }
     get deckValue() { return listValue(this.ui.pricedRows((this.ui.deck()?.entries || []).filter(e => e.zone === "Mazzo" || e.zone === "Comandante"))); }
@@ -31,7 +32,6 @@ export class Editor implements OnDestroy {
     get zones(): string[] { return this.ui.deck()?.zones || Object.keys(ZONES); }
     get names(): Record<string,string> { return Object.fromEntries(this.zones.map(z => [z,Object.hasOwn(ZONES,z) ? (ZONES as Record<string,string>)[z] : z])); }
     selectedKeys = new Set<string>();
-    selectionMode = false;
     get selectedEntries() { return (this.ui.deck()?.entries || []).filter(e => e.zone === this.zone && this.selectedKeys.has(e.card.id)); }
     clearSelection() { this.selected = null; this.selectedKeys = new Set(); this.detailsExpanded = false; }
     changeZone(z:string) { this.zone=z; this.clearSelection(); this.tagFilter={labels:[],mode:this.tagFilter.mode}; }

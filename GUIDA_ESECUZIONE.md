@@ -1,4 +1,4 @@
-# MTG Deck Studio 4.48.0 — guida di esecuzione e parametri
+# MTG Deck Studio 4.48.1 — guida di esecuzione e parametri
 
 ## 1. Quale server avviare?
 
@@ -430,19 +430,19 @@ git log -1 --oneline
   `py -3 tests/test_angular_router_browser.py`.
   Può usare CHROMIUM_PATH per un Chromium esterno. Usa dati temporanei, non il DB reale.
 
-## 10. Editor 4.48.0 e verifica completa
+## 10. Editor 4.48.1 e verifica completa
 
-- Ctrl+click (Cmd+click su macOS) seleziona/deseleziona carte nelle quattro viste;
-  su touch attivare Selezione multipla. Sposta selezione esegue un'unica
-  operazione annullabile e conserva la sezione sorgente.
-- La barra delle sezioni e delle azioni di selezione resta sticky.
+- Solo Ctrl+click seleziona/deseleziona più carte nelle quattro viste;
+  il menu contestuale su una carta selezionata permette uno spostamento multiplo
+  annullabile e conserva la sezione sorgente. Non c’è una barra aggiuntiva.
+- La barra delle sezioni resta sticky.
 - + Sezione crea una zona di pianificazione persistente per il mazzo, anche
   se vuota. Non modifica Main/Commander, legalità, power o tavolo di prova.
 - Bulk edit precompila l'intera lista, usa intestazioni [Main], [Sideboard],
   [Nome personalizzato]. È sostitutivo, con conferma e Undo; nessun
   salvataggio parziale su nomi sconosciuti o revisione cambiata.
-- Taglia (X) carte vale per Commander/Brawl (100 main+commander secondo il
-  controllo attuale). Il modello propone tagli nonland, senza comandanti e
+- Taglia (X) carte compare per Commander/Brawl sopra 100 carte (Main + Commander).
+  In Commander torna Migliora mazzo a 100; sotto 100 è disabilitato. Il modello propone tagli nonland, senza comandanti e
   combo complete note; non garantisce un aumento reale del power. I tagli
   confermati vanno nel Maybeboard e sono annullabili. Se i candidati protetti
   non bastano mostra i tagli mancanti da scegliere a mano.
