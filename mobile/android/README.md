@@ -63,3 +63,6 @@ Dal sito: menu hamburger > **Scarica app Android**. Gli endpoint GET /api/androi
 ## Setup automatico Windows (4.59.0)
 
 Usare `gestione/InstallaGenerazioneAPK.bat` dal checkout aggiornato: installa le dipendenze SDK/JDK mancanti, registra i percorsi nella cartella dati e abilita la generazione. Nessuna build è prodotta dal BAT stesso. Riavviare il daemon una volta per caricare il nuovo codice; il rilascio APK continua a essere separato da quello web. La Home Android include anche il collegamento online alla pagina Info.
+
+## 4.61.0 — Download mediante QR
+Nel browser desktop, dalla barra superiore **Scarica app Android**; su schermo piccolo dal menu hamburger. Il QR usa l'indirizzo LAN o Tailscale del sito; per localhost, usa il dominio Tailscale configurato sul server, se disponibile. Nel desktop Tkinter, **App Android** permette di verificare un indirizzo HTTP/HTTPS del server e mostra il QR, precompilando il dominio Tailscale se configurato. Il telefono deve poter raggiungere lo stesso server. Il link stabile `/api/android/install` restituisce sempre l'ultimo APK pubblicato e verificato; se non esiste ancora, attendere il completamento della build. Nessun servizio QR esterno, nessuna build aggiuntiva nel checkout.

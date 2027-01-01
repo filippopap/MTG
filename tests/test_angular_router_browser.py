@@ -48,6 +48,13 @@ def main():
                 assert response.status_code == 200 and b"<app-root>" in response.data, path
             for path in ("/api/not-a-route", "/missing.js", "/decks/not-a-number/editor", "/unknown"):
                 assert client.get(path).status_code == 404, path
+        # Synthetic download fixture; no real APK or build required.
+        from gestione.android_release import publish, atomic_json, MARKER
+        fixture=Path(td)/"test.apk";fixture.write_bytes(b"fixture")
+        state=Path(td)/"active.json";sha="a"*40
+        atomic_json(state,{"commit":sha});(Path(td)/MARKER).touch()
+        assert publish(Path(td),fixture,sha,"4.58.0",state,"c"*64)
+        atomic_json(Path(td)/"server-config.json",{"remote_host":"studio.example.ts.net"})
         server = make_server("127.0.0.1", 0, app, threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}"
@@ -76,6 +83,12 @@ def main():
                 page.get_by_role("button", name="Accedi", exact=True).click()
                 expect(page).to_have_url(url + "/decks/mine")
                 expect(page.get_by_role("heading", name="I Miei Mazzi", exact=True)).to_be_visible()
+                page.get_by_role("button",name="Scarica app Android",exact=True).click()
+                qr=page.get_by_alt_text("QR code per scaricare l’app Android")
+                expect(qr).to_be_visible()
+                page.wait_for_function("() => document.querySelector('img[src=\"/api/android/qr\"]')?.naturalWidth > 0")
+                expect(page.get_by_role("link",name="Scarica APK",exact=True)).to_be_visible()
+                page.locator(".studio-dialog .close-dialog").click()
                 # Real built PWA assets, worker registration and no persisted response cache.
                 assert page.locator('link[rel="manifest"]').get_attribute("href") == "/manifest.webmanifest"
                 manifest = page.request.get(url + "/manifest.webmanifest")

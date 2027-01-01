@@ -6,9 +6,9 @@ if errorlevel 1 (
 ) else (
     set "PYTHON=py -3"
 )
-%PYTHON% -c "from PIL import Image, ImageTk" >nul 2>nul
+%PYTHON% -c "from PIL import Image, ImageTk; import qrcode" >nul 2>nul
 if errorlevel 1 (
-    echo Primo avvio: installazione di Pillow per le anteprime ad alta qualita.
+    echo Primo avvio: installazione di Pillow e QRCode.
     %PYTHON% -m pip install --disable-pip-version-check -r requirements.txt
     if errorlevel 1 echo Installazione non riuscita. L'app si avviera in qualita base.
 )

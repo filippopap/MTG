@@ -44,7 +44,7 @@ from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,
 from core.deck_sections import sections, section_name, rules_zone
 from services.deck_cuts import excess, suggest_cuts
 from core.version import VERSION
-from core.android_distribution import latest as latest_android, apk_path
+from core.android_distribution import latest as latest_android, apk_path, phone_origin, configured_phone_origin, qr_png
 from services import bug_reports
 from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, proof
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
@@ -230,7 +230,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(did,actor,action,description))
     @app.before_request
     def guard():
-        if request.path.startswith("/api/") and request.endpoint not in ("api_health","android_latest","android_download"):
+        if request.path.startswith("/api/") and request.endpoint not in ("api_health","android_latest","android_download","android_install","android_qr"):
             if request.method not in ("GET","HEAD","OPTIONS"):
                 if request.headers.get("X-MTG-Request")!="1":return jsonify(detail="Richiesta non autorizzata."),403
                 if request.content_length is None or request.content_length>MAX_BODY:return jsonify(detail="Richiesta troppo grande o senza lunghezza."),413
@@ -307,13 +307,31 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         # Public distribution metadata, never account data or signing material.
         release=latest_android(db.path.parent)
         return jsonify(available=release is not None, **(release or {}))
+    def send_android_release(release):
+        return send_file(apk_path(db.path.parent,release["sha256"]),mimetype="application/vnd.android.package-archive",
+                         as_attachment=True,download_name="MTGDeckStudio-"+release["version"]+".apk",conditional=True)
     @app.get("/api/android/download/<digest>")
     def android_download(digest):
         release=latest_android(db.path.parent)
         if release is None or digest!=release["sha256"]:
             raise HTTPException(404,"APK non disponibile.")
-        return send_file(apk_path(db.path.parent,digest),mimetype="application/vnd.android.package-archive",
-                         as_attachment=True,download_name="MTGDeckStudio-"+release["version"]+".apk",conditional=True)
+        return send_android_release(release)
+    @app.get("/api/android/install")
+    def android_install():
+        release=latest_android(db.path.parent)
+        if release is None:raise HTTPException(404,"APK non disponibile.")
+        return send_android_release(release)
+    @app.get("/api/android/qr")
+    def android_qr():
+        if latest_android(db.path.parent) is None:raise HTTPException(404,"APK non disponibile.")
+        # A local PC address is not usable on a phone. Prefer a configured
+        # Tailscale hostname only when the current request has no usable origin.
+        try:
+            origin=phone_origin(("https" if secure else request.scheme)+"://"+request.host)
+        except ValueError:
+            origin=configured_phone_origin(db.path.parent)
+        if not origin:raise HTTPException(404,"Apri il sito da un indirizzo LAN o Tailscale raggiungibile dal telefono.")
+        return send_file(qr_png(origin),mimetype="image/png",max_age=0)
     report_limiter=bug_reports.ReportLimiter()
     @app.get("/api/bug-report")
     def bug_report_status():

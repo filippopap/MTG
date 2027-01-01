@@ -1,1 +1,2 @@
 Pillow>=10.3
+qrcode>=8,<9

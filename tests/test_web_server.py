@@ -51,6 +51,8 @@ class WebTests(unittest.TestCase):
         source.write_bytes(b"synthetic APK test")
         atomic_json(state,{"commit":sha});(data/MARKER).touch()
         self.assertEqual(self.client.get("/api/android/latest").get_json(),{"available":False})
+        self.assertEqual(self.client.get("/api/android/install").status_code,404)
+        self.assertEqual(self.client.get("/api/android/qr").status_code,404)
         self.assertTrue(publish(data,source,sha,"4.58.0",state,"c"*64))
         meta=self.client.get("/api/android/latest")
         self.assertEqual(meta.headers["Cache-Control"],"no-store")
@@ -61,6 +63,24 @@ class WebTests(unittest.TestCase):
         self.assertEqual(result.mimetype,"application/vnd.android.package-archive")
         self.assertEqual(result.data,source.read_bytes());result.close()
         self.assertEqual(self.client.get("/api/android/download/"+"a"*64).status_code,404)
+        install=self.client.get("/api/android/install")
+        self.assertEqual(install.data,source.read_bytes());install.close()
+        self.assertEqual(self.client.get("/api/android/qr").status_code,404) # localhost
+        from io import BytesIO
+        from PIL import Image
+        from core.android_distribution import qr_png
+        with patch("webapp.server.qr_png",wraps=qr_png) as qr:
+            response=self.client.get("/api/android/qr",base_url="http://192.168.1.25:8000")
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.mimetype,"image/png")
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            qr.assert_called_once_with("http://192.168.1.25:8000")
+            with Image.open(BytesIO(response.data)) as image:self.assertEqual(image.format,"PNG")
+        import json
+        (data/"server-config.json").write_text(json.dumps({"remote_host":"studio.example.ts.net"}))
+        with patch("webapp.server.qr_png",wraps=qr_png) as qr:
+            self.assertEqual(self.client.get("/api/android/qr").status_code,200)
+            qr.assert_called_once_with("https://studio.example.ts.net")
     def test_spellbook_batch_background_and_account_isolation(self):
         import time,threading
         from services.deck_power import Spellbook

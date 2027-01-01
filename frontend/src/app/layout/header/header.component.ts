@@ -27,7 +27,9 @@ export class StudioHeader {
   actionClick(event:MouseEvent) {if(event.target instanceof Element&&event.target.closest('button'))this.closeMenu();}
 
   readonly androidApkPath=apkPath;
+  readonly qrAvailable=signal<boolean|null>(null);
   async showAndroid(template:TemplateRef<any>){
+    this.qrAvailable.set(null);
     this.ui.open('App Android',template,{loading:true});
     const dialog=this.ui.dialogs().at(-1);
     try {

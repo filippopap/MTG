@@ -22,6 +22,7 @@ from core.layout import CHOICES
 from desktop.research_ui import ResearchPanel
 from desktop.collection_ui import CollectionPanel
 from desktop.loading_ui import JobTracker, LoadingBanner
+from desktop.android_download import show_android_download
 from shared.deck_stats import DeckStatsWindow
 from services.deck_power import Spellbook,evaluate,land_back,game_changer
 from services import brackets as bracket_service
@@ -283,6 +284,7 @@ class Studio(tk.Tk):
         ttk.Label(header,text="v"+VERSION,style="Muted.TLabel").pack(side="right",padx=8)
         self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
         self.button(header,"Scarica / aggiorna catalogo",self.sync).pack(side="right")
+        self.button(header,"App Android",lambda:show_android_download(self)).pack(side="right",padx=4)
         self.loading=LoadingBanner(self,"Nessuna operazione in corso");self.loading.pack(fill="x",padx=12,pady=(0,5))
         self.nav=ttk.Notebook(self);self.nav.pack(fill="both",expand=True,padx=12,pady=4)
         self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)

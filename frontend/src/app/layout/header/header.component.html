@@ -34,6 +34,11 @@
   @else if(androidApkPath(release)){
     <p>Versione Android {{release.version}} · {{release.size/1048576|number:'1.1-1'}} MB</p>
     <a class="btn btn-primary" [href]="androidApkPath(release)" download>Scarica APK</a>
+    <div class="mt-3 text-center">
+      <p class="mb-2">Inquadra il QR con il telefono collegato alla rete LAN o Tailscale.</p>
+      <img src="/api/android/qr" alt="QR code per scaricare l’app Android" class="img-fluid rounded" (load)="qrAvailable.set(true)" (error)="qrAvailable.set(false)" [class.d-none]="qrAvailable()===false">
+      @if(qrAvailable()===false){<p class="small text-secondary">QR non disponibile: apri la web app da un indirizzo LAN o Tailscale raggiungibile dal telefono.</p>}
+    </div>
     <p class="small text-secondary mt-2">Apri il file scaricato sul dispositivo Android e conferma l'installazione.</p>
   }@else if(release.error){<p>Controllo APK non disponibile. Riprova più tardi.</p>}
   @else{<p>Nessun APK pubblicato. Il daemon lo renderà disponibile dopo la generazione e la verifica della firma, se abilitate.</p>}
