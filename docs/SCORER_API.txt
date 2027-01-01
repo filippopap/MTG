@@ -7,7 +7,7 @@ I vecchi valori manuali non sono più visualizzati. Il punteggio torna
 non disponibile se cambia la composizione della lista; Calcola lo aggiorna.
 
 CONFIGURAZIONE WINDOWS (una sola volta)
-1. EDH Power Level: eseguire gestine/InstallaEDHPower.bat per installare Playwright
+1. EDH Power Level: eseguire gestione/InstallaEDHPower.bat per installare Playwright
    e Chromium. Non occorre una API key per il calcolatore pubblico.
 2. ScryCheck: richiedere una chiave al servizio:
    https://scrycheck.com/docs/api
@@ -16,8 +16,8 @@ CONFIGURAZIONE WINDOWS (una sola volta)
 4. In Prompt dei comandi, nella cartella del programma:
    set "SCRYCHECK_API_KEY=LA_TUA_CHIAVE"
    set "OTTERLY_API_KEY=LA_TUA_CHIAVE"
-   gestine/AvviaWeb.bat
-   (oppure gestine/Avvia.bat per il desktop).
+   gestione/AvviaWeb.bat
+   (oppure gestione/Avvia.bat per il desktop).
    Su Linux, usare export e python web_server.py --lan.
    Le variabili devono essere presenti nel processo Python.
    Non mettere chiavi nel DB, in Angular o nei file pubblici.

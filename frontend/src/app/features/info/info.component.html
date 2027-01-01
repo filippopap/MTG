@@ -1,0 +1,29 @@
+<div class="page-heading"><h1>Info</h1></div>
+<div class="info-grid">
+  <section class="panel info-about">
+    <img src="/icons/icon-192.png" alt="" width="72" height="72">
+    <div><h2>MTG Deck Studio</h2><p>Versione applicazione {{version}} · Server {{ui.version()}}</p></div>
+    <dl>
+      <dt>Funzionalità</dt><dd>Gestione mazzi e collezione, ricerca carte, analisi Commander, tavolo di prova e Life Counter.</dd>
+      <dt>Piattaforme</dt><dd>Desktop, Web, PWA e Android (Capacitor). Il Life Counter dispone di una modalità offline.</dd>
+      <dt>Architettura</dt><dd>Angular, Python/Flask e SQLite. Aggiornamenti server verificati dal supervisore.</dd>
+      <dt>Progetto</dt><dd><a href="https://github.com/filippopap/MTG" target="_blank" rel="noopener noreferrer">Repository MTG Deck Studio</a></dd>
+    </dl>
+    <small class="text-secondary">Progetto indipendente, non affiliato a Wizards of the Coast. Magic: The Gathering è un marchio dei rispettivi titolari.</small>
+  </section>
+  <section class="panel">
+    <h2>Segnala un bug</h2>
+    <p class="text-secondary">Descrivi il problema e, se utile, allega uno screenshot. Puoi indicare un indirizzo per ricevere una risposta. Non includere password, token o dati sensibili.</p>
+    @if(availability()==='checking'){<p role="status">Verifica disponibilità del servizio…</p>}
+    @if(availability()==='unavailable'){<p class="text-warning" role="status">Invio segnalazioni non disponibile.</p><button class="btn btn-secondary" (click)="checkAvailability()">Riprova</button>}
+    <form class="form-stack" #reportForm="ngForm" (ngSubmit)="submit(attachment)">
+      <label>Titolo<input name="title" class="form-control" [(ngModel)]="title" required maxlength="120" [disabled]="sending()"></label>
+      <label>Descrizione<textarea name="description" class="form-control" rows="6" [(ngModel)]="description" required minlength="10" maxlength="5000" placeholder="Passaggi per riprodurre, risultato atteso e problema riscontrato" [disabled]="sending()"></textarea></label>
+      <label>Email per una risposta (facoltativa)<input name="reply" class="form-control" type="email" email maxlength="254" [(ngModel)]="reply" [disabled]="sending()"></label>
+      <label>Screenshot (facoltativo, max 3 MB)<input #attachment type="file" class="form-control" accept="image/png,image/jpeg,image/webp" (change)="chooseImage($event)" [disabled]="sending()"></label>
+      @if(image){<div class="info-attachment"><img [src]="image" alt="Anteprima screenshot"><div><span>{{imageName}}</span><button type="button" class="btn btn-secondary" (click)="removeImage(attachment)" [disabled]="sending()">Rimuovi</button></div></div>}
+      @if(result()){<p role="status" [class.text-warning]="failed()" [class.accent]="!failed()">{{result()}}</p>}
+      <button type="submit" class="btn btn-primary" [disabled]="reportForm.invalid||title.trim().length===0||description.trim().length<10||sending()||reading()||availability()!=='available'">{{sending()?'Invio…':'Invia segnalazione'}}</button>
+    </form>
+  </section>
+</div>

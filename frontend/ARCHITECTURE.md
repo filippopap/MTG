@@ -102,7 +102,7 @@ npm start
 `npm start` usa il proxy Angular CLI configurato per il backend locale.
 In produzione il server Flask serve `web_dist/index.html` e i relativi asset.
 Per evitare incoerenze, aggiornare nello stesso commit il sorgente e il bundle
-prodotto da `gestine/verify_release.py` soltanto nella release isolata. `web_dist/` non è tracciato da Git. Non modificare direttamente i file minificati.
+prodotto da `gestione/verify_release.py` soltanto nella release isolata. `web_dist/` non è tracciato da Git. Non modificare direttamente i file minificati.
 I bundle storici gia presenti nel repository non sono stati eliminati.
 Essi non sono utilizzati da index.html della versione corrente.
 
@@ -199,3 +199,7 @@ test eseguiti e il relativo commit.
 
 - L'adapter NativeStudio controlla la release via HTTPS nativo, con timeout, limite dimensione metadati, redirect disabilitati, confronto versionCode e certificato locale; apre il download nel browser soltanto su richiesta. Nessuna intercettazione delle API del server remoto.
 - Il menu condiviso desktop/mobile apre la sezione APK usando soltanto i metadati pubblici senza cache. Il daemon genera l'APK come subprocess opzionale dopo health e rollback web; firma e pubblicazione atomica avvengono fuori dal checkout. Le release Android non sono un requisito di salute della web app.
+
+## Info e segnalazioni
+
+La feature standalone `features/info/` è raggiungibile da `/info` e dal menu. Il servizio API esistente invia al backend solo i campi del form e un eventuale screenshot; le credenziali SMTP e il destinatario non fanno parte del bundle. La pagina è online, non viene inserita nella cache offline del Life Counter.

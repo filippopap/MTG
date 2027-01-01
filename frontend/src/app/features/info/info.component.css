@@ -1,0 +1,9 @@
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:start}
+.info-about{display:flex;flex-direction:column;gap:12px}
+.info-about img{border-radius:16px}
+.info-about dt{font-weight:600;color:var(--accent)}
+.info-about dd{margin-bottom:12px}
+.info-about p,.info-grid h2{margin:0 0 8px}
+.info-attachment{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.info-attachment img{max-width:min(100%,180px);max-height:160px;object-fit:contain}
+.info-attachment div{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}

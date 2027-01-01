@@ -1,4 +1,4 @@
 @echo off
-cd /d "%~dp0.."
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows\server.ps1" -Action EDHPower
-pause
+rem Compatibility: moved to gestione.
+call "%~dp0..\gestione\InstallaEDHPowerServerWindows.bat" %*
+exit /b %errorlevel%

@@ -10,6 +10,7 @@ export const PAGE_PATHS = {
   typical: '/decks/typical',
   practice: '/practice',
   'life-counter': '/life-counter',
+  info: '/info',
   login: '/login'
 } as const;
 

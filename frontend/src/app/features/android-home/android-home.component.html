@@ -29,6 +29,7 @@
         @if(result.updateAvailable&&!result.signatureMatches){<small class="text-warning">La firma dell’APK disponibile è diversa da quella installata. Non disinstallare l’app senza salvare i dati.</small>}
       }
     </section>
+    <section class="panel"><h2>Info</h2><button class="btn btn-secondary" (click)="connect('info')" [disabled]="busy||!server.trim()">Info e segnalazioni bug online</button></section>
     <small>Versione Android {{version}}</small>
   </main>
 }

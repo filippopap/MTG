@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Native install/upgrade. Run on Raspberry Pi OS Lite 64-bit as administrator.
 set -euo pipefail
-[[ $EUID -eq 0 ]] || { echo "Esegui: sudo bash gestine/raspberry/install.sh"; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Esegui: sudo bash gestione/raspberry/install.sh"; exit 1; }
 [[ -d /run/systemd/system ]] || { echo "Serve un Linux avviato con systemd."; exit 1; }
 SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP=/opt/mtg-deck-studio
@@ -46,15 +46,15 @@ systemctl stop mtg-deck-studio.service 2>/dev/null || true
 # Keep previous release on disk; switch atomically.
 ln -sfn "$release" "$APP/current.new"
 mv -Tf "$APP/current.new" "$APP/current"
-install -m 0644 "$SRC/gestine/raspberry/mtg-deck-studio.service" /etc/systemd/system/
-install -m 0644 "$SRC/gestine/raspberry/mtg-deck-studio-maintenance.service" /etc/systemd/system/
-install -m 0644 "$SRC/gestine/raspberry/mtg-deck-studio-maintenance.timer" /etc/systemd/system/
+install -m 0644 "$SRC/gestione/raspberry/mtg-deck-studio.service" /etc/systemd/system/
+install -m 0644 "$SRC/gestione/raspberry/mtg-deck-studio-maintenance.service" /etc/systemd/system/
+install -m 0644 "$SRC/gestione/raspberry/mtg-deck-studio-maintenance.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now mtg-deck-studio.service mtg-deck-studio-maintenance.timer
 for _ in {1..20}; do
   if curl -fsS --max-time 2 http://127.0.0.1:8000/healthz >/dev/null; then
     echo "Installazione completata: $version. Servizio locale in esecuzione."
-    echo "Per accesso remoto: sudo bash $APP/current/gestine/raspberry/enable-remote.sh"
+    echo "Per accesso remoto: sudo bash $APP/current/gestione/raspberry/enable-remote.sh"
     exit 0
   fi
   sleep 2

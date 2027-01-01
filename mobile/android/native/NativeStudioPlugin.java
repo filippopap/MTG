@@ -87,6 +87,7 @@ public class NativeStudioPlugin extends Plugin {
             try {
                 Intent intent = new Intent(getActivity(), ServerActivity.class);
                 intent.putExtra("origin", origin);
+                intent.putExtra("info","info".equals(call.getString("section","")));
                 getActivity().startActivity(intent);
                 call.resolve();
             } catch (Exception ex) { call.reject("Impossibile aprire il server.", ex); }

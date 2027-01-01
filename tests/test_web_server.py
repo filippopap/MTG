@@ -26,8 +26,26 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_bug_report_private_configuration_and_validation(self):
+        import json
+        from services import bug_reports
+        self.assertEqual(self.client.get("/api/bug-report").get_json(),{"available":False})
+        payload={"title":"Test","description":"Unexpected behaviour"}
+        self.assertEqual(self.req("POST","/api/bug-report",payload).status_code,503)
+        self.assertEqual(self.client.post("/api/bug-report",json=payload).status_code,403)
+        (Path(self.temp.name)/bug_reports.CONFIG).write_text(json.dumps({"email":"owner@example.test","password":"x"*16}))
+        self.assertEqual(self.client.get("/api/bug-report").get_json(),{"available":True})
+        with patch.object(bug_reports,"deliver") as deliver:
+            self.assertEqual(self.req("POST","/api/bug-report",{**payload,"image":"invalid"}).status_code,400)
+            self.assertEqual(self.req("POST","/api/bug-report",payload).get_json(),{"sent":True})
+            deliver.assert_called_once()
+            deliver.side_effect=RuntimeError("owner@example.test private secret")
+            response=self.req("POST","/api/bug-report",payload)
+            self.assertEqual(response.status_code,503)
+            self.assertNotIn("owner@example.test",response.get_data(as_text=True))
+            self.assertEqual(self.req("POST","/api/bug-report",payload).status_code,429)
     def test_android_distribution_public_metadata_and_download(self):
-        from gestine.android_release import publish, atomic_json, MARKER
+        from gestione.android_release import publish, atomic_json, MARKER
         from core.android_distribution import latest
         data=Path(self.temp.name);state=data/"active.json";sha="a"*40;source=data/"fixture.apk"
         source.write_bytes(b"synthetic APK test")

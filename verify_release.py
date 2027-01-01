@@ -1,6 +1,6 @@
-"""Compatibility entrypoint: implementation in gestine.verify_release. Do not remove."""
+"""Compatibility entrypoint: implementation in gestione.verify_release. Do not remove."""
 import sys
-from gestine import verify_release as _impl
+from gestione import verify_release as _impl
 
 if __name__ == "__main__":
     _impl.main()

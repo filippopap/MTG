@@ -1,7 +1,7 @@
 import type { AndroidUpdate } from './android-updates';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-interface NativeStudioPlugin { checkUpdate(options:{url:string}):Promise<AndroidUpdate>; openUpdate(options:{url:string;sha256:string}):Promise<void>; openServer(options: {url: string}): Promise<void>; keepAwake(options:{enabled:boolean}):Promise<void>; feedback(options:{long:boolean}):Promise<void>; }
+interface NativeStudioPlugin { checkUpdate(options:{url:string}):Promise<AndroidUpdate>; openUpdate(options:{url:string;sha256:string}):Promise<void>; openServer(options: {url: string; section?:'info'}): Promise<void>; keepAwake(options:{enabled:boolean}):Promise<void>; feedback(options:{long:boolean}):Promise<void>; }
 export const NativeStudio = registerPlugin<NativeStudioPlugin>('NativeStudio');
 export const isAndroidApp = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 

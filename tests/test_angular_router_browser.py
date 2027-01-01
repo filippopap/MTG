@@ -43,7 +43,7 @@ def main():
         with app.test_client() as client:
             for path in ("/", "/dashboard", "/decks/search", "/decks/mine", "/decks/admin",
                          "/decks/typical", f"/decks/{deck}/editor", "/collection", "/research",
-                         "/practice", "/life-counter", "/login"):
+                         "/practice", "/life-counter", "/login", "/info"):
                 response = client.get(path)
                 assert response.status_code == 200 and b"<app-root>" in response.data, path
             for path in ("/api/not-a-route", "/missing.js", "/decks/not-a-number/editor", "/unknown"):
@@ -61,6 +61,15 @@ def main():
                 errors = []
                 page = browser.new_page(viewport={"width": 1440, "height": 920})
                 page.on("pageerror", lambda e: errors.append(str(e)))
+                # Info is public, and the form never needs the private recipient.
+                page.route("**/api/bug-report", lambda route: route.fulfill(json={"available":True} if route.request.method=="GET" else {"sent":True}))
+                page.goto(url + "/info")
+                expect(page.get_by_role("heading",name="Info",exact=True)).to_be_visible()
+                page.get_by_label("Titolo",exact=True).fill("Browser test")
+                page.get_by_label("Descrizione",exact=True).fill("Unexpected behaviour in browser")
+                page.get_by_role("button",name="Invia segnalazione",exact=True).click()
+                expect(page.get_by_text("Segnalazione inviata. Grazie!")).to_be_visible()
+                page.unroute("**/api/bug-report")
                 page.goto(url + "/decks/mine")
                 expect(page).to_have_url(url + "/login?returnUrl=%2Fdecks%2Fmine")
                 page.get_by_label("Password", exact=True).fill(password)

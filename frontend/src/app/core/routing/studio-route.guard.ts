@@ -10,6 +10,7 @@ export const studioRouteGuard: CanActivateFn = async (route, state) => {
   await ui.init();
   const page = route.data['page'] as StudioPage;
 
+  if (page === 'info') return true;
   if (page === 'login') return ui.auth() ? router.parseUrl(PAGE_PATHS.dashboard) : true;
   if (!ui.auth() && (!ui.guests() || page === 'my-decks' || page === 'admin-decks')) {
     return router.createUrlTree([PAGE_PATHS.login], { queryParams: { returnUrl: state.url } });

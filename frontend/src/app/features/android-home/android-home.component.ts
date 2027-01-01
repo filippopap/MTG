@@ -63,13 +63,13 @@ export class AndroidHome implements OnDestroy {
 
 
   life() { this.context.expanded.set(true); this.context.localLife.set(true); }
-  async connect() {
+  async connect(section?:'info') {
     if (this.busy) return;
     this.message = '';
     this.busy = true;
     try {
       const url = serverOrigin(this.server);
-      await NativeStudio.openServer({url});
+      await NativeStudio.openServer({url,section});
       this.server = url;
       void this.checkUpdate();
       try { localStorage.setItem(SERVER_KEY,url); } catch { /* Still usable this session. */ }

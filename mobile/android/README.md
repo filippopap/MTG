@@ -49,13 +49,17 @@ Dalla radice del checkout aggiornato, in PowerShell, con lo stesso account del d
 ```powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-python -m gestine.android_release --enable
+python -m gestione.android_release --enable
 ```
 
-Per l'avvio tramite Utilità di pianificazione, configura ANDROID_HOME e JAVA_HOME come variabili utente permanenti (oppure usa le posizioni standard rilevate automaticamente). Riavvia una volta il daemon dopo l'aggiornamento alla 4.58.0: un processo Python già avviato non ricarica il proprio codice. Poi la generazione è automatica anche quando non cambia la versione web ma il primo APK è ancora assente. Per disattivare ulteriori build: `python -m gestine.android_release --disable`.
+Per l'avvio tramite Utilità di pianificazione, configura ANDROID_HOME e JAVA_HOME come variabili utente permanenti (oppure usa le posizioni standard rilevate automaticamente). Riavvia una volta il daemon dopo l'aggiornamento alla 4.58.0: un processo Python già avviato non ricarica il proprio codice. Poi la generazione è automatica anche quando non cambia la versione web ma il primo APK è ancora assente. Per disattivare ulteriori build: `python -m gestione.android_release --disable`.
 
 Il processo Android copia gli asset **già verificati** in una cartella temporanea fuori dal checkout, esegue npm ci, Capacitor sync, Gradle assembleRelease, zipalign, firma e verifica APK (anche application ID e versione). Non aggiunge un passaggio obbligatorio alla verifica web. Una build fallita non modifica la release web né il precedente APK; riprova dopo cinque minuti. Il log è in `%LOCALAPPDATA%\MTGDeckStudio\android-release\build.log` (o MTG_DATA_DIR). Il risultato è pubblicato atomicamente solo se la release è ancora attiva, senza mai fare downgrade automatici.
 
 La chiave PKCS12 viene creata al primo rilascio, nella cartella dati privata `android-release/signing/`, con password casuale separata. **Conserva un backup protetto di studio.p12 e password.txt; non cancellarli e non condividerli.** Il certificato deve restare identico per tutte le versioni. Un APK debug precedentemente installato usa normalmente una firma diversa: non potrà essere aggiornato direttamente. Non disinstallare l'app se vuoi conservare lo storage locale; prima salva i dati o usa una versione firmata con la stessa chiave. Nessuna chiave, password, APK o build è committata.
 
 Dal sito: menu hamburger > **Scarica app Android**. Gli endpoint GET /api/android/latest e /api/android/download/{sha256} espongono esclusivamente metadati e APK pubblicato, anche prima del login, a chi può raggiungere il server; non espongono chiavi, log o dati personali. L'app locale Android controlla automaticamente il server HTTPS all'apertura e al ritorno in primo piano e periodicamente mentre la Home è visibile, oppure su richiesta. Confronta versionCode e certificato installato; propone il download nel browser soltanto per aggiornamenti compatibili. Il sistema Android richiede conferma per installare l'APK; nessuna installazione silenziosa e nessun aggiornamento dal Play Store. L'APK precedente resta disponibile se la nuova build non riesce.
+
+## Setup automatico Windows (4.59.0)
+
+Usare `gestione/InstallaGenerazioneAPK.bat` dal checkout aggiornato: installa le dipendenze SDK/JDK mancanti, registra i percorsi nella cartella dati e abilita la generazione. Nessuna build è prodotta dal BAT stesso. Riavviare il daemon una volta per caricare il nuovo codice; il rilascio APK continua a essere separato da quello web. La Home Android include anche il collegamento online alla pagina Info.

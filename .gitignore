@@ -23,3 +23,10 @@ web_auth.json
 *.aab
 *.jks
 *.keystore
+
+# Private server setup
+bug-mail.json
+android-toolchain.json
+android-build.enabled
+android-release/
+.bug-mail-*

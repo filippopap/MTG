@@ -1,5 +1,5 @@
-"""Compatibility entrypoint: implementation in gestine.release_manager. Do not remove."""
+"""Compatibility entrypoint: implementation in gestione.release_manager. Do not remove."""
 import sys
-from gestine import release_manager as _impl
+from gestione import release_manager as _impl
 
 sys.modules[__name__] = _impl

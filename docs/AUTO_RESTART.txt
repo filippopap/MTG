@@ -2,13 +2,13 @@ MTG DECK STUDIO - RILASCIO WEB VERIFICATO (4.52.0, repository solo sorgenti)
 
 ATTIVAZIONE UNA TANTUM
 1. Salva la partita e arresta il vecchio supervisore (CTRL+C per LAN;
-   gestine/ArrestaServerWindows.bat per il server pianificato).
+   gestione/ArrestaServerWindows.bat per il server pianificato).
 2. Controlla git status, poi git pull --ff-only origin master.
 3. Verifica Python 3.10+ con Tkinter, Git, Node compatibile Angular 20/npm.
-4. Avvia gestine/AvviaWeb.bat o gestine/AvviaServerWindows.bat.
+4. Avvia gestione/AvviaWeb.bat o gestione/AvviaServerWindows.bat.
 5. Il primo ciclo verifica tutto e puo richiedere diversi minuti.
    LAN: console. Server gestito: server-logs/auto-restart.log.
-6. gestine/ConfiguraAggiornamentiAutomatici.bat, scelta 1, se vuoi scaricare
+6. gestione/ConfiguraAggiornamentiAutomatici.bat, scelta 1, se vuoi scaricare
    automaticamente origin/master. Scelta 2: solo nuovi commit locali puliti.
 
 GATE (ogni nuovo commit, non file non committati)
@@ -30,7 +30,7 @@ intervento manuale; usare migrazioni retrocompatibili.
 La partita in memoria non sopravvive al cambio del processo.
 I sorgenti non committati non sono pubblicati. Per test locali:
   py -3 -m pip install -r requirements.txt -r requirements-web.txt
-  py -3 -m gestine.check_sources
+  py -3 -m gestione.check_sources
 Le copie sorgenti ZIP non contengono web_dist: usare un checkout Git per il gate.
 Il supervisore non si aggiorna da solo: quando auto_restart.py o
 release_manager.py cambiano, arrestare e riavviare il daemon.
@@ -60,7 +60,7 @@ AVANZAMENTO, TIMEOUT E CACHE
 - La prima esecuzione puo' ancora richiedere diversi minuti: nessuna release
   non verificata viene avviata.
 - Dopo modifiche al supervisore, chiudi quello vecchio con Ctrl+C e aggiorna
-  manualmente il checkout prima di riavviare gestine/AvviaWeb.bat.
+  manualmente il checkout prima di riavviare gestione/AvviaWeb.bat.
 
 COMPATIBILITA WINDOWS
 - Le connessioni SQLite del catalogo vengono chiuse a fine transazione,
@@ -78,7 +78,7 @@ HEALTH CHECK E PRIMO AVVIO
 - La regressione test_supervised_start avvia realmente Waitress con un
   virtualenv (anche su Windows CI) e verifica /api/health prima di arrestarlo.
 - Dopo aggiornamenti al supervisore, fermarlo con Ctrl+C, effettuare il
-  pull fast-forward e riavviare gestine/AvviaWeb.bat.
+  pull fast-forward e riavviare gestione/AvviaWeb.bat.
 
 MIGRAZIONE 4.52.0
 Gli entry point Python radice e requirements*.txt restano compatibili con

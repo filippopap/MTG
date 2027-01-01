@@ -1,0 +1,131 @@
+# Release 4.59.0 — Setup APK, gestione e Info
+
+- Canonicalizzazione della directory: tutto il codice operativo in gestione/; i precedenti entry point Python e BAT di gestine/ restano shim di compatibilità.
+- Setup toolchain Android Windows, configurazione SMTP privata senza destinatario predefinito, Info e form con allegati e limiti.
+- Nessuna build, APK o credenziale nel checkout.
+
+## Modificati
+
+- `.dockerignore`
+- `.github/workflows/verify.yml`
+- `.gitignore`
+- `README.md`
+- `auto_restart.py`
+- `core/version.py`
+- `docs/AUTO_RESTART.txt`
+- `docs/GUIDA_ESECUZIONE.md`
+- `docs/SCORER_API.txt`
+- `frontend/ARCHITECTURE.md`
+- `frontend/package-lock.json`
+- `frontend/package.json`
+- `frontend/src/app/app.routes.ts`
+- `frontend/src/app/core/config/version.ts`
+- `frontend/src/app/core/routing/route-paths.ts`
+- `frontend/src/app/core/routing/studio-route.guard.ts`
+- `frontend/src/app/core/services/native-studio.ts`
+- `frontend/src/app/features/android-home/android-home.component.html`
+- `frontend/src/app/features/android-home/android-home.component.ts`
+- `frontend/src/app/layout/header/header.component.html`
+- `frontend/src/app/layout/navigation/navigation.component.html`
+- `gestine/ArrestaServerWindows.bat`
+- `gestine/Avvia.bat`
+- `gestine/AvviaServerWindows.bat`
+- `gestine/AvviaStudio.bat`
+- `gestine/AvviaWeb.bat`
+- `gestine/BackupServerWindows.bat`
+- `gestine/CambiaProfiloServerWindows.bat`
+- `gestine/ConfiguraAccessoRemotoWindows.bat`
+- `gestine/ConfiguraAggiornamentiAutomatici.bat`
+- `gestine/DisinstallaServerWindows.bat`
+- `gestine/InstallaEDHPower.bat`
+- `gestine/InstallaEDHPowerServerWindows.bat`
+- `gestine/InstallaServerWindows.bat`
+- `gestine/StatoServerWindows.bat`
+- `gestine/__init__.py`
+- `gestine/android_release.py`
+- `gestine/auto_restart.py`
+- `gestine/check_sources.py`
+- `gestine/release_manager.py`
+- `gestine/release_process.py`
+- `gestine/server_admin.py`
+- `gestine/server_host.py`
+- `gestine/spellbook_catalog.py`
+- `gestine/studio_launcher.py`
+- `gestine/verify_release.py`
+- `mobile/android/README.md`
+- `mobile/android/native/NativeStudioPlugin.java`
+- `mobile/android/native/ServerActivity.java`
+- `mobile/android/package-lock.json`
+- `mobile/android/package.json`
+- `release_manager.py`
+- `release_process.py`
+- `server_admin.py`
+- `server_host.py`
+- `services/edhpower_browser.py`
+- `spellbook_catalog.py`
+- `studio_launcher.py`
+- `tests/test_android_release.py`
+- `tests/test_angular_router_browser.py`
+- `tests/test_repository_layout.py`
+- `tests/test_web_server.py`
+- `verify_release.py`
+- `webapp/server.py`
+
+## Aggiunti (inclusi spostamenti da gestine/)
+
+- `docs/CHANGESET_4.59.0.md`
+- `frontend/src/app/features/info/info.component.css`
+- `frontend/src/app/features/info/info.component.html`
+- `frontend/src/app/features/info/info.component.ts`
+- `gestione/ArrestaServerWindows.bat`
+- `gestione/Avvia.bat`
+- `gestione/AvviaServerWindows.bat`
+- `gestione/AvviaStudio.bat`
+- `gestione/AvviaWeb.bat`
+- `gestione/BackupServerWindows.bat`
+- `gestione/CambiaProfiloServerWindows.bat`
+- `gestione/ConfiguraAccessoRemotoWindows.bat`
+- `gestione/ConfiguraAggiornamentiAutomatici.bat`
+- `gestione/ConfiguraEmailBug.bat`
+- `gestione/DisinstallaServerWindows.bat`
+- `gestione/InstallaEDHPower.bat`
+- `gestione/InstallaEDHPowerServerWindows.bat`
+- `gestione/InstallaGenerazioneAPK.bat`
+- `gestione/InstallaServerWindows.bat`
+- `gestione/StatoServerWindows.bat`
+- `gestione/__init__.py`
+- `gestione/android_release.py`
+- `gestione/auto_restart.py`
+- `gestione/check_sources.py`
+- `gestione/configure_bug_mail.py`
+- `gestione/docker/Dockerfile`
+- `gestione/docker/compose.yaml`
+- `gestione/raspberry/enable-remote.sh`
+- `gestione/raspberry/install-edhpower.sh`
+- `gestione/raspberry/install.sh`
+- `gestione/raspberry/mtg-deck-studio-maintenance.service`
+- `gestione/raspberry/mtg-deck-studio-maintenance.timer`
+- `gestione/raspberry/mtg-deck-studio.service`
+- `gestione/release_manager.py`
+- `gestione/release_process.py`
+- `gestione/server_admin.py`
+- `gestione/server_host.py`
+- `gestione/spellbook_catalog.py`
+- `gestione/studio_launcher.py`
+- `gestione/verify_release.py`
+- `gestione/windows/android-setup.ps1`
+- `gestione/windows/server.ps1`
+- `services/bug_reports.py`
+- `tests/test_bug_reports.py`
+
+## Rimossi (spostati in gestione/)
+
+- `gestine/docker/Dockerfile`
+- `gestine/docker/compose.yaml`
+- `gestine/raspberry/enable-remote.sh`
+- `gestine/raspberry/install-edhpower.sh`
+- `gestine/raspberry/install.sh`
+- `gestine/raspberry/mtg-deck-studio-maintenance.service`
+- `gestine/raspberry/mtg-deck-studio-maintenance.timer`
+- `gestine/raspberry/mtg-deck-studio.service`
+- `gestine/windows/server.ps1`

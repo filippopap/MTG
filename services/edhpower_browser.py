@@ -19,7 +19,7 @@ def validate_response(raw,expected):
     return all(canonical(v["card"]) in known for zone in ("main","commanders") for v in expected[zone])
 def analyze(url,payload):
     try:from playwright.sync_api import sync_playwright
-    except ImportError as exc:raise ValueError("Installa il componente EDH Power Level: gestine/InstallaEDHPower.bat (desktop) o gestine/InstallaEDHPowerServerWindows.bat (server Windows) oppure gestine/raspberry/install-edhpower.sh sul Raspberry Pi.") from exc
+    except ImportError as exc:raise ValueError("Installa il componente EDH Power Level: gestione/InstallaEDHPower.bat (desktop) o gestione/InstallaEDHPowerServerWindows.bat (server Windows) oppure gestione/raspberry/install-edhpower.sh sul Raspberry Pi.") from exc
     from services.power_scores import number
     with sync_playwright() as pw:
         opts={"headless":True}

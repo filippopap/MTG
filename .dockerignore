@@ -9,3 +9,8 @@ web_auth.json
 mobile/android/android
 mobile/android/www
 mobile/android/.www-*
+**/bug-mail.json
+**/.bug-mail-*
+**/android-toolchain.json
+**/android-build.enabled
+**/android-release

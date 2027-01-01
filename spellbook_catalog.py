@@ -1,6 +1,6 @@
-"""Compatibility entrypoint: implementation in gestine.spellbook_catalog. Do not remove."""
+"""Compatibility entrypoint: implementation in gestione.spellbook_catalog. Do not remove."""
 import sys
-from gestine import spellbook_catalog as _impl
+from gestione import spellbook_catalog as _impl
 
 if __name__ == "__main__":
     _impl.main()

@@ -5,7 +5,7 @@ import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
-from gestine import auto_restart, verify_release
+from gestione import auto_restart, verify_release
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,12 +16,21 @@ class RepositoryLayoutTests(unittest.TestCase):
                      "server_host", "server_admin", "verify_release"):
             with self.subTest(name=name):
                 self.assertIs(importlib.import_module(name),
-                              importlib.import_module("gestine." + name))
+                              importlib.import_module("gestione." + name))
         self.assertEqual(auto_restart.ROOT, ROOT)
         self.assertEqual(verify_release.ROOT, ROOT)
         for name in ("requirements.txt", "requirements-web.txt", "web_server.py",
                      "server_host.py", "verify_release.py"):
             self.assertTrue((ROOT / name).is_file(), name)
+
+    def test_legacy_typo_package_and_launchers(self):
+        for name in ("auto_restart","android_release","check_sources","verify_release","server_host","release_manager","release_process"):
+            self.assertIs(importlib.import_module("gestine."+name),importlib.import_module("gestione."+name))
+        for name in ("AvviaWeb.bat","ConfiguraAggiornamentiAutomatici.bat","AvviaServerWindows.bat"):
+            self.assertIn("gestione", (ROOT/"gestine"/name).read_text())
+            self.assertTrue((ROOT/"gestione"/name).is_file())
+        for name in ("InstallaGenerazioneAPK.bat","ConfiguraEmailBug.bat"):
+            self.assertTrue((ROOT/"gestione"/name).is_file())
 
     def test_older_daemon_can_call_candidate_verify_entrypoint(self):
         with patch.object(verify_release, "main") as main:
@@ -29,7 +38,7 @@ class RepositoryLayoutTests(unittest.TestCase):
         main.assert_called_once_with()
 
     def test_existing_windows_task_can_call_host_entrypoint(self):
-        from gestine import server_host
+        from gestione import server_host
         with patch.object(server_host, "main") as main:
             runpy.run_path(str(ROOT / "server_host.py"), run_name="__main__")
         main.assert_called_once_with()
@@ -57,8 +66,8 @@ class RepositoryLayoutTests(unittest.TestCase):
 
     def test_ignore_generated_files_and_windows_managed_install(self):
         self.assertIn("/web_dist/", (ROOT / ".gitignore").read_text())
-        script = (ROOT / "gestine/windows/server.ps1").read_text()
+        script = (ROOT / "gestione/windows/server.ps1").read_text()
         self.assertIn('Join-Path $Root "server_host.py"', script)
         self.assertIn('Join-Path $Root ".git"', script)
         self.assertNotIn('Test-Path (Join-Path $Root "web_dist', script)
-        self.assertTrue((ROOT / "gestine/ConfiguraAggiornamentiAutomatici.bat").is_file())
+        self.assertTrue((ROOT / "gestione/ConfiguraAggiornamentiAutomatici.bat").is_file())

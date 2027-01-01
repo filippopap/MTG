@@ -45,6 +45,7 @@ from core.deck_sections import sections, section_name, rules_zone
 from services.deck_cuts import excess, suggest_cuts
 from core.version import VERSION
 from core.android_distribution import latest as latest_android, apk_path
+from services import bug_reports
 from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, proof
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
@@ -240,7 +241,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 if key in sessions:g.session_key=key;g.account=sessions[key][1]
                 else:new_session()
             if request.path=="/api/register" and not allow_registration:return jsonify(detail="Registrazione disabilitata."),403
-            if not allow_guests and not g.account and request.path not in ("/api/session","/api/login","/api/register"):
+            if not allow_guests and not g.account and request.path not in ("/api/session","/api/login","/api/register","/api/bug-report"):
                 return jsonify(detail="Accedi al server privato."),401
     image_activity=Counter()
     image_activity_lock=threading.Lock()
@@ -313,6 +314,26 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             raise HTTPException(404,"APK non disponibile.")
         return send_file(apk_path(db.path.parent,digest),mimetype="application/vnd.android.package-archive",
                          as_attachment=True,download_name="MTGDeckStudio-"+release["version"]+".apk",conditional=True)
+    report_limiter=bug_reports.ReportLimiter()
+    @app.get("/api/bug-report")
+    def bug_report_status():
+        return jsonify(available=bug_reports.read_config(db.path.parent) is not None)
+    @app.post("/api/bug-report")
+    def bug_report_send():
+        cfg=bug_reports.read_config(db.path.parent)
+        if not cfg:return jsonify(detail="Servizio segnalazioni non configurato."),503
+        if not report_limiter.acquire(request.remote_addr or "local"):
+            return jsonify(detail="Troppe segnalazioni. Riprova più tardi."),429
+        try:
+            try:report=bug_reports.prepare_report(request.get_json(silent=True))
+            except ValueError as exc:return jsonify(detail=str(exc)),400
+            bug_reports.deliver(cfg,report)
+        except Exception:
+            # Never include SMTP addresses, credentials or message contents in a response/log.
+            app.logger.warning("Invio segnalazione bug non riuscito.")
+            return jsonify(detail="Invio non riuscito. Riprova più tardi."),503
+        finally:report_limiter.release()
+        return jsonify(sent=True)
     # Explicit Angular Router deep links. API endpoints and absent assets remain 404.
     @app.get("/")
     @app.get("/dashboard")
@@ -326,8 +347,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @app.get("/practice")
     @app.get("/life-counter")
     @app.get("/login")
+    @app.get("/info")
     def index(deck_id=None):
-        if not (ASSETS/"index.html").exists():return "Frontend non disponibile: avvia il supervisore dalla cartella gestine per verificare la release.",503
+        if not (ASSETS/"index.html").exists():return "Frontend non disponibile: avvia il supervisore dalla cartella gestione per verificare la release.",503
         return send_from_directory(ASSETS,"index.html")
     @app.get("/offline-life")
     def offline_life():

@@ -2,7 +2,7 @@ import tempfile,unittest,json
 from pathlib import Path
 from unittest.mock import patch,Mock
 from core.android_distribution import latest, apk_path, version_code
-from gestine.android_release import publish, atomic_json, AndroidBuildSupervisor, MARKER
+from gestione.android_release import publish, atomic_json, AndroidBuildSupervisor, MARKER
 
 class AndroidReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -38,7 +38,7 @@ class AndroidReleaseTests(unittest.TestCase):
         active=self.data/self.sha
         active.mkdir();atomic_json(active/"verified.json",{"version":"4.58.0","commit":self.sha})
         builder=AndroidBuildSupervisor(self.data,self.state)
-        with patch("gestine.android_release.subprocess.Popen") as popen:
+        with patch("gestione.android_release.subprocess.Popen") as popen:
             builder.tick(active);popen.assert_not_called()
             (self.data/MARKER).touch();child=Mock();child.poll.return_value=None;popen.return_value=child
             builder.tick(active);builder.tick(active);self.assertEqual(popen.call_count,1)

@@ -2,7 +2,7 @@ services:
   studio:
     build:
       context: "${MTG_RELEASE_APP:?Indica il percorso assoluto app della release verificata}"
-      dockerfile: gestine/docker/Dockerfile
+      dockerfile: gestione/docker/Dockerfile
     command: ["--profile","${MTG_SERVER_PROFILE:-server-lite}"]
     ports:
       - "127.0.0.1:8000:8000"

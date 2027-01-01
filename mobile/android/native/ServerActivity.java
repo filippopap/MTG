@@ -97,7 +97,7 @@ public class ServerActivity extends Activity {
             if(url.startsWith("https://")) external(Uri.parse(url));
             else error("Per scaricare questo file usa la web app nel browser.");
         });
-        web.loadUrl(origin);
+        web.loadUrl(origin+(getIntent().getBooleanExtra("info",false)?"/info":""));
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
