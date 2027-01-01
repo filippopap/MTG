@@ -11,5 +11,5 @@ import { Studio } from '@core/services/studio.service';
 export class ContextMenu {
   readonly ui = inject(Studio);
   menuX(x: number) { return Math.max(8, Math.min(x, innerWidth - 310)); }
-  menuY(y: number, n: number) { return Math.max(8, Math.min(y, innerHeight - Math.min(520, 65 + n * 42))); }
+  menuY(y: number, n: number) { return Math.max(8, Math.min(y, innerHeight - Math.min(innerHeight * .8, 118 + n * 44) - 8)); }
 }

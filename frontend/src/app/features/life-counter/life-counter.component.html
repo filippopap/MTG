@@ -28,7 +28,8 @@
   @if(panel){
     <div class="life-modal-backdrop" (pointerdown)="backdropDown($event)" (click)="backdropClick($event)">
       <section class="life-modal" role="dialog" aria-modal="true" [attr.aria-label]="panel==='options'?'Opzioni Life counter':panel==='life'?'Imposta punti vita':'Danni Commander'" (click)="$event.stopPropagation()" (touchstart)="modalTouchStart($event)" (touchend)="modalTouchEnd($event)" (touchcancel)="modalTouchCancel()">
-        <header><h2>{{panel==='options'?'Opzioni':panel==='life'?'Punti vita':'Danni Commander'}} @if(panel!=='options'){<small>· {{name(selected)}}</small>}</h2><button class="modal-close" aria-label="Chiudi" (click)="closePanel()">×</button></header>
+        <header><h2>{{panel==='options'?'Opzioni':panel==='life'?'Punti vita':'Danni Commander'}} @if(panel!=='options'){<small>· {{name(selected)}}</small>}</h2><button type="button" class="btn btn-secondary window-close" aria-label="Chiudi" (click)="closePanel()">×</button></header>
+        <div class="life-modal-body">
         @if(panel==='life'){
           <form class="life-edit" (submit)="$event.preventDefault();applyLife()">
             <label for="life-value">Nuovo totale PV</label><input id="life-value" type="number" inputmode="numeric" min="-9999" max="9999" class="form-control" [value]="lifeValue" (input)="lifeValue=$any($event.target).valueAsNumber" autofocus>
@@ -87,6 +88,7 @@
           <div class="panel dice-settings"><h3>Chi inizia?</h3><div><select class="form-select" aria-label="Tipo di dado" [ngModel]="diceSides.toString()" (ngModelChange)="diceSides=+$event"><option [value]="20">D20</option><option [value]="6">D6</option></select><button class="btn btn-primary" (click)="roll()">Lancia dadi</button></div></div>
           <small class="text-secondary">Tap a sinistra/destra: −1/+1 PV. Tieni premuto: −10/+10. Tap al centro: imposta PV. Swipe sul campo: danni Commander.</small>
         }
+        </div>
       </section>
     </div>
   }

@@ -111,8 +111,20 @@ def main():
                 area.fill(area.input_value().replace("67 Editor Forest","66 Editor Forest"))
                 page.get_by_role("button",name="Salva lista completa").click()
                 expect(page.get_by_role("button",name="Migliora mazzo",exact=True)).to_be_disabled()
-                # Mobile scroll: tabs remain at viewport top.
+                # Fullscreen card details are viewport-contained and have an accessible close icon.
                 page.set_viewport_size({"width":390,"height":844})
+                card = page.locator("studio-editor studio-cards .art-button, studio-editor studio-cards .compact-card-row, studio-editor studio-cards tbody tr").first
+                expect(card).to_be_visible()
+                card.click()
+                detail = page.locator(".independent-detail.detail-expanded")
+                expect(detail).to_be_visible()
+                close = detail.get_by_role("button", name="Chiudi dettagli")
+                expect(close).to_be_visible()
+                box=close.bounding_box()
+                assert box and box["x"]>=0 and box["x"]+box["width"]<=391 and box["y"]>=0 and box["y"]+box["height"]<=845,box
+                close.click()
+                expect(detail).to_have_count(0)
+                # Mobile scroll: tabs remain at viewport top.
                 page.evaluate("window.scrollTo(0,document.body.scrollHeight)")
                 page.wait_for_timeout(300)
                 box=page.locator(".editor-zone-bar").bounding_box()

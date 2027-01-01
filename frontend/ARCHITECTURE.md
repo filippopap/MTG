@@ -161,3 +161,9 @@ test eseguiti e il relativo commit.
 - Danni generici preesistenti, quando vengono specificati i comandanti, restano
   non attribuiti e non determinano l'eliminazione; si possono attribuire ai
   singoli comandanti senza sottrarre nuovamente punti vita.
+
+## Responsive 4.53.0
+
+- `styles/11-responsive-windows.css` centralizza il layout viewport-safe della shell e delle finestre interattive: intestazione a più righe sui dispositivi stretti, azioni interamente raggiungibili, modali centrate con safe-area e contenuto scrollabile.
+- `window-close` è il target condiviso della X di chiusura (modali, menu contestuali, identità colore, dettagli espansi, Life Counter). Il pulsante rimane fuori dal corpo scrollabile o in una testata sticky.
+- Le tabelle, i tab e il tavolo conservano lo scroll interno. I test Chromium Router ed Editor verificano larghezze 320–768 px, orientamento orizzontale, chiusura e geometria delle finestre; la build è esclusiva del gate del daemon.

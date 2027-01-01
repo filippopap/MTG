@@ -8,7 +8,7 @@
         class="identity-picker"
         #identityMenu
         (toggle)="positionIdentity()"
-        (keydown.escape)="closeIdentity(true)"><summary class="btn btn-secondary identity-trigger" aria-label="Identità colore esatta per random">@if(randomColors!=='any'){<studio-mana [value]="randomColors" [identity]="true"></studio-mana>}<span>{{identityName(randomColors)}}</span><span class="identity-chevron" aria-hidden="true">▾</span></summary><div class="identity-options"><button
+        (keydown.escape)="closeIdentity(true)"><summary class="btn btn-secondary identity-trigger" aria-label="Identità colore esatta per random">@if(randomColors!=='any'){<studio-mana [value]="randomColors" [identity]="true"></studio-mana>}<span>{{identityName(randomColors)}}</span><span class="identity-chevron" aria-hidden="true">▾</span></summary><div class="identity-options"><div class="identity-options-heading"><span>Identità colore</span><button type="button" class="btn btn-secondary window-close" aria-label="Chiudi identità colore" title="Chiudi" (click)="closeIdentity(true)">×</button></div><button
             type="button"
             class="identity-option identity-any"
             [class.chosen]="randomColors==='any'"

@@ -67,6 +67,52 @@ def main():
                 page.get_by_role("button", name="Accedi", exact=True).click()
                 expect(page).to_have_url(url + "/decks/mine")
                 expect(page.get_by_role("heading", name="I Miei Mazzi", exact=True)).to_be_visible()
+                # Responsive shell on narrow phones and landscape/compact tablets.
+                def assert_centered(window, close):
+                    box = window.bounding_box()
+                    x = close.bounding_box()
+                    viewport = window.page.viewport_size
+                    assert box and x and viewport, (box, x, viewport)
+                    w, h = viewport["width"], viewport["height"]
+                    assert box["x"] >= -1 and box["y"] >= -1, box
+                    assert box["x"] + box["width"] <= w + 1 and box["y"] + box["height"] <= h + 1, (box, viewport)
+                    assert abs(box["x"] + box["width"] / 2 - w / 2) <= 3, (box, viewport)
+                    assert abs(box["y"] + box["height"] / 2 - h / 2) <= 3, (box, viewport)
+                    assert x["x"] >= box["x"] and x["x"] + x["width"] <= box["x"] + box["width"] + 1, (x, box)
+                    assert x["y"] >= box["y"] and x["y"] + x["height"] <= box["y"] + box["height"] + 1, (x, box)
+                    assert x["width"] >= 40 and x["height"] >= 40, x
+                for width, height in ((320, 640), (360, 740), (390, 844), (568, 320), (768, 1024)):
+                    page.set_viewport_size({"width":width,"height":height})
+                    expect(page.locator(".header-logout")).to_be_visible()
+                    assert page.evaluate("""() => {
+                        const buttons = [...document.querySelectorAll('.header-end button')];
+                        return document.documentElement.scrollWidth <= innerWidth+1 &&
+                            buttons.every(b => {const r=b.getBoundingClientRect();return r.left>=-1 && r.right<=innerWidth+1;});
+                    }"""), (width, height)
+                    page.locator(".header-account").click()
+                    dialog = page.locator(".studio-dialog:visible")
+                    close = dialog.get_by_role("button", name="Chiudi", exact=True)
+                    expect(dialog).to_be_visible()
+                    assert_centered(dialog, close)
+                    close.click()
+                    expect(dialog).to_have_count(0)
+                page.set_viewport_size({"width":320,"height":640})
+                page.get_by_role("button", name="Importa da Moxfield", exact=True).click()
+                dialog = page.locator(".studio-dialog:visible")
+                close = dialog.get_by_role("button", name="Chiudi", exact=True)
+                expect(dialog).to_be_visible()
+                assert_centered(dialog, close)
+                before = close.bounding_box()
+                dialog.locator(".dialog-body").evaluate("(el) => el.scrollTop = el.scrollHeight")
+                assert close.bounding_box() == before, "Header close moved while scrolling"
+                close.click()
+                page.get_by_role("button", name="Azioni mazzo", exact=True).first.click()
+                menu = page.locator(".context-menu")
+                expect(menu).to_be_visible()
+                assert_centered(menu, menu.get_by_role("button", name="Chiudi menu"))
+                menu.get_by_role("button", name="Chiudi menu").click()
+                expect(menu).to_have_count(0)
+                page.set_viewport_size({"width":1440,"height":920})
                 # Login return URL, route data mode binding, and editor deep links.
                 page.locator("article.deck-item").filter(has_text="Router Deck").get_by_role("button", name="Apri", exact=True).click()
                 expect(page).to_have_url(url + f"/decks/{deck}/editor")
@@ -105,6 +151,16 @@ def main():
                                      ("Ricerca carte", "/research"), ("Mazzi tipici", "/decks/typical")]:
                     page.locator(".studio-nav").get_by_role("button", name=label, exact=True).click()
                     expect(page).to_have_url(url + route)
+                # Colour identity selector is a centered, dismissible popup on narrow screens.
+                page.set_viewport_size({"width":320,"height":640})
+                page.locator(".identity-trigger").click()
+                identity = page.locator(".identity-options")
+                close = identity.get_by_role("button", name="Chiudi identità colore")
+                expect(identity).to_be_visible()
+                assert_centered(identity, close)
+                close.click()
+                expect(identity).to_be_hidden()
+                page.set_viewport_size({"width":1440,"height":920})
                 # Dashboard tile, fullscreen by default, swipe, long press, damage, options and persistence.
                 page.locator(".studio-nav").get_by_role("button", name="Dashboard", exact=True).click()
                 page.evaluate("""localStorage.setItem('mtg-life-counter-v1',JSON.stringify({count:4,startingLife:40,players:Array.from({length:4},(_,i)=>({name:'Giocatore '+(i+1),life:40}))}))""")
@@ -250,6 +306,20 @@ def main():
                 phone.wait_for_timeout(150)
                 touch(center(pv))
                 expect(phone.get_by_role("dialog",name="Imposta punti vita")).to_be_visible()
+                modal = phone.locator(".life-modal")
+                close = modal.get_by_role("button", name="Chiudi", exact=True)
+                assert_centered(modal,close)
+                close.tap()
+                phone.get_by_role("button",name="Opzioni",exact=True).tap()
+                expect(modal).to_be_visible()
+                assert_centered(modal,close)
+                body = modal.locator(".life-modal-body")
+                assert body.evaluate("(el) => el.scrollHeight > el.clientHeight"), "Long options must scroll internally"
+                before = close.bounding_box()
+                body.evaluate("(el) => el.scrollTop = el.scrollHeight")
+                assert close.bounding_box() == before, "Life counter close moved while scrolling"
+                close.tap()
+                expect(modal).to_have_count(0)
                 phone.close()
                 # Guest/manual Partner names, legacy attribution and damage from the victim's own commander.
                 manual=browser.new_page(viewport={"width":1280,"height":850})

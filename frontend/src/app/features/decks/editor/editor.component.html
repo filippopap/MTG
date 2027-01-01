@@ -65,11 +65,11 @@
               (pick)="select($event)"
               (details)="ui.detail($event)"
               (menu)="menu($event)"></studio-cards></div>}</div>@if(!groups.length){<div class="empty-state">Nessuna carta in questa zona.</div>}</section>
- <aside class="card-detail panel independent-detail" [class.detail-expanded]="detailsExpanded&&selected">@if(selected){<div class="detail-panel-heading"><h4>Dettagli e ruling</h4><button
-              class="btn btn-sm btn-secondary"
+ <aside class="card-detail panel independent-detail" [class.detail-expanded]="detailsExpanded&&selected">@if(selected){<div class="detail-panel-heading"><h4>Dettagli e ruling</h4><div class="detail-panel-actions"><button
+              type="button" class="btn btn-sm btn-secondary detail-expand-toggle"
               (click)="detailsExpanded=!detailsExpanded"
               [attr.aria-expanded]="detailsExpanded"
-              [title]="detailsExpanded?'Riduci dettagli':'Espandi dettagli'">{{detailsExpanded?'↙ Riduci':'↗ Espandi'}}</button></div><studio-details [entry]="selected" [sequence]="detailList" (navigateEntry)="select($event)"></studio-details>@if(d.editable){<div class="toolbar mt-2"><button class="btn btn-secondary" (click)="qty(selected,selected.quantity+1)">+1</button><button class="btn btn-secondary" (click)="qty(selected,selected.quantity-1)">−1</button><button class="btn btn-secondary" (click)="moveMenu($event,selected)">Sposta</button><button class="btn btn-outline-danger" (click)="remove(selected)">Rimuovi</button></div>}}@else{<p class="text-secondary">Seleziona una carta.</p>}</aside></div>
+              [title]="detailsExpanded?'Riduci dettagli':'Espandi dettagli'">{{detailsExpanded?'↙ Riduci':'↗ Espandi'}}</button>@if(detailsExpanded){<button type="button" class="btn btn-secondary window-close" aria-label="Chiudi dettagli" title="Chiudi" (click)="detailsExpanded=false">×</button>}</div></div><studio-details [entry]="selected" [sequence]="detailList" (navigateEntry)="select($event)"></studio-details>@if(d.editable){<div class="toolbar mt-2"><button class="btn btn-secondary" (click)="qty(selected,selected.quantity+1)">+1</button><button class="btn btn-secondary" (click)="qty(selected,selected.quantity-1)">−1</button><button class="btn btn-secondary" (click)="moveMenu($event,selected)">Sposta</button><button class="btn btn-outline-danger" (click)="remove(selected)">Rimuovi</button></div>}}@else{<p class="text-secondary">Seleziona una carta.</p>}</aside></div>
  <ng-template #artTpl let-e><studio-art-gallery [entry]="e" [editable]="true"></studio-art-gallery></ng-template>
  <ng-template #drawTpl><studio-draw-calculator [deck]="d"></studio-draw-calculator></ng-template>
  <ng-template #cutsTpl><studio-deck-cuts></studio-deck-cuts></ng-template>

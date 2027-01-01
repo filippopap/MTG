@@ -1,0 +1,108 @@
+/* Viewport-safe shell and interactive windows. Loaded last, after feature styles. */
+app-root{display:block;min-width:0;max-width:100%}
+.studio-header,.studio-nav,.status-line,.studio-main{width:100%;min-width:0;max-width:100%}
+.studio-main{max-width:2000px}
+.studio-header{flex-wrap:wrap}
+.studio-header .brand{min-width:0;max-width:100%;flex-shrink:0}
+.studio-header .brand-mark{flex-shrink:0}
+.studio-header .brand>div:last-child{min-width:0}
+.header-end{min-width:0;max-width:100%;flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end}
+.header-end>.btn{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.header-end>.header-account{max-width:min(100%,290px)}
+.header-end>.header-logout{flex:none}
+.studio-main>router-outlet+*,.page-heading>*,.toolbar>*,.panel,.dialog-body>*{min-width:0;max-width:100%}
+.studio-main :is(h1,h2,h3,h4),.dialog-body :is(h1,h2,h3,h4),.spellbook-batch,.folder-breadcrumb{overflow-wrap:anywhere}
+.studio-main .toolbar>.btn,.studio-main .page-heading>.btn,.dialog-body .btn,.life-modal .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.studio-main .toolbar>.grow,.dialog-body .toolbar>.grow{min-width:min(120px,100%)}
+.studio-nav,.zone-tabs,.table-responsive{min-width:0;max-width:100%;overscroll-behavior-inline:contain}
+.table-responsive{overflow-x:auto}
+.stats-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.metric-strip>div{min-width:0;overflow-wrap:anywhere}
+.studio-toast{overflow-wrap:anywhere}
+
+/* Single, consistent close target. Never shrink or scroll it with the content. */
+.window-close,.context-menu button.window-close{
+  display:inline-grid;place-items:center;flex:0 0 42px;width:42px;height:42px;
+  min-width:42px;min-height:42px;padding:0;line-height:1;font-size:26px;
+  font-weight:500;white-space:nowrap;cursor:pointer;text-align:center
+}
+.window-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Dialogs use the available viewport (including safe areas) rather than document width. */
+.dialog-backdrop{
+  display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+    max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  overflow:hidden
+}
+.studio-dialog{
+  width:min(1100px,100%);min-width:0;min-height:0;max-height:min(100%,950px);
+  border-radius:9px;overflow:hidden
+}
+.studio-dialog>header{flex:0 0 auto;align-items:flex-start;min-width:0;gap:8px}
+.studio-dialog>header>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.studio-dialog>header .link-button{text-align:left;white-space:normal}
+.dialog-body{min-height:0;min-width:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain}
+.dialog-body .sticky-dialog-footer{bottom:-16px}
+
+/* Expanded details are a fixed viewport, with an always visible close header. */
+.independent-detail.detail-expanded{
+  inset:0;width:100%;height:100dvh;max-width:100%;max-height:100dvh;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+    max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  overflow:auto;scrollbar-gutter:auto
+}
+.detail-expanded .detail-panel-heading{align-items:flex-start;gap:8px}
+.detail-panel-heading h4{flex:1;min-width:0;overflow-wrap:anywhere}
+.detail-panel-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.detail-expanded .detail-art{margin-inline:auto}
+.detail-expanded .research-detail{min-width:0}
+.context-menu{width:min(298px,calc(100vw - 16px));max-height:min(80dvh,calc(100dvh - 16px));overscroll-behavior:contain}
+.context-title,.identity-options-heading{
+  position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;
+  gap:8px;background:#202e3d
+}
+.context-title>span,.identity-options-heading>span{flex:1;min-width:0;overflow-wrap:anywhere;padding-block:8px}
+.context-menu button.window-close{color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:5px}
+.identity-options-heading{color:var(--accent);font-weight:650;padding:4px;border-bottom:1px solid var(--line)}
+/* Lock only the page behind an actual overlay, not intentionally scrollable lists. */
+body:has(.dialog-backdrop:not([hidden]),.life-modal-backdrop,.independent-detail.detail-expanded,.context-scrim){overflow:hidden}
+
+@media(max-width:899px){
+  .studio-header{flex-direction:column;align-items:stretch;gap:8px}
+  .studio-header .brand{align-self:flex-start}
+  .header-end{flex:0 1 auto;width:100%;justify-content:flex-start}
+  .header-end>.header-account{max-width:100%}
+  .studio-dialog{width:100%}
+  .detail-expanded .detail-expand-toggle{display:none}
+}
+@media(max-width:575px){
+  .studio-header{padding:10px max(10px,env(safe-area-inset-right)) 10px max(10px,env(safe-area-inset-left))}
+  .header-end{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .header-end>.btn{width:100%;min-height:42px;font-size:12px;padding:7px 8px}
+  .header-end>.header-logout{justify-self:stretch}
+  .studio-main:not(.expanded){padding-inline:max(8px,env(safe-area-inset-left),env(safe-area-inset-right))}
+  .dialog-backdrop{padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right))
+    max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+  .studio-dialog>header{padding:10px 12px}
+  .dialog-body{padding:10px 12px 12px}
+  .dialog-body .sticky-dialog-footer{bottom:-12px}
+  .dialog-body .details-layout{grid-template-columns:minmax(0,1fr)}
+  .dialog-body .detail-art{max-width:min(210px,100%);margin-inline:auto}
+  .window-close,.context-menu button.window-close{width:44px;height:44px;min-width:44px;min-height:44px;flex-basis:44px}
+  .context-menu{position:absolute;inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%);width:min(340px,calc(100% - 16px));max-height:calc(100dvh - 24px);border-radius:9px;padding:5px}
+  .identity-options{position:fixed;left:50%!important;right:auto!important;top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(310px,calc(100% - 20px));max-height:calc(100dvh - 24px);z-index:1000}
+}
+@media(max-height:400px){
+  .studio-dialog>header{padding-block:5px}
+  .studio-dialog>header h2{font-size:clamp(15px,3vw,20px)}
+}
+@media(max-width:899px){
+  .compact-deck-rating{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+  .deck-actions{flex-wrap:wrap}
+  .deck-actions .btn{flex:1 1 auto;min-width:0;white-space:normal}
+  .deck-visibility-row{flex-wrap:wrap}
+  .deck-info,.overview-copy{min-width:0;overflow-wrap:anywhere}
+  .spellbook-batch details{width:100%;min-width:0}
+  .detail-navigation{flex-wrap:wrap;gap:4px}
+}

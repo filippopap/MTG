@@ -21,7 +21,7 @@
 .central-options svg{width:26px;height:26px}.central-options:disabled{opacity:.4}
 .life-modal-backdrop{position:fixed;inset:0;z-index:1050;background:#080e17b8;display:grid;place-items:center;padding:12px}
 .life-modal{width:min(560px,100%);max-height:calc(100dvh - 24px);overflow:auto;background:#182530;color:#e9f1f8;border:1px solid #546675;border-radius:13px;padding:16px;box-shadow:0 15px 55px #0009;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
-.life-modal header{display:flex;align-items:center;justify-content:space-between;gap:8px}.life-modal h2,.life-modal h3{margin:0}.life-modal h2{font-size:21px}.life-modal h2 small{font-size:14px;color:#aabdc8}.life-modal h3{font-size:16px;margin-bottom:8px}.life-modal p{margin:0}.modal-close{border:0;color:#fff;background:none;font-size:28px;line-height:1;padding:5px 9px}
+.life-modal header{display:flex;align-items:center;justify-content:space-between;gap:8px}.life-modal h2,.life-modal h3{margin:0}.life-modal h2{font-size:21px}.life-modal h2 small{font-size:14px;color:#aabdc8}.life-modal h3{font-size:16px;margin-bottom:8px}.life-modal p{margin:0}
 .options-actions,.counter-settings,.player-select,.color-palette,.card-search,.dice-settings>div{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.counter-settings{align-items:end}.counter-settings label,.options-player label,.life-edit label{display:block;font-size:12px;color:#c5d3dd;margin:4px 0}
 .options-player{display:flex;flex-direction:column;gap:6px}.player-select button.selected{background:#395c63;color:white;border-width:2px}.color-swatch{width:34px;height:34px;border:1px solid #fff7;border-radius:6px}.color-palette input{width:38px;height:34px;padding:0;border:0;background:transparent}.card-search input{flex:1;min-width:120px}.card-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:6px;max-height:260px;overflow:auto}.card-results button{color:inherit;background:#253643;border:1px solid #546675;border-radius:5px;padding:4px;font-size:11px;overflow:hidden}.card-results img{width:100%;aspect-ratio:.716;object-fit:cover;border-radius:3px}.card-results span{display:block}.dice-settings select{width:auto}
 .life-edit{display:flex;flex-direction:column;gap:8px}.life-edit input{font-size:28px;text-align:center}.damage-amount{width:120px}.damage-row{display:flex;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #425360}.damage-row>div{flex:1;min-width:0}.damage-row small,.damage-row strong{display:block;overflow-wrap:anywhere}.damage-row small{color:#a7bac8;font-size:11px}.damage-row b{white-space:nowrap}.damage-row.lethal b{color:#ff9797}.damage-life{font-size:16px;text-align:right}
@@ -42,3 +42,14 @@
 }
 
 .manual-commanders{display:flex;flex-direction:column;gap:6px;border-top:1px solid #425360;border-bottom:1px solid #425360;padding:10px 0;margin:4px 0}.manual-commanders h4{font-size:15px;margin:0}.manual-commanders label{margin:2px 0}.damage-row{flex-wrap:wrap}.damage-row>div{min-width:100px}
+
+/* Keep the close button visible while long option lists scroll. */
+.life-modal-backdrop{grid-template:minmax(0,1fr)/minmax(0,1fr);padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));overflow:hidden}
+.life-modal{min-width:0;min-height:0;max-height:100%;overflow:hidden;padding:0;gap:0}
+.life-modal header{flex:none;align-items:flex-start;padding:12px 14px;border-bottom:1px solid #425360;background:#223141}
+.life-modal header h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.life-modal-body{min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.life-modal-body>*{min-width:0;max-width:100%}
+.life-modal .damage-amount{width:120px}
+.life-modal .damage-row>div{min-width:min(100px,100%)}
+@media(max-width:575px){.life-modal header{padding:9px 10px}.life-modal-body{padding:10px}}
