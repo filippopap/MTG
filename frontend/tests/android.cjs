@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm'),ts=require('typescript');
 const mobile=path.resolve(__dirname,'../../mobile/android');
 const pkg=require(path.join(mobile,'package.json')),lock=require(path.join(mobile,'package-lock.json')),config=require(path.join(mobile,'capacitor.config.json'));
-assert.equal(pkg.version,require('../package.json').version);
+const declared=fs.readFileSync(path.resolve(__dirname,'../src/app/core/config/version.ts'),'utf8').match(/ANDROID_VERSION\s*=\s*"([^"]+)"/)[1];
+assert.equal(pkg.version,declared);
 assert.equal(lock.version,pkg.version);
 assert.equal(lock.packages[''].version,pkg.version);
 assert.equal(pkg.dependencies['@capacitor/core'],require('../package.json').dependencies['@capacitor/core']);
@@ -33,9 +34,11 @@ try{
   assert.match(manifest,/android:icon="@mipmap\/studio_launcher"/);
   const sha='a'.repeat(40),release=path.join(tmp,sha),app=path.join(release,'app'),assets=path.join(app,'web_dist');
   fs.mkdirSync(assets,{recursive:true});fs.mkdirSync(path.join(app,'frontend'));
+  fs.mkdirSync(path.join(app,'mobile/android'),{recursive:true});
+  fs.writeFileSync(path.join(app,'mobile/android/package.json'),JSON.stringify({version:pkg.version}));
   assert.throws(()=>validateRelease(release));
-  fs.writeFileSync(path.join(release,'verified.json'),JSON.stringify({commit:sha,version:pkg.version}));
-  fs.writeFileSync(path.join(app,'frontend/package.json'),JSON.stringify({version:pkg.version}));
+  fs.writeFileSync(path.join(release,'verified.json'),JSON.stringify({commit:sha,version:require('../package.json').version}));
+  fs.writeFileSync(path.join(app,'frontend/package.json'),JSON.stringify({version:require('../package.json').version}));
   fs.writeFileSync(path.join(assets,'index.html'),'<app-root></app-root>');
   assert.throws(()=>validateRelease(release));
   fs.writeFileSync(path.join(assets,'main-TEST.js'),'// fixture only');

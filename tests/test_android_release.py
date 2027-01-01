@@ -1,8 +1,8 @@
-import tempfile,unittest,json,os,subprocess,sys
+import tempfile,unittest,json,os,subprocess,sys,time
 from pathlib import Path
 from unittest.mock import patch,Mock
-from core.android_distribution import latest, apk_path, version_code
-from gestione.android_release import publish, atomic_json, AndroidBuildSupervisor, MARKER
+from core.android_distribution import latest, apk_path, version_code, build_status
+from gestione.android_release import publish, atomic_json, AndroidBuildSupervisor, MARKER, assert_current, BuildCancelled, gradle_args
 
 class AndroidReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -56,9 +56,53 @@ with patch.object(android_release, "build", fake_build):
                               capture_output=True,check=True,timeout=30)
         self.assertIn("✔ Capacitor", result.stdout.decode("utf-8"))
         self.assertIn("OK Capacitor sync", result.stdout.decode("utf-8"))
+    def release(self, sha, web="4.63.0", android="4.62.0"):
+        active=self.data/sha
+        active.mkdir(exist_ok=True)
+        atomic_json(active/"verified.json",{"version":web,"commit":sha})
+        atomic_json(active/"app/mobile/android/package.json",{"version":android})
+        return active
+
+    def test_separate_native_version_reuses_published_apk(self):
+        (self.data/MARKER).touch()
+        self.assertTrue(publish(self.data,self.apk,self.sha,"4.62.0",self.state,self.cert))
+        active=self.release(self.sha,web="4.63.0",android="4.62.0")
+        builder=AndroidBuildSupervisor(self.data,self.state)
+        with patch("gestione.android_release.subprocess.Popen") as popen:
+            builder.tick(active);popen.assert_not_called()
+            self.assertEqual(build_status(self.data,active/"app")["state"],"ready")
+            new=self.release("b"*40,web="4.64.0",android="4.63.0")
+            atomic_json(self.state,{"commit":new.name})
+            child=Mock();child.poll.return_value=None;popen.return_value=child
+            builder.tick(new);popen.assert_called_once()
+            self.assertEqual(build_status(self.data,new/"app")["targetVersion"],"4.63.0")
+            self.assertEqual(build_status(self.data,new/"app")["publishedVersion"],"4.62.0")
+
+    def test_cancel_superceded_or_disabled_and_cache_flags(self):
+        (self.data/MARKER).touch()
+        assert_current(self.data,self.state,self.sha)
+        atomic_json(self.state,{"commit":"c"*40})
+        with self.assertRaises(BuildCancelled):assert_current(self.data,self.state,self.sha)
+        atomic_json(self.state,{"commit":self.sha})
+        (self.data/MARKER).unlink()
+        with self.assertRaises(BuildCancelled):assert_current(self.data,self.state,self.sha)
+        args=gradle_args(Path("gradlew"),Path("mobile"))
+        self.assertIn("--daemon",args);self.assertIn("--build-cache",args)
+        self.assertIn("--max-workers=2",args);self.assertNotIn("--no-daemon",args)
+
+    def test_status_elapsed_and_stale(self):
+        active=self.release(self.sha)
+        (self.data/MARKER).touch()
+        status=self.data/"android-release/status.json"
+        now=time.time()
+        atomic_json(status,{"state":"building","version":"4.62.0","phase":"Gradle","started":now-240,"updated":now})
+        self.assertEqual(build_status(self.data,active/"app")["phase"],"Gradle")
+        self.assertGreaterEqual(build_status(self.data,active/"app")["elapsedSeconds"],240)
+        atomic_json(status,{"state":"building","version":"4.62.0","phase":"Gradle","started":now-500,"updated":now-240})
+        self.assertEqual(build_status(self.data,active/"app")["state"],"interrupted")
+
     def test_background_optional_and_single_job(self):
-        active=self.data/self.sha
-        active.mkdir();atomic_json(active/"verified.json",{"version":"4.58.0","commit":self.sha})
+        active=self.release(self.sha)
         builder=AndroidBuildSupervisor(self.data,self.state)
         with patch("gestione.android_release.subprocess.Popen") as popen:
             builder.tick(active);popen.assert_not_called()
@@ -68,3 +112,8 @@ with patch.object(android_release, "build", fake_build):
             self.assertEqual(popen.call_args.kwargs["env"]["PYTHONIOENCODING"],"utf-8")
             child.poll.return_value=1;builder.tick(active);self.assertEqual(popen.call_count,1)
             self.assertEqual(builder.retained_commit(),"")
+            new=self.release("b"*40,web="4.64.0",android="4.63.0")
+            atomic_json(self.state,{"commit":new.name})
+            child.poll.return_value=None
+            builder.tick(new)
+            self.assertEqual(popen.call_count,2)

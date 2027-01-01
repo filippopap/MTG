@@ -1,6 +1,6 @@
 import { Component, HostListener, inject, OnDestroy, signal, WritableSignal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { VERSION } from '@core/config/version';
+import { ANDROID_VERSION } from '@core/config/version';
 import { LIFE_CONTEXT, LifeContext } from '@core/services/life-context';
 import { NativeStudio, serverOrigin } from '@core/services/native-studio';
 import { AndroidUpdate, apkPath } from '@core/services/android-updates';
@@ -28,7 +28,7 @@ function savedServer() {
   }}]
 })
 export class AndroidHome implements OnDestroy {
-  readonly version = VERSION;
+  readonly version = ANDROID_VERSION;
   readonly context = injectAndroidContext();
   server = savedServer();
   message = '';

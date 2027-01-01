@@ -2,7 +2,7 @@
 from __future__ import annotations
 import argparse, contextlib, hashlib, json, logging, os, re, secrets, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
-from core.android_distribution import APP_ID, latest, apk_path, public_dir, version_code
+from core.android_distribution import APP_ID, latest, apk_path, public_dir, version_code, android_version
 from core.runtime import data_dir
 from gestione.release_process import run_logged, configure_utf8_output
 
@@ -109,13 +109,30 @@ def publish(data, apk, commit, version, active_state, cert):
             except OSError:pass
     return True
 
+class BuildCancelled(Exception):
+    """The selected release is no longer active or APK generation was disabled."""
+
+
+def assert_current(data, active_state, commit):
+    if read_json(active_state).get("commit")!=commit or not (data/MARKER).is_file():
+        raise BuildCancelled("Build APK superata o disabilitata.")
+
+
+def gradle_args(gradle, mobile):
+    # Gradle User Home remains persistent; only Gradle-keyed task outputs are reused.
+    # Limit parallel workers to avoid starving the active web server.
+    return [gradle,"-p",mobile/"android","--daemon","--build-cache","--parallel","--no-watch-fs",
+            "--max-workers=2","-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8","assembleRelease"]
+
+
 def build(data,release,active_state):
     root=data/"android-release"
     with build_lock(root):
-        marker=read_json(release/"verified.json");commit=marker.get("commit");version=marker.get("version")
+        marker=read_json(release/"verified.json");commit=marker.get("commit");version=android_version(release/"app")
         if not isinstance(commit,str) or not re.fullmatch(r"[a-f0-9]{40,64}",commit) or commit!=release.name or read_json(active_state).get("commit")!=commit:
             raise RuntimeError("Release non attiva o non verificata.")
         if (old:=latest(data)) and old["versionCode"]>=version_code(version):return
+        assert_current(data,active_state,commit)
         env,npm,keytool,signer,align,aapt=toolchain(data)
         with tempfile.TemporaryDirectory(prefix="build-",dir=root) as work:
             copied=Path(work)/commit;app=copied/"app";mobile=app/"mobile"/"android"
@@ -123,28 +140,56 @@ def build(data,release,active_state):
             shutil.copytree(release/"app"/"web_dist",app/"web_dist")
             (app/"frontend").mkdir();shutil.copyfile(release/"app"/"frontend"/"package.json",app/"frontend"/"package.json")
             shutil.copyfile(release/"verified.json",copied/"verified.json")
+            started=time.time()
+            status=root/"status.json"
+            def progress(state,phase="",finished=False):
+                atomic_json(status,{"state":state,"commit":commit,"version":version,"phase":phase,
+                                    "started":started,"updated":time.time(),"finished":time.time() if finished else None})
+            def cancel():assert_current(data,active_state,commit)
             def run(args,label,command_env=env,timeout=900):
-                run_logged(args,label=label,cwd=mobile,env=command_env,timeout=timeout,emit=lambda s:print(s,flush=True))
-            run([npm,"ci","--prefer-offline"],"Dipendenze Android")
-            run([npm,"run","prepare:android","--",copied],"Capacitor sync")
-            gradle=mobile/"android"/("gradlew.bat" if os.name=="nt" else "gradlew")
-            if os.name!="nt":gradle.chmod(0o755)
-            run([gradle,"-p",mobile/"android","--no-daemon","assembleRelease"],"Gradle APK release",timeout=3600)
-            unsigned=mobile/"android"/"app"/"build"/"outputs"/"apk"/"release"/"app-release-unsigned.apk"
-            if not unsigned.is_file():raise RuntimeError("Gradle non ha prodotto APK unsigned.")
-            aligned=Path(work)/"aligned.apk";signed=Path(work)/"signed.apk"
-            run([align,"-P","16","-f","4",unsigned,aligned],"Zipalign APK")
-            key,sign_env=signing_material(root,keytool,env,run)
-            run([signer,"sign","--ks",key,"--ks-key-alias","mtg-studio","--ks-pass","env:MTG_ANDROID_SIGN_PASS",
-                 "--key-pass","env:MTG_ANDROID_SIGN_PASS","--out",signed,aligned],"Firma APK",sign_env,120)
-            run([signer,"verify","--verbose","--print-certs",signed],"Verifica firma APK",timeout=120)
-            cert_info=subprocess.check_output([str(signer),"verify","--print-certs",str(signed)],env=env,text=True,encoding="utf-8",errors="replace",timeout=120)
-            certs=re.findall(r"certificate SHA-256 digest: ([a-fA-F0-9]{64})",cert_info)
-            if len(certs)!=1:raise RuntimeError("Certificato di firma non verificabile.")
-            info=subprocess.check_output([str(aapt),"dump","badging",str(signed)],env=env,text=True,encoding="utf-8",errors="replace",timeout=30)
-            if not re.search(r"^package: name='"+re.escape(APP_ID)+r"' versionCode='"+str(version_code(version))+r"' versionName='"+re.escape(version)+r"'",info,re.M):
-                raise RuntimeError("Application ID o versione APK inattesi.")
-            print("APK pubblicato." if publish(data,signed,commit,version,active_state,certs[0].lower()) else "APK non pubblicato: release superata o disabilitata.",flush=True)
+                if label!="Creazione chiave Android":cancel()
+                progress("building",label)
+                # Key creation must finish atomically; do not interrupt it on a new web release.
+                def emit(line):
+                    print(line,flush=True)
+                    if line.startswith("IN CORSO "):progress("building",label)
+                run_logged(args,label=label,cwd=mobile,env=command_env,timeout=timeout,
+                           emit=emit,
+                           cancel=None if label=="Creazione chiave Android" else cancel)
+                cancel()
+            try:
+                run([npm,"ci","--prefer-offline"],"Dipendenze Android")
+                run([npm,"run","prepare:android","--",copied],"Capacitor sync")
+                gradle=mobile/"android"/("gradlew.bat" if os.name=="nt" else "gradlew")
+                if os.name!="nt":gradle.chmod(0o755)
+                run(gradle_args(gradle,mobile),"Gradle APK release",timeout=3600)
+                unsigned=mobile/"android"/"app"/"build"/"outputs"/"apk"/"release"/"app-release-unsigned.apk"
+                if not unsigned.is_file():raise RuntimeError("Gradle non ha prodotto APK unsigned.")
+                aligned=Path(work)/"aligned.apk";signed=Path(work)/"signed.apk"
+                run([align,"-P","16","-f","4",unsigned,aligned],"Zipalign APK")
+                cancel()
+                key,sign_env=signing_material(root,keytool,env,run)
+                run([signer,"sign","--ks",key,"--ks-key-alias","mtg-studio","--ks-pass","env:MTG_ANDROID_SIGN_PASS",
+                     "--key-pass","env:MTG_ANDROID_SIGN_PASS","--out",signed,aligned],"Firma APK",sign_env,120)
+                run([signer,"verify","--verbose","--print-certs",signed],"Verifica firma APK",timeout=120)
+                cert_info=subprocess.check_output([str(signer),"verify","--print-certs",str(signed)],env=env,text=True,encoding="utf-8",errors="replace",timeout=120)
+                certs=re.findall(r"certificate SHA-256 digest: ([a-fA-F0-9]{64})",cert_info)
+                if len(certs)!=1:raise RuntimeError("Certificato di firma non verificabile.")
+                info=subprocess.check_output([str(aapt),"dump","badging",str(signed)],env=env,text=True,encoding="utf-8",errors="replace",timeout=30)
+                if not re.search(r"^package: name='"+re.escape(APP_ID)+r"' versionCode='"+str(version_code(version))+r"' versionName='"+re.escape(version)+r"'",info,re.M):
+                    raise RuntimeError("Application ID o versione APK inattesi.")
+                cancel()
+                if not publish(data,signed,commit,version,active_state,certs[0].lower()):
+                    raise BuildCancelled("APK non pubblicato: release superata o disabilitata.")
+                progress("ready",finished=True)
+                print("APK pubblicato.",flush=True)
+            except BuildCancelled as exc:
+                progress("cancelled",finished=True)
+                print(str(exc),flush=True)
+            except BaseException:
+                progress("failed",finished=True)
+                raise
+
 
 class AndroidBuildSupervisor:
     """One optional subprocess; never blocks or rejects web activation."""
@@ -156,15 +201,24 @@ class AndroidBuildSupervisor:
             if code is None:return
             LOG.info("Build APK terminata (codice %s). Log: %s",code,self.data/"android-release"/"build.log")
             self.child=None;self.retry=time.monotonic()+300
+            status=self.data/"android-release/status.json"
+            job=read_json(status)
+            if job.get("commit")==self.commit and job.get("state") in ("queued","building"):
+                atomic_json(status,{**job,"state":"failed","finished":time.time()})
         if not active or not (self.data/MARKER).is_file():return
         marker=read_json(active/"verified.json");old=latest(self.data)
-        try:code=version_code(marker.get("version",""))
-        except ValueError:return
+        if marker.get("commit")!=active.name or read_json(self.state_path).get("commit")!=active.name:return
+        try:
+            target=android_version(active/"app")
+            code=version_code(target)
+        except (OSError,ValueError,TypeError,KeyError):return
         if old and old["versionCode"]>=code:return
         if self.commit==active.name and time.monotonic()<self.retry:return
         try:
             from gestione.release_manager import python_path
             log=self.data/"android-release"/"build.log";log.parent.mkdir(parents=True,exist_ok=True)
+            atomic_json(log.parent/"status.json",{"state":"queued","commit":active.name,
+                        "version":target,"started":time.time(),"updated":time.time(),"phase":""})
             with log.open("ab") as out:
                 self.child=subprocess.Popen([str(python_path(active)),"-m","gestione.android_release","--build",str(active),"--active-state",str(self.state_path),"--data-dir",str(self.data)],
                     cwd=active/"app",stdout=out,stderr=subprocess.STDOUT,
@@ -172,7 +226,9 @@ class AndroidBuildSupervisor:
                     **({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}))
             self.commit=active.name;LOG.info("Build APK avviata in background: %s",active.name)
         except (OSError,ValueError,RuntimeError) as exc:
-            self.commit=active.name;self.retry=time.monotonic()+300;LOG.warning("Build APK non avviata: %s",exc)
+            self.commit=active.name;self.retry=time.monotonic()+300
+            atomic_json(self.data/"android-release/status.json",{"state":"failed","commit":active.name,"version":target,"started":time.time(),"finished":time.time()})
+            LOG.warning("Build APK non avviata: %s",exc)
     def retained_commit(self):
         return self.commit if self.child is not None and self.child.poll() is None else ""
     def close(self):
@@ -193,6 +249,7 @@ def main():
         def cancel(*_):raise KeyboardInterrupt
         signal.signal(signal.SIGTERM,cancel)
         if hasattr(signal,"SIGBREAK"):signal.signal(signal.SIGBREAK,cancel)
-        build(data,args.build.resolve(),args.active_state.resolve())
+        try:build(data,args.build.resolve(),args.active_state.resolve())
+        except BuildCancelled as exc:print(str(exc),flush=True)
 
 if __name__=="__main__":main()

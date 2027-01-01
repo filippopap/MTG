@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import re
+import time
 from pathlib import Path
 from io import BytesIO
 from urllib.parse import urlsplit
@@ -14,6 +15,44 @@ def version_code(version):
         raise ValueError("Versione Android non valida")
     a,b,c = map(int,version.split("."))
     return a*1000000+b*1000+c
+
+def android_version(app_root):
+    """The native package version is independent of the web release."""
+    raw=json.loads((Path(app_root)/"mobile/android/package.json").read_text(encoding="utf-8"))
+    value=raw["version"]
+    version_code(value)
+    return value
+
+
+def build_status(data, app_root):
+    """Only non-sensitive build state for the authenticated server status."""
+    data=Path(data)
+    installed=latest(data)
+    try: target=android_version(app_root)
+    except (OSError,ValueError,TypeError,KeyError):target=None
+    try:
+        job=json.loads((data/"android-release/status.json").read_text(encoding="utf-8"))
+        if not isinstance(job,dict):job={}
+    except (OSError,ValueError):job={}
+    enabled=(data/"android-build.enabled").is_file()
+    state=job.get("state")
+    if not enabled: state="disabled"
+    elif installed and target and installed["versionCode"]>=version_code(target):state="ready"
+    elif state not in ("queued","building","failed","cancelled") or job.get("version")!=target:state="queued"
+    updated=job.get("updated")
+    if state in ("queued","building") and isinstance(updated,(int,float)) and time.time()-updated>180:
+        state="interrupted"
+    started=job.get("started")
+    finished=job.get("finished")
+    elapsed=None
+    if isinstance(started,(int,float)) and started>0:
+        end=finished if isinstance(finished,(int,float)) and finished>=started else updated if state=="interrupted" else time.time()
+        elapsed=max(0,round(end-started))
+    return {"enabled":enabled,"state":state,"targetVersion":target,
+            "publishedVersion":installed["version"] if installed else None,
+            "phase":job.get("phase","") if state=="building" else "",
+            "elapsedSeconds":elapsed if job.get("version")==target else None}
+
 
 def public_dir(data):
     return Path(data)/"android-release"/"public"

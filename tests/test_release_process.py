@@ -33,6 +33,14 @@ class ReleaseProcessTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("TIMEOUT test") for line in output))
         self.assertFalse(any(line.startswith("OK test") for line in output))
 
+    def test_cooperative_cancel_terminates_process(self):
+        output=[]
+        def cancel():
+            if "pronto" in output:raise InterruptedError("release superata")
+        with self.assertRaises(InterruptedError):
+            run_logged([sys.executable,"-u","-c","import time; print('pronto'); time.sleep(20)"],label="test",cwd=Path.cwd(),env=os.environ.copy(),timeout=10,emit=output.append,cancel=cancel)
+        self.assertNotIn("OK test",output)
+
     def test_nonzero_preserves_stderr(self):
         output = []
         with self.assertRaises(subprocess.CalledProcessError) as fail:

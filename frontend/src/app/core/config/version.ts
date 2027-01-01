@@ -1,1 +1,3 @@
-export const VERSION = "4.62.0";
+export const VERSION = "4.63.0";
+// Native release version: increment only for changes to the Android/offline app.
+export const ANDROID_VERSION = "4.62.0";

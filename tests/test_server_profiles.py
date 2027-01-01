@@ -58,7 +58,10 @@ class ServerProfiles(unittest.TestCase):
                 self.assertEqual(c.get("/api/session").json["profile"],"server-performance")
                 self.assertEqual(c.get("/api/decks").status_code,401)
                 self.assertEqual(c.post("/api/login",json={"password":"secure test password"},headers={"X-MTG-Request":"1"}).status_code,200)
-                self.assertEqual(c.get("/api/server/status").json["threads"],12)
+                status=c.get("/api/server/status").json
+                self.assertEqual(status["threads"],12)
+                self.assertEqual(status["android"]["state"],"disabled")
+                self.assertIsNotNone(status["android"]["targetVersion"])
         finally:app.extensions["studio_preview"].shutdown()
     def test_managed_launch_forces_private(self):
         with patch.dict(os.environ,{"MTG_ALLOW_GUESTS":"1","MTG_ALLOW_REGISTRATION":"1","MTG_ALLOWED_HOSTS":"unwanted"}),patch("webapp.server.main") as launch:

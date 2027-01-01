@@ -48,7 +48,7 @@ def _stop_tree(process):
         process.wait()
 
 
-def run_logged(args, *, label, cwd, env, timeout, emit=print, heartbeat=15):
+def run_logged(args, *, label, cwd, env, timeout, emit=print, heartbeat=15, cancel=None):
     """Stream combined output; fail closed on nonzero exit, timeout or interruption."""
     args = [str(arg) for arg in args]
     started = time.monotonic()
@@ -80,6 +80,8 @@ def run_logged(args, *, label, cwd, env, timeout, emit=print, heartbeat=15):
     eof = False
     try:
         while not eof or process.poll() is None:
+            if cancel is not None:
+                cancel()
             now = time.monotonic()
             elapsed = now - started
             if elapsed >= timeout:

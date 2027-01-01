@@ -44,7 +44,7 @@ from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,
 from core.deck_sections import sections, section_name, rules_zone
 from services.deck_cuts import excess, suggest_cuts
 from core.version import VERSION
-from core.android_distribution import latest as latest_android, apk_path, phone_origin, configured_phone_origin, qr_png
+from core.android_distribution import latest as latest_android, apk_path, phone_origin, configured_phone_origin, qr_png, build_status as android_build_status
 from services import bug_reports
 from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, proof
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
@@ -605,7 +605,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def server_status():
         if scope()!="owner":raise HTTPException(403,"Solo amministratore.")
         rss=process_memory_mb()
-        return {"profile":profile.name,"version":VERSION,"threads":profile.threads,"preview_workers":profile.preview_workers,"memory_mb":rss,"free_disk_mb":round(shutil.disk_usage(db.path.parent).free/1024**2),"database_mb":round(db.path.stat().st_size/1024**2,1),"catalog_running":catalog_job["running"],"private":not allow_guests}
+        return {"profile":profile.name,"version":VERSION,"threads":profile.threads,"preview_workers":profile.preview_workers,"memory_mb":rss,"free_disk_mb":round(shutil.disk_usage(db.path.parent).free/1024**2),"database_mb":round(db.path.stat().st_size/1024**2,1),"catalog_running":catalog_job["running"],"private":not allow_guests,"android":android_build_status(db.path.parent,Path(__file__).resolve().parents[1])}
     @register(app,"GET","/api/catalog/status")
     def catalog_status():
         return {**catalog_job,"count":db.catalog_count()} if g.account else {"running":False,"message":"Catalogo online Scryfall","error":None,"count":None}

@@ -15,13 +15,15 @@ const runCap = (...args) => {
 function validateRelease(directory) {
   const dir=path.resolve(directory);
   const marker=JSON.parse(fs.readFileSync(path.join(dir,'verified.json'),'utf8'));
-  if (!/^[a-f0-9]{40,64}$/.test(marker.commit) || marker.commit!==path.basename(dir) || marker.version!==pkg.version)
-    throw Error('Seleziona la release verificata '+pkg.version+' del daemon (cartella SHA, non il checkout).');
+  if (!/^[a-f0-9]{40,64}$/.test(marker.commit) || marker.commit!==path.basename(dir) || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(marker.version??""))
+    throw Error('Seleziona una release web verificata dal daemon (cartella SHA, non il checkout).');
   const app=path.join(dir,'app');
   const manifest=JSON.parse(fs.readFileSync(path.join(app,'frontend','package.json'),'utf8'));
+  const nativeManifest=JSON.parse(fs.readFileSync(path.join(app,'mobile/android/package.json'),'utf8'));
+  if(nativeManifest.version!==pkg.version)throw Error('Versione Android del checkout diversa dalla release verificata.');
   const assets=path.join(app,'web_dist');
   const html=fs.readFileSync(path.join(assets,'index.html'),'utf8');
-  if (manifest.version!==pkg.version || !html.includes('<app-root>') || !fs.readdirSync(assets).some(name=>/^main[-.].+\.js$/.test(name)))
+  if (manifest.version!==marker.version || !html.includes('<app-root>') || !fs.readdirSync(assets).some(name=>/^main[-.].+\.js$/.test(name)))
     throw Error('Artefatti Angular mancanti o versione non corrispondente.');
   return assets;
 }

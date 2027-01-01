@@ -52,7 +52,27 @@ export class StudioHeader {
   async installApp(template: TemplateRef<any>) {
     if (!await this.pwa.install()) this.ui.open('Installa applicazione', template);
   }
+  readonly androidStates: Record<string,string> = {
+    disabled:'Disabilitata', ready:'APK aggiornato', queued:'In attesa',
+    building:'Generazione in corso', failed:'Generazione fallita · nuovo tentativo automatico',
+    cancelled:'Build superata o annullata', interrupted:'Generazione interrotta'
+  };
   showServer(template: TemplateRef<any>) {
-    this.ui.run(async () => this.ui.open('Stato server', template, await this.ui.api('/server/status')));
+    this.ui.run(async () => {
+      this.ui.open('Stato server', template, await this.ui.api('/server/status'));
+      let dialog = this.ui.dialogs().at(-1);
+      const refresh = async () => {
+        if (!dialog || !this.ui.dialogs().includes(dialog)) return;
+        try {
+          const data = await this.ui.api('/server/status');
+          if (!this.ui.dialogs().includes(dialog)) return;
+          const previous = dialog;
+          dialog = {...dialog, data};
+          this.ui.dialogs.update(list => list.map(d => d === previous ? dialog! : d));
+        } catch { /* Leave last known status available. */ }
+        if (dialog && this.ui.dialogs().includes(dialog)) setTimeout(refresh,5000);
+      };
+      setTimeout(refresh,5000);
+    });
   }
 }
