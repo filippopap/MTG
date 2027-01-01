@@ -1,16 +1,17 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TYPES, VIEWS, ZONES } from '@core/config/studio.constants';
 import { Studio } from '@core/services/studio.service';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { ChartBars } from '@shared/components/chart-bars/chart-bars.component';
-import { Compare } from '@shared/components/deck-compare/deck-compare.component';
 import { typeMatch } from '@shared/utils/card-utils';
 import { chartRows } from '@shared/utils/chart-utils';
 import { params } from '@shared/utils/http-utils';
-@Component({ selector: 'studio-statistics', standalone: true, imports: [CommonModule, FormsModule, Cards, Compare, ChartBars], templateUrl: './statistics.component.html' })
-export class Statistics {
+@Component({ selector: 'studio-statistics', standalone: true, imports: [CommonModule, FormsModule, Cards, ChartBars], templateUrl: './statistics.component.html' })
+export class Statistics implements OnInit {
+    @Input() tools = false;
+    ngOnInit(){if(this.tools)this.mode="tools";}
     @Input()
     deck: any;
     ui = inject(Studio);

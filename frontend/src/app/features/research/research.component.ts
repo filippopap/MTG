@@ -3,16 +3,21 @@ import { Component, OnDestroy, OnInit, effect, inject, untracked } from '@angula
 import { FormsModule } from '@angular/forms';
 import { VIEWS } from '@core/config/studio.constants';
 import { Studio } from '@core/services/studio.service';
+import { CardSearchRequest } from '@shared/utils/card-search-query';
+import { AdvancedCardSearch } from '@shared/components/advanced-card-search/advanced-card-search.component';
 import { Details } from '@shared/components/card-details/card-details.component';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { Mana } from '@shared/components/mana/mana.component';
 import { canCommand, matches } from '@shared/utils/card-utils';
 import { params } from '@shared/utils/http-utils';
-@Component({ selector: 'studio-research', standalone: true, imports: [CommonModule, FormsModule, Cards, Details, Mana], templateUrl: './research.component.html' })
+@Component({ selector: 'studio-research', standalone: true, imports: [CommonModule, FormsModule, Cards, Details, Mana, AdvancedCardSearch], templateUrl: './research.component.html' })
 export class Research implements OnInit, OnDestroy {
     ui = inject(Studio);
     q = '';
     order = 'edhrec';
+    direction = 'asc';
+    advanced = false;
+    applyAdvanced(request:CardSearchRequest){this.q=request.query;this.order=request.order;this.direction=request.direction;this.advanced=false;void this.search();}
     view = 'Elenco dettagliato';
     views = VIEWS;
     results: any[] = [];
@@ -44,7 +49,7 @@ export class Research implements OnInit, OnDestroy {
     ngOnDestroy() { this.seq++; this.searchSeq++; this.ui.preview.set(null); }
     async search(more = false) { if (this.searching)
         return; const seq = ++this.searchSeq; this.searching = true; try {
-        const r = await this.ui.api('/research/search' + params({ q: this.q, order: this.order, page: more ? this.next : 0, online: true }));
+        const r = await this.ui.api('/research/search' + params({ q: this.q, order: this.order, direction:this.direction, page: more ? this.next : 0, online: true }));
         if (seq !== this.searchSeq)
             return;
         this.results = more ? [...this.results, ...r.cards] : r.cards;

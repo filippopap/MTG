@@ -26,6 +26,41 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_advanced_deck_filters_and_preferences(self):
+        self.assertEqual(self.req("GET","/api/preferences/my-decks").status_code,403)
+        self.login()
+        a=self.req("POST","/api/decks",{"name":"Alpha","format":"Commander"}).get_json()["id"]
+        b=self.req("POST","/api/decks",{"name":"Beta","format":"Commander"}).get_json()["id"]
+        self.db.add_many(a,[("cmd","Comandante",1),("g","Sideboard",1)])
+        self.db.add_many(b,[("r","Mazzo",1)])
+        result=self.req("POST","/api/decks/filter",{"commander":"Leader","card":"Green","zone":"Sideboard"}).get_json()
+        self.assertEqual(result["ids"],[a])
+        self.assertEqual(self.req("POST","/api/decks/filter",{"commander":"Leader","partner":"Leader"}).get_json()["ids"],[])
+        payload={"q":"Alpha","format":"Commander","sortBy":"cards","direction":"desc","excluded":[a],"advanced":{"commander":"Leader"}}
+        saved=self.req("PUT","/api/preferences/my-decks",payload)
+        self.assertEqual(saved.status_code,200,saved.get_data(as_text=True))
+        self.assertEqual(self.req("GET","/api/preferences/my-decks").get_json(),saved.get_json())
+        full=self.client.get("/api/decks",params={"personal_stats":True}).get_json()["statistics"]
+        filtered=self.client.get("/api/decks",params={"personal_stats":True,"stats_excluded":str(a)}).get_json()
+        self.assertEqual(full["unique"],2)
+        self.assertEqual(filtered["statistics"]["unique"],1)
+        self.assertIn(a,[d["id"] for d in filtered["decks"]])
+        other=self.app.test_client();headers={"X-MTG-Request":"1"}
+        self.assertEqual(other.post("/api/register",headers=headers,json={"username":"other-filters","password":"long password 123"}).status_code,201)
+        self.assertEqual(other.get("/api/preferences/my-decks").get_json()["q"],"")
+        self.assertEqual(other.post("/api/decks/filter",headers=headers,json={"commander":"Leader"}).get_json()["ids"],[])
+
+    def test_advanced_card_search_local_and_sorting(self):
+        self.login()
+        self.db.upsert([legal("fly","Flying Test","Creature — Bird","G","Flying",set="abc",set_name="Test Set")])
+        r=self.client.get("/api/search",params={"q":'(t:creature o:"flying") s:"abc"',"advanced":True,"online":False,"order":"name","direction":"desc"})
+        self.assertEqual(r.status_code,200,r.get_data(as_text=True))
+        self.assertEqual([x["card"]["id"] for x in r.get_json()["cards"]],["fly"])
+        self.assertIn({"code":"abc","name":"Test Set"},self.client.get("/api/search/sets").get_json()["sets"])
+        r=self.client.get("/api/search",params={"q":"t:creature","advanced":True,"online":False,"direction":"desc"})
+        names=[x["card"]["name"] for x in r.get_json()["cards"]]
+        self.assertEqual(names,sorted(names,reverse=True))
+
     def test_bug_report_private_configuration_and_validation(self):
         import json
         from services import bug_reports

@@ -110,9 +110,10 @@ def cardtrader_link(edhrec,card):
     if not ident.isdigit():raise ValueError("CardTrader: collegamento per questa carta non disponibile.")
     return "https://www.cardtrader.com/en/cards/"+ident
 
-def search_cards(db,api,q,page=0,order="edhrec"):
+def search_cards(db,api,q,page=0,order="edhrec",direction="asc"):
+    if order not in ("name","edhrec","cmc","eur","released") or direction not in ("asc","desc"):raise ValueError("Ordinamento non valido.")
     query=(f"({q.strip()}) " if q.strip() else "")+"game:paper"
-    url=API+"/cards/search?"+urllib.parse.urlencode({"q":query,"unique":"cards","order":"edhrec" if order=="edhrec" else "name","page":page+1})
+    url=API+"/cards/search?"+urllib.parse.urlencode({"q":query,"unique":"cards","order":order,"dir":direction,"page":page+1})
     cards,nxt=api.search(query,url)
     result=[];fresh=[]
     for c in cards:

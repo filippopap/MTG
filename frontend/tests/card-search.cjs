@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const mod={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/app/shared/utils/card-search-query.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:mod.exports});
+const {cardSearchRequest,newCardSearch}=mod.exports;
+assert.equal(cardSearchRequest(newCardSearch()).query,'');
+const f={...newCardSearch('t:creature OR t:artifact'),name:'Sol Ring',set:'MH3',oracle:'"draw a card"',colors:'GU',identity:'GU',mv:0,power:'2',powerOp:'>=',mana:'{2}{G}',order:'cmc',direction:'desc'};
+const r=cardSearchRequest(f);
+assert.equal(r.query,'(t:creature OR t:artifact) name:"Sol Ring" s:"MH3" o:"draw a card" m:"{2}{G}" c>=gu id<=gu mv=0 pow>=2');
+assert.equal(r.order,'cmc');assert.equal(r.direction,'desc');
+assert.equal(cardSearchRequest({...newCardSearch(),oracle:'draw card',colors:'C',identity:'C',power:'abc'}).query,'o:"draw" o:"card" c=c id=c');
+console.log('Advanced card search checks passed');

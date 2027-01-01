@@ -3,11 +3,13 @@ import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { VIEWS } from '@core/config/studio.constants';
 import { Studio } from '@core/services/studio.service';
+import { CardSearchRequest } from '@shared/utils/card-search-query';
+import { AdvancedCardSearch } from '@shared/components/advanced-card-search/advanced-card-search.component';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { params } from '@shared/utils/http-utils';
-@Component({ selector: 'studio-search', standalone: true, imports: [CommonModule, FormsModule, Cards], templateUrl: './search-dialog.component.html' })
+@Component({ selector: 'studio-search', standalone: true, imports: [CommonModule, FormsModule, Cards, AdvancedCardSearch], templateUrl: './search-dialog.component.html' })
 export class SearchDialog {
-    ngOnInit() { this.ui.run(async () => { this.view = await this.ui.getView("search_" + this.mode, this.view); }); }
+    ngOnInit() { if(this.initialRequest){this.query=this.initialRequest.query;this.order=this.initialRequest.order;this.direction=this.initialRequest.direction;this.search();} this.ui.run(async () => { this.view = await this.ui.getView("search_" + this.mode, this.view); }); }
     @Input()
     mode = 'deck';
     @Input()
@@ -15,6 +17,11 @@ export class SearchDialog {
     @Output()
     saved = new EventEmitter<void>();
     ui = inject(Studio);
+    @Input() initialRequest?: CardSearchRequest;
+    advanced = false;
+    order = 'name';
+    direction = 'asc';
+    applyAdvanced(request:CardSearchRequest){this.query=request.query;this.order=request.order;this.direction=request.direction;this.advanced=false;this.search();}
     query = '';
     online = true;
     owned = false;
@@ -32,7 +39,7 @@ export class SearchDialog {
         this.rows = [];
         this.selected = null;
     } this.ui.run(async () => { try {
-        const r = await this.ui.api('/search' + params({ q: this.query, online: this.online, owned: this.owned, page: append ? this.next : 0, ...(this.mode === 'deck' ? { deck_id: this.ui.deck().id, zone: this.zone } : {}) }));
+        const r = await this.ui.api('/search' + params({ q: this.query, order:this.order, direction:this.direction, advanced:true, online: this.online, owned: this.owned, page: append ? this.next : 0, ...(this.mode === 'deck' ? { deck_id: this.ui.deck().id, zone: this.zone } : {}) }));
         if (seq !== this.seq)
             return;
         this.rows = [...this.rows, ...r.cards];

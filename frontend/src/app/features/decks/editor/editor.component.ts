@@ -12,6 +12,8 @@ import { Statistics } from '@features/decks/statistics/statistics.component';
 import { ArtGallery } from '@shared/components/art-gallery/art-gallery.component';
 import { CardArt } from '@shared/components/card-art/card-art.component';
 import { Details } from '@shared/components/card-details/card-details.component';
+import { CardSearchRequest } from '@shared/utils/card-search-query';
+import { AdvancedCardSearch } from '@shared/components/advanced-card-search/advanced-card-search.component';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { Compare } from '@shared/components/deck-compare/deck-compare.component';
 import { Mana } from '@shared/components/mana/mana.component';
@@ -24,7 +26,7 @@ import { matches } from '@shared/utils/card-utils';
 import { compactSummary, listValue } from '@shared/utils/deck-value';
 import { params } from '@shared/utils/http-utils';
 import { TagSelection, matchesTags } from '@shared/utils/tag-selection';
-@Component({ selector: 'studio-editor', standalone: true, imports: [CommonModule, FormsModule, Cards, CardArt, Details, Mana, PriceWatch, TagFilter, ArtGallery, LayoutDialog, SearchDialog, ImportDialog, Statistics, Compare, DeckAnalysis, DrawCalculator, DeckCuts, ImproveDeck, BulkEdit], templateUrl: './editor.component.html' })
+@Component({ selector: 'studio-editor', standalone: true, imports: [CommonModule, FormsModule, Cards, CardArt, Details, Mana, PriceWatch, TagFilter, ArtGallery, LayoutDialog, SearchDialog, ImportDialog, Statistics, Compare, DeckAnalysis, DrawCalculator, DeckCuts, ImproveDeck, BulkEdit, AdvancedCardSearch], templateUrl: './editor.component.html' })
 export class Editor implements OnDestroy {
     compactSummary(rows: any[], columns: string[]) { return compactSummary(this.ui.pricedRows(rows), columns); }
     get deckValue() { return listValue(this.ui.pricedRows((this.ui.deck()?.entries || []).filter(e => e.zone === "Mazzo" || e.zone === "Comandante"))); }
@@ -69,6 +71,10 @@ export class Editor implements OnDestroy {
     filterError = '';
     filterTimer: any;
     filterSeq = 0;
+    addQuery = "";
+    @ViewChild("bulkTpl") bulkTpl!: TemplateRef<any>;
+    @ViewChild("searchTpl") searchTpl!: TemplateRef<any>;
+    openCardSearch(query:CardSearchRequest, fromAdvanced=false){if(fromAdvanced)this.ui.close();this.ui.open("Aggiungi carta",this.searchTpl,query);}
     @ViewChild('importTpl')
     importTpl!: TemplateRef<any>;
     @ViewChild('artTpl')
@@ -98,7 +104,7 @@ export class Editor implements OnDestroy {
             this.filterIds = new Set();
         }
     } }, 180); }
-    importExport(ev: any) { this.ui.context(ev, 'Importa/esporta', [{ label: 'Incolla lista', disabled: !this.ui.deck().editable, run: () => this.ui.open('Importa lista', this.importTpl) }, { label: 'Copia lista', run: () => this.copy() }, { label: 'Esporta TXT', run: () => this.export() }]); }
+    importExport(ev: any) { this.ui.context(ev, 'Importa/esporta', [{ label: 'Incolla lista', disabled: !this.ui.deck().editable, run: () => this.ui.open('Importa lista', this.importTpl) }, { label:'Bulk edit', disabled:!this.ui.deck().editable, run:()=>this.ui.open('Bulk edit',this.bulkTpl) }, { label: 'Copia lista', run: () => this.copy() }, { label: 'Esporta TXT', run: () => this.export() }]); }
     get detailList() { return [...new Map<string, any>(this.groups.flatMap(g => g.rows).map(e => [e.zone + ':' + e.card.id, e])).values()]; }
     get groups() { const d = this.ui.deck(); if (!d)
         return []; const map = new Map(d.entries.filter(e => e.zone === this.zone).map(e => { const delta = this.revisionFlash.find(c => c.card_id === e.card.id && c.zone === e.zone); return [e.card.id, delta ? { ...e, revision_kind: delta.new_qty > delta.old_qty ? 'add' : 'remove' } : e]; })); return (d.groups[this.zone] || []).map(g => ({ ...g, rows: this.ui.sortPriceRows(g.ids.map(id => map.get(id)).filter(e => e && (!this.filterIds || this.filterIds.has(e.card.id)) && matchesTags(this.ui.currentCard(e.card), this.tagFilter)), d.layout) })).filter(g => g.rows.length); }

@@ -5,7 +5,8 @@
     placeholder="Nome carta o ricerca Scryfall · t:creature o:flying"
     [(ngModel)]="q"
     name="query"
-    aria-label="Cerca carte"><select class="form-select compact" name="order" [(ngModel)]="order" aria-label="Ordina ricerca"><option value="edhrec">Popolarità EDHREC</option><option value="name">Nome</option></select><button class="btn btn-primary" [disabled]="searching">Cerca</button></form>
+    aria-label="Cerca carte"><select class="form-select compact" name="order" [(ngModel)]="order" aria-label="Ordina ricerca"><option value="edhrec">Popolarità EDHREC</option><option value="name">Nome</option><option value="cmc">Valore di mana</option><option value="eur">Prezzo €</option><option value="released">Data di uscita</option></select><button class="btn btn-primary" [disabled]="searching">Cerca</button><button type="button" class="btn btn-secondary" (click)="advanced=!advanced" [attr.aria-expanded]="advanced">Ricerca avanzata</button></form>
+@if(advanced){<section class="panel"><studio-advanced-card-search [query]="q" [order]="order" [direction]="direction" (apply)="applyAdvanced($event)"></studio-advanced-card-search></section>}
 <div class="toolbar"><select
     class="form-select compact"
     [(ngModel)]="view"

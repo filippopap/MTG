@@ -1,0 +1,22 @@
+<form class="advanced-search-form" (ngSubmit)="submit()">
+  <label>Ricerca libera Scryfall<input class="form-control" name="query" [(ngModel)]="fields.query" placeholder="t:creature o:flying"></label>
+  <div class="advanced-search-grid">
+    <label>Nome carta<input class="form-control" name="name" [(ngModel)]="fields.name"></label>
+    <label>Espansione (codice set)<input class="form-control" name="set" [(ngModel)]="fields.set" [attr.list]="setListId" placeholder="Es. MH3"><datalist [id]="setListId">@for(s of sets;track s.code+$index){<option [value]="s.code">{{s.name}}</option>}</datalist></label>
+    <label class="advanced-wide">Testo Oracle<input class="form-control" name="oracle" [(ngModel)]="fields.oracle" placeholder='Es. "draw a card"'><small class="text-secondary">Usa virgolette per cercare una frase esatta.</small></label>
+    <label>Tipo carta<input class="form-control" name="type" [(ngModel)]="fields.type" placeholder="Creature, Elf…"></label>
+    <label>Costo di mana<input class="form-control" name="mana" [(ngModel)]="fields.mana" placeholder="{2}{G}"></label>
+    @for(field of ['colors','identity'];track field){
+      <fieldset class="advanced-color-field"><legend>{{field==='colors'?'Colori':'Identità di colore'}}</legend>
+        <div class="toolbar">@for(c of colors;track c){<label class="color-choice"><input type="checkbox" class="form-check-input" [checked]="$any(fields)[field].includes(c)" (change)="toggle($any(field),c)" [attr.aria-label]="(field==='colors'?'Colore ':'Identità ')+c"><studio-mana [value]="c" [identity]="true"></studio-mana></label>}</div>
+        <select class="form-select" [name]="field+'Mode'" [(ngModel)]="$any(fields)[field==='colors'?'colorMode':'identityMode']"><option value=">=">Tutti i colori selezionati</option><option value="=">Esattamente i colori selezionati</option><option value="<=">Solo colori consentiti</option></select>
+      </fieldset>
+    }
+    @for(n of numbers;track n.value){
+      <label>{{n.label}}<div class="advanced-comparator"><select class="form-select" [name]="n.op" [(ngModel)]="fields[n.op]">@for(o of operators;track o.key){<option [value]="o.key">{{o.label}}</option>}</select><input type="number" step="any" class="form-control" [name]="n.value" [attr.aria-label]="n.label" [(ngModel)]="fields[n.value]"></div></label>
+    }
+    <label>Ordina per<select class="form-select" name="order" [(ngModel)]="fields.order"><option value="name">Nome</option><option value="edhrec">Popolarità EDHREC</option><option value="cmc">Valore di mana</option><option value="eur">Prezzo €</option><option value="released">Data di uscita</option></select></label>
+    <label>Direzione<select class="form-select" name="direction" [(ngModel)]="fields.direction"><option value="asc">Crescente</option><option value="desc">Decrescente</option></select></label>
+  </div>
+  <div class="sticky-dialog-footer"><button type="button" class="btn btn-secondary" (click)="reset()">Azzera filtri</button><button type="submit" class="btn btn-primary">Cerca carte</button></div>
+</form>

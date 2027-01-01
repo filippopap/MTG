@@ -16,3 +16,13 @@
 .combo-bracket{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:2px 6px;color:var(--ink);font-weight:600;margin-right:5px}
 .printing-tile select{max-width:100%;width:100%;min-width:0}
 @media(max-width:899px){.research-split{display:block}.research-card:not(.detail-expanded){display:none}.independent-detail.detail-expanded{display:block}.detail-expanded .details-layout{grid-template-columns:1fr}.detail-expanded .detail-art{max-width:240px}}
+
+/* Large original PNG previews for reading printed card text. */
+@media(min-width:900px){
+  .editor-split{grid-template-columns:minmax(0,1fr) clamp(340px,38vw,570px)}
+  .research-split{grid-template-columns:minmax(0,1fr) clamp(340px,42vw,620px)}
+  .card-detail .detail-art,.research-card:not(.detail-expanded) .detail-art{max-width:480px;width:100%}
+  .studio-dialog .details-layout,.detail-expanded .details-layout{display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);align-items:start;gap:20px}
+  .detail-expanded .detail-art,.studio-dialog .detail-art{width:100%;max-width:460px;margin:0 auto 10px}
+  .detail-expanded.research-card .research-detail{grid-template-columns:minmax(0,1fr) minmax(200px,27%)}
+}

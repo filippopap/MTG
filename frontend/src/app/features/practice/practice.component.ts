@@ -70,7 +70,7 @@ export class Practice implements OnInit, OnDestroy {
     else
         this.ui.navigate("typical"); }
     commanderId(c: any) { return c.id; }
-    openCompare(t: TemplateRef<any>) { this.ui.run(async () => { const id = this.ghostDeckIds[this.game.active_index - 1]; const i = this.game.active_index - 1; const source = i >= 0 ? (this.ghostModes[i] === 'typical' ? { name: this.game.deck_name, commanders: this.ghostCommanders[i].map(c => c.id), format: 'Commander', source: 'EDHREC' } : id ? await this.ui.api('/decks/' + id) : this.source) : this.source; this.ui.open('Compare', t, source); }); }
+    openCompare(t: TemplateRef<any>) { this.ui.run(async () => { const id = this.ghostDeckIds[this.game.active_index - 1]; const i = this.game.active_index - 1; const source = i >= 0 ? (this.ghostModes[i] === 'typical' ? { name: this.game.deck_name, commanders: this.ghostCommanders[i].map(c => c.id), format: 'Commander', source: 'EDHREC' } : id ? await this.ui.api('/decks/' + id) : this.source) : this.source; this.ui.open('Compara', t, source); }); }
     get ghostChoices() { return this.ui.deckList().filter(d => d.cards > 0); }
     setGhostCount(n: number) { this.ghostCount = n; this.ghostDeckIds = Array.from({ length: n }, (_, i) => this.ghostDeckIds[i] || 0); this.ghostModes = Array.from({ length: n }, (_, i) => this.ghostModes[i] || 'saved'); this.ghostQueries = Array.from({ length: n }, (_, i) => this.ghostQueries[i] || ''); this.ghostResults = Array.from({ length: n }, (_, i) => this.ghostResults[i] || []); this.ghostCommanders = Array.from({ length: n }, (_, i) => this.ghostCommanders[i] || []); this.ghostSearching = Array(n).fill(false); }
     matchId(id: string) { return (c: any) => c.id === id; }

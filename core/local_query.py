@@ -3,7 +3,7 @@ import re,operator,shlex
 from core.layout import card_color
 from core.catalog import norm
 OPS={":":operator.eq,"=":operator.eq,">":operator.gt,"<":operator.lt,">=":operator.ge,"<=":operator.le,"!=":operator.ne}
-def compile_query(query):
+def compile_query(query, allow_commander=False):
     lex=shlex.shlex(query,posix=True,punctuation_chars="()");lex.whitespace_split=True;lex.commenters=""
     tokens=[v for t in lex for v in (list(t) if t and set(t)<=set("()") else [t])]
     i=0
@@ -35,12 +35,14 @@ def compile_query(query):
             if op not in (":","=","!="):raise ValueError("Operatore etichetta non valido.")
             return lambda c:(any(v==t.casefold() for t in effective(c))) != (op=="!=")
         fields={"t":"type","type":"type","o":"oracle","oracle":"oracle","name":"name","n":"name","r":"rarity","rarity":"rarity","s":"set","set":"set","k":"keywords","keyword":"keywords","m":"mana","mana":"mana","produces":"produced_mana"}
+        if allow_commander and f=="is" and v=="commander" and op in (":","="):
+            return lambda c:(("Legendary" in c.get("type","") and ("Creature" in c.get("type","") or "Background" in c.get("type",""))) or "can be your commander" in c.get("oracle","").casefold())
         if f in ("f","format","legal"):return lambda c:c.get("legalities",{}).get(v) in ("legal","restricted")
         if f not in fields:raise ValueError("Operatore locale non supportato: "+f)
         if op not in (":","=","!="):raise ValueError("Operatore non valido per "+f)
         def match(c):
             value=str(c.get(fields[f],"")).casefold()
-            return v in value if op==":" else OPS[op](value,v)
+            return (value==v if f in ("s","set") else v in value) if op==":" else OPS[op](value,v)
         return match
     def factor():
         nonlocal i

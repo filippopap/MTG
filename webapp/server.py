@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import Flask, Request, request, g, jsonify, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
 from webapp.accounts import Preferences,AccountCollection,username
+from webapp.deck_filters import DeckAdvancedFilter, MyDeckPreferences, match_deck
 from core.deck_folders import DeckFolders
 from core.deck_legality import validate_deck
 from core import deck_revisions as revisions
@@ -514,6 +515,20 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if view not in (("Griglia","Elenco","Elenco compatto") if data.section=="my-decks" else ("Griglia","Elenco") if data.section in ("dashboard","deck-search") else CHOICES["view"]):raise ValueError("Vista non valida.")
         prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_view:"+data.section,view))
         return {"view":view}
+    @register(app,"GET","/api/preferences/my-decks")
+    def my_deck_preferences():
+        if not g.account:raise HTTPException(403,"Accedi per salvare i filtri personali.")
+        rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_my_deck_filters",))
+        if rows:
+            try:return MyDeckPreferences.model_validate_json(rows[0]["value"]).validated()
+            except ValueError:pass
+        return MyDeckPreferences().validated()
+    @register(app,"PUT","/api/preferences/my-decks")
+    def save_my_deck_preferences(data:MyDeckPreferences):
+        if not g.account:raise HTTPException(403,"Accedi per salvare i filtri personali.")
+        value=data.validated()
+        prefs().write("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",("web_my_deck_filters",json.dumps(value)))
+        return value
     @register(app,"GET","/api/practice/display")
     def practice_display():
         rows=prefs().rows("SELECT value FROM meta WHERE key=?",("web_practice_display",))
@@ -631,7 +646,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 threading.Thread(target=run,daemon=True).start()
         return catalog_status()
     @register(app,"GET","/api/decks")
-    def decks(personal_stats:bool=False,stats_format:str="",stats_folder:str="all"):
+    def decks(personal_stats:bool=False,stats_format:str="",stats_folder:str="all",stats_excluded:str=Query("",max_length=8000)):
+        if stats_excluded and not re.fullmatch(r"[0-9]+(?:,[0-9]+)*",stats_excluded):raise ValueError("Esclusioni non valide.")
+        excluded={int(v) for v in stats_excluded.split(",") if v}
         if stats_format:check_fmt(stats_format)
         if stats_folder not in ("all","none") and not stats_folder.isdigit():raise ValueError("Cartella non valida.")
         mapping=folders.mapping()
@@ -643,7 +660,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             art=(cmd.get("images") or [None])[0] if cmd else None
             item={**dict(d),"commander_art":art,"cards":sum(q for _,_,q in chosen),"commanders":[c["name"] for c,z,q in e if z=="Comandante"],"value":priced(chosen)}
             if personal_stats and d["personal"]:
-                included=(not stats_format or d["format"]==stats_format) and (stats_folder=="all" or stats_folder=="none" and mapping.get(d["id"]) is None or stats_folder.isdigit() and mapping.get(d["id"])==int(stats_folder))
+                included=d["id"] not in excluded and (not stats_format or d["format"]==stats_format) and (stats_folder=="all" or stats_folder=="none" and mapping.get(d["id"]) is None or stats_folder.isdigit() and mapping.get(d["id"])==int(stats_folder))
                 cmd_cards=[c for c,z,q in chosen if z=="Comandante"]
                 colors=identity(cmd_cards if cmd_cards and d["format"] in ("Commander","Brawl") else [c for c,z,q in chosen])
                 item["colors"]=colors;item["color_known"]=bool(chosen)
@@ -681,6 +698,18 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
         return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"power_provisional_count":len(provisional_powers),"power_analyzed_count":len(analyzed_powers),"power_provisional_distribution":dict(provisional_distribution),"power_analyzed_distribution":dict(analyzed_distribution),"average_power_analyzed":round(sum(analyzed_powers)/len(analyzed_powers),2) if analyzed_powers else None,"average_power_provisional":round(sum(provisional_powers)/len(provisional_powers),2) if provisional_powers else None,"average_synergy":round(sum(synergies)/len(synergies),2) if synergies else None,"average_saltness":round(sum(saltnesses)/len(saltnesses),2) if saltnesses else None,"synergy_distribution":dict(synergy_distribution),"salt_distribution":dict(salt_distribution),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
+    @register(app,"POST","/api/decks/filter")
+    def advanced_deck_filter(data:DeckAdvancedFilter):
+        ids=[]
+        for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id)",(scope(),)):
+            d=deck(row["id"])
+            entries=db.deck_entries(d["id"])
+            def themes():
+                return evaluate(entries,d["format"]).get("themes",[]) if d["format"]=="Commander" else []
+            def brackets():
+                return bracket_service.details(db,d["id"],entries,d["format"],spellbook.cached(entries,allow_stale=True) if data.bracketType=="suggested" else None)
+            if match_deck(d,entries,data,themes,brackets):ids.append(d["id"])
+        return {"ids":ids}
     @register(app,"POST","/api/folders",status=201)
     def create_folder(data:FolderForm):return {"id":folders.create(data.name,scope(),g.session_key)}
     @register(app,"PUT","/api/folders/{fid}")
@@ -1079,8 +1108,13 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if r["actor"].startswith("guest:"):r["actor"]="Ospite "+r["actor"][-6:]
             result.append(r)
         return {"changes":result,"next_before":rows[99]["id"] if len(rows)>100 else None}
+    @register(app,"GET","/api/search/sets")
+    def search_sets():
+        rows=db.rows("SELECT DISTINCT json_extract(data,'$.set') code, json_extract(data,'$.set_name') name FROM cards WHERE json_extract(data,'$.set')<>'' ORDER BY name,code")
+        return {"sets":[{"code":r["code"],"name":r["name"] or r["code"]} for r in rows]}
     @register(app,"GET","/api/search")
-    def search(q:str=Query("",max_length=300),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name"):
+    def search(q:str=Query("",max_length=1000),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name",direction:str="asc",advanced:bool=False):
+        if order not in ("name","edhrec","cmc","eur","released") or direction not in ("asc","desc"):raise ValueError("Ordinamento non valido.")
         check_zone(zone,deck_id);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
         if deck_id is not None:
             d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],rules_zone(zone),counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
@@ -1094,10 +1128,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if ctx and ctx["fmt"]=="Commander" and zone=="Comandante":base+=" is:commander"
             if zone=="Companion":base+=" keyword:companion"
             if colors is not None:base+=" id:"+(colors.lower() or "c")
-            url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":"edhrec" if order=="edhrec" else "name","page":page+1})
+            url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":order,"dir":direction,"page":page+1})
             items,nxt=api.search(base,url);items=[c for c in items if pred(c)];db.upsert(items);next_page=page+1 if nxt else None
         else:
-            items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors)
+            items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors,advanced=advanced,order=order,direction=direction)
             next_page=page+1 if nxt is not None else None
         return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in items],"next":next_page}
     visible_prices=VisiblePriceUpdater(db,api)
@@ -1146,8 +1180,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         res=preview.load(c)
         return {"card":c,"rulings":res.get("rules"),"warnings":res.get("warnings",[]),"markets":marketplace_links(c)}
     @register(app,"GET","/api/research/search")
-    def research_search(q:str=Query("",max_length=300),page:int=Query(0,ge=0,le=1000),order:str="edhrec"):
-        cards,nxt=search_cards(db,api,q,page,order);counts=store().counts() if g.account else {}
+    def research_search(q:str=Query("",max_length=1000),page:int=Query(0,ge=0,le=1000),order:str="edhrec",direction:str="asc"):
+        cards,nxt=search_cards(db,api,q,page,order,direction);counts=store().counts() if g.account else {}
         return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in cards],"next":nxt}
     @register(app,"GET","/api/cards/{cid}/research")
     def card_research(cid:str,force:bool=False):

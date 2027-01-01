@@ -61,3 +61,8 @@
 .dashboard-charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
 .stats-filters{align-items:flex-end}.stats-filters label{min-width:155px}
 
+.stats-deck-selection{margin:12px 0}
+.stats-deck-selection summary{font-weight:600;cursor:pointer}
+.stats-deck-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:7px;max-height:300px;overflow:auto;padding:8px 0}
+.stats-deck-checks label{overflow-wrap:anywhere;display:flex;align-items:center;gap:5px}
+.stats-deck-checks input{flex-shrink:0}

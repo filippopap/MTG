@@ -132,9 +132,16 @@ class DB:
         if not rows:rows=self.rows("SELECT c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key=?",(norm(name),))
         return json.loads(rows[0]["data"]) if len(rows)==1 else None
     def catalog_count(self):return self.rows("SELECT COUNT(*) AS n FROM cards")[0]["n"]
-    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None,collection_scope=None):
+    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None,collection_scope=None,advanced=False,order="name",direction="asc"):
         # A deliberately limited local syntax; full syntax is delegated to Scryfall.
-        tokens=re.findall(r'(?:[^\s"]|"[^"]*")+',q)
+        tokens=[] if advanced else re.findall(r'(?:[^\s"]|"[^"]*")+',q)
+        if advanced:
+            from core.local_query import compile_query
+            match=compile_query(q,allow_commander=True);original=predicate
+            predicate=lambda card:match(card) and (not original or original(card))
+        sorts={"name":"name COLLATE NOCASE","edhrec":"CAST(json_extract(data,'$.edhrec_rank') AS REAL)","cmc":"cmc","eur":"CAST(json_extract(data,'$.price_eur') AS REAL)","released":"json_extract(data,'$.released_at')"}
+        if order not in sorts or direction not in ("asc","desc"):raise ValueError("Ordinamento non valido.")
+        sort=sorts[order]; ordering=f"{sort} IS NULL, {sort} {direction.upper()}, name COLLATE NOCASE, id"
         clauses=[]; args=[]; tag_checks=[]
         for t in tokens:
             neg=t.startswith("-")
@@ -185,14 +192,14 @@ class DB:
             # Stop after the requested page instead of decoding every matching card.
             cards=[];skipped=0
             with self.connect() as conn:
-                for r in conn.execute(f"SELECT data FROM cards WHERE {where} ORDER BY name",args):
+                for r in conn.execute(f"SELECT data FROM cards WHERE {where} ORDER BY {ordering}",args):
                     card=json.loads(r["data"])
                     if not predicate(card):continue
                     if skipped<offset:skipped+=1;continue
                     cards.append(card)
                     if len(cards)==101:break
             return cards[:100],offset+100 if len(cards)>100 else None
-        rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY name LIMIT 101 OFFSET ?",(*args,offset))
+        rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY {ordering} LIMIT 101 OFFSET ?",(*args,offset))
         return [json.loads(r["data"]) for r in rows[:100]],offset+100 if len(rows)>100 else None
     def add_many(self,deck,entries):
         with self.connect() as c:
