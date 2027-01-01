@@ -127,3 +127,14 @@ test eseguiti e il relativo commit.
   ottimistica e Undo/Redo. I tagli sono spostamenti nel Maybeboard.
 - La pipeline verify_release.py ricompila e prova i sorgenti di ogni commit
   prima del rilascio. Vedi CHANGESET_4.48.0.md, CHANGESET_4.48.1.md e GUIDA_ESECUZIONE.md.
+
+## Stato attività e Life counter (4.49.0)
+
+- ActivityService registra le richieste API attive, anche quelle silenziose;
+  Studio interroga /api/activity ogni 4 secondi per i lavori server, filtrati
+  per accesso ai mazzi e account. Le richieste del monitor non contano.
+- Status conserva l'altezza della banda tra Pronto e Caricamento in corso.
+  Le indicazioni del power provvisorio distinguono attesa e intervento manuale.
+- LifeCounter è una feature standalone lazy-loaded (/life-counter); il servizio
+  LifeCounterService mantiene 2–6 giocatori, punti vita, nomi e undo in memoria,
+  e persiste la partita nel localStorage del browser (non nel database).

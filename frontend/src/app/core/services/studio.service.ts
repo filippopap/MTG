@@ -8,6 +8,7 @@ import { detailRows, detailKey, canCommand } from '@shared/utils/card-utils';
 import { params } from '@shared/utils/http-utils';
 import { FORMATS } from '@core/config/studio.constants';
 import { ApiError, ApiService } from '@core/services/api.service';
+import { ActivityService } from '@core/services/activity.service';
 import { VisiblePriceService } from '@core/services/visible-price.service';
 @Injectable({ providedIn: 'root' })
 export class Studio {
@@ -15,6 +16,7 @@ export class Studio {
     private readonly navigationHistory = inject(RouterHistory);
     private readonly transport = inject(ApiService);
     private readonly visiblePrices = inject(VisiblePriceService);
+    readonly activity = inject(ActivityService);
     version = signal(VERSION);
     profile = signal("standard");
     guests = signal(true);
@@ -77,6 +79,33 @@ export class Studio {
             request: ids => this.api('/cards/prices/visible', 'POST', { ids }, true)
         });
         effect(onCleanup => {
+            const enabled = this.ready() && (this.auth() || this.guests());
+            this.user();
+            this.activity.clearServer();
+            if (!enabled) return;
+            let stopped = false, timer: ReturnType<typeof setTimeout>;
+            const tick = async () => {
+                try {
+                    if (document.visibilityState !== 'hidden') {
+                        const result = await this.api('/activity', 'GET', undefined, true);
+                        if (!stopped) {
+                            const previous = this.activity.server();
+                            this.activity.server.set(result.tasks || []);
+                            this.activity.unavailable.set(false);
+                            // Refresh after a tracked batch/catalog finishes while the editor is open.
+                            const activeKeys = new Set((result.tasks || []).map((t:any)=>t.key));
+                            if (this.page()==='editor' && this.deck()?.analysis?.power_provisional &&
+                                previous.some(t=>['spellbook-batch','spellbook-catalog'].includes(t.key)&&!activeKeys.has(t.key)))
+                                await this.run(()=>this.refreshDeck());
+                        }
+                    }
+                } catch { if (!stopped) this.activity.unavailable.set(true); }
+                finally { if (!stopped) timer=setTimeout(tick, 4000); }
+            };
+            timer=setTimeout(tick, 0);
+            onCleanup(()=>{ stopped=true;clearTimeout(timer); });
+        });
+        effect(onCleanup => {
             const d = this.deck();
             if (this.page() !== 'editor' || d?.analysis?.bracket_auto?.state !== 'pending')
                 return;
@@ -118,6 +147,7 @@ export class Studio {
     }
     private noticeTimer: any;
     async api(path: string, method = 'GET', data?: any, background = false): Promise<any> {
+        const finish = this.activity.start(path, method, background);
         if (!background)
             this.busy.update(n => n + 1);
         try {
@@ -141,6 +171,7 @@ export class Studio {
             throw error;
         }
         finally {
+            finish();
             if (!background)
                 this.busy.update(n => Math.max(0, n - 1));
         }
@@ -265,8 +296,19 @@ export class Studio {
         return; this.deckList.set(d.decks); this.folders.set(d.folders || []); this.catalog.set(d.catalog); this.deckStats.set(d.statistics || null); }
     async ensureDeck(id: number) { if (this.deck()?.id !== id) this.deck.set(await this.api('/decks/' + id)); }
     async openDeck(id: number) { this.deck.set(await this.api('/decks/' + id)); await this.navigate('editor'); }
-    async refreshDeck() { if (this.deck())
-        this.deck.set(await this.api('/decks/' + this.deck().id)); }
+    async refreshDeck() { const current=this.deck(); if (current) { const result=await this.api('/decks/' + current.id); if(this.deck()?.id===current.id)this.deck.set(result); } }
+    powerLabel(a: any) {
+        if (a?.bracket_auto?.state === 'pending') return 'Provvisorio · analisi in corso';
+        if (a?.bracket_auto?.state === 'failed') return 'Provvisorio · analisi fallita';
+        return 'Provvisorio · da verificare';
+    }
+    powerHelp(a: any) {
+        if (a?.bracket_auto?.state === 'pending') return 'Analisi automatica in coda o in corso: attendi il risultato.';
+        const reason = a?.power_status || 'Combo non ancora analizzate';
+        if (reason === 'Aggiorna catalogo Spellbook') return reason + ': usa Aggiorna catalogo Spellbook in I Miei Mazzi (amministratore).';
+        if (a?.bracket_auto?.state === 'failed') return (a.bracket_auto.error || reason) + ' Usa Ricalcola analisi combo per riprovare.';
+        return reason + '. Nessuna analisi automatica in corso; usa Ricalcola analisi combo.';
+    }
     open(title: string, template: TemplateRef<any>, data?: any) { this.preview.set(null); this.menu.set(null); this.dialogs.update(d => [...d, { title, kind: 'template', template, data }]); }
     form(title: string, fields: Field[], data: any, submit: (v: any) => any, submitLabel = 'Salva') { this.menu.set(null); this.dialogs.update(d => [...d, { title, kind: 'form', fields, data: { ...data }, submit, submitLabel }]); }
     switchDetail(d: Dialog, e: any) { d.data = e; d.title = e.card.name; }
@@ -310,7 +352,7 @@ export class Studio {
     deleteDeck(d: any) { this.form('Elimina ' + d.name, [], {}, async () => { await this.api('/decks/' + d.id, 'DELETE'); if (this.deck()?.id === d.id)
         this.deck.set(null); this.navigate(this.page() === 'my-decks' ? 'my-decks' : this.page() === 'deck-search' ? 'deck-search' : d.personal ? 'my-decks' : 'deck-search'); await this.loadDecks(); }, 'Elimina definitivamente'); }
     async updateCatalog() { const r = await this.api('/catalog/update', 'POST'); this.toast(r.message); const poll = async () => { try {
-        const d = await this.api('/catalog/status');
+        const d = await this.api('/catalog/status','GET',undefined,true);
         this.catalog.set(d.count);
         this.toast(d.message, !!d.error);
         if (d.running && this.auth())

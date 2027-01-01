@@ -37,6 +37,12 @@ class AutoBracket:
                 self.thread=threading.Thread(target=self._work,daemon=True,name="mtg-bracket");self.thread.start()
             self.cv.notify_all()
         return {"state":"pending"}
+    def activity(self):
+        """Snapshot only identifiers and scheduling state; caller enforces visibility."""
+        with self.cv:
+            jobs=[(did,"queued") for did in self.pending]
+            if self.active:jobs.insert(0,(self.active[0],"running"))
+            return jobs
     def cancel(self,did):
         with self.cv:self.pending.pop(did,None);self.cv.notify_all()
     def shutdown(self):

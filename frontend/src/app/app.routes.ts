@@ -25,6 +25,8 @@ export const routes: Routes = [
     loadComponent: () => import('@features/research/research.component').then(m => m.Research) },
   { path: path('practice'), title: 'Tavolo di prova · MTG Deck Studio', data: routeData('practice'), canActivate: [studioRouteGuard],
     loadComponent: () => import('@features/practice/practice-route/practice-route.component').then(m => m.PracticeRoute) },
+  { path: path('life-counter'), title: 'Life counter · MTG Deck Studio', data: routeData('life-counter'), canActivate: [studioRouteGuard],
+    loadComponent: () => import('@features/life-counter/life-counter.component').then(m => m.LifeCounter) },
   { path: path('login'), title: 'Accedi · MTG Deck Studio', data: routeData('login'), canActivate: [studioRouteGuard],
     loadComponent: () => import('@features/auth/login/login.component').then(m => m.Login) },
   { path: '**', redirectTo: path('dashboard') }

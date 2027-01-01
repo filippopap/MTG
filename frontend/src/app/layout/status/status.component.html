@@ -1,1 +1,21 @@
-<div class="status-line" [class.busy]="ui.busy()>0"><span>@if(ui.busy()){<span class="spinner-border spinner-border-sm me-2"></span>Caricamento in corso…}@else{Pronto}</span><span class="text-secondary">{{ui.auth()?'Database condiviso':ui.guests()?'Modalità ospite · Community':'Accesso riservato'}}</span></div>
+<div class="status-line" [class.busy]="ui.busy()>0">
+  <span class="status-message" role="status"><span class="status-spinner" [class.spinning]="ui.busy()>0" aria-hidden="true"></span><span>{{ui.busy()?'Caricamento in corso…':'Pronto'}}</span></span>
+  <div class="status-actions">
+    <span class="status-context text-secondary">{{ui.auth()?'Database condiviso':ui.guests()?'Modalità ospite · Community':'Accesso riservato'}}</span>
+    @if(ui.ready()&&(ui.guests()||ui.auth())){
+      <button type="button" class="activity-toggle" [class.activity-active]="ui.activity.count()>0" (click)="ui.open('Attività in background', activityTpl)" aria-label="Attività in background">
+        Attività <span class="activity-count">{{ui.activity.count()}}</span>
+      </button>
+    }
+  </div>
+</div>
+<ng-template #activityTpl>
+  <div class="activity-list">
+    @if(ui.activity.unavailable()){<p class="text-warning">Stato del server non disponibile: riprovo automaticamente.</p>}
+    @for(task of ui.activity.tasks();track task.key){
+      <div class="activity-row"><span class="activity-state" [class.queued]="task.state==='queued'" aria-hidden="true"></span><div><strong>{{task.label}} @if(task.count>1){ · {{task.count}}}</strong>@if(task.detail){<small>{{task.detail}}</small>}</div><span class="activity-state-label">{{task.state==='queued'?'In coda':'In corso'}}</span></div>
+    }@empty{<p class="text-secondary">Nessuna attività rilevata in questo momento.</p>}
+    @if(ui.deck()?.analysis;as a){@if(a.power_provisional&&a.power!=null){<div class="panel"><strong>Power locale · {{ui.deck().name}}</strong><p class="small mb-0">{{ui.powerHelp(a)}}</p></div>}}
+    <small class="text-secondary">Aggiornamento automatico ogni 4 secondi. Le richieste del monitor non vengono conteggiate.</small>
+  </div>
+</ng-template>

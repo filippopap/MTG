@@ -4,6 +4,7 @@ Run: python tests/test_angular_router_browser.py
 Set CHROMIUM_PATH to an installed Chromium executable; Playwright is test-only.
 """
 import os
+import secrets
 import shutil
 import sys
 import tempfile
@@ -34,13 +35,14 @@ def main():
         db.add_many(other, [("cmd", "Comandante", 1), ("land", "Mazzo", 28)])
         api = Mock()
         api.search.return_value = ([], None)
-        app = create_app(db, credential("correct horse battery"), api=api, auto_bracket=False)
+        password = secrets.token_urlsafe(24)
+        app = create_app(db, credential(password), api=api, auto_bracket=False)
         app.extensions["studio_preview"].load_art = Mock(return_value=[])
         app.extensions["studio_preview"].load = Mock(return_value={"rules": [], "warnings": []})
         with app.test_client() as client:
             for path in ("/", "/dashboard", "/decks/search", "/decks/mine", "/decks/admin",
                          "/decks/typical", f"/decks/{deck}/editor", "/collection", "/research",
-                         "/practice", "/login"):
+                         "/practice", "/life-counter", "/login"):
                 response = client.get(path)
                 assert response.status_code == 200 and b"<app-root>" in response.data, path
             for path in ("/api/not-a-route", "/missing.js", "/decks/not-a-number/editor", "/unknown"):
@@ -60,7 +62,7 @@ def main():
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(url + "/decks/mine")
                 expect(page).to_have_url(url + "/login?returnUrl=%2Fdecks%2Fmine")
-                page.get_by_label("Password", exact=True).fill("correct horse battery")
+                page.get_by_label("Password", exact=True).fill(password)
                 page.get_by_role("button", name="Accedi", exact=True).click()
                 expect(page).to_have_url(url + "/decks/mine")
                 expect(page.get_by_role("heading", name="I Miei Mazzi", exact=True)).to_be_visible()
@@ -102,6 +104,50 @@ def main():
                                      ("Ricerca carte", "/research"), ("Mazzi tipici", "/decks/typical")]:
                     page.locator(".studio-nav").get_by_role("button", name=label, exact=True).click()
                     expect(page).to_have_url(url + route)
+                # Dashboard tile, tab, 2–6 players, undo and persistence.
+                page.locator(".studio-nav").get_by_role("button", name="Dashboard", exact=True).click()
+                page.get_by_role("button", name="Apri Life counter").click()
+                expect(page).to_have_url(url + "/life-counter")
+                expect(page.locator(".life-seat")).to_have_count(4)
+                for n in range(2, 7):
+                    page.get_by_role("button", name="Impostazioni partita").click()
+                    page.get_by_label("Giocatori", exact=True).select_option(str(n))
+                    page.locator(".counter-settings .btn-primary").click()
+                    expect(page.locator(".life-seat")).to_have_count(n)
+                player = page.locator(".life-seat").first
+                player.get_by_role("button", name="Aggiungi 1 PV a Giocatore 1", exact=True).click()
+                expect(player.locator(".seat-value")).to_have_text("41")
+                page.get_by_role("button", name="Annulla", exact=True).click()
+                expect(player.locator(".seat-value")).to_have_text("40")
+                player.get_by_role("button", name="Sottrai 5 PV a Giocatore 1", exact=True).click()
+                page.locator(".studio-nav").get_by_role("button", name="Dashboard", exact=True).click()
+                page.locator(".studio-nav").get_by_role("button", name="Life counter", exact=True).click()
+                expect(player.locator(".seat-value")).to_have_text("35")
+                page.reload()
+                expect(page.locator(".life-seat")).to_have_count(6)
+                expect(player.locator(".seat-value")).to_have_text("35")
+                page.set_viewport_size({"width":390,"height":844})
+                page.get_by_role("button",name="Schermo intero",exact=True).click()
+                expect(page.locator(".life-counter.table-full")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.get_by_role("button",name="Esci da schermo intero",exact=True).click()
+                page.set_viewport_size({"width":1440,"height":920})
+                # CSS regression: same layout with spinner active and inactive.
+                assert page.evaluate("""() => {
+                    const bar=document.querySelector('.status-line');
+                    const spinner=bar.querySelector('.status-spinner');
+                    const label=bar.querySelector('.status-message > span:last-child');
+                    const text=label.textContent, active=spinner.classList.contains('spinning');
+                    const measure=()=>[bar.getBoundingClientRect().height,document.querySelector('main').getBoundingClientRect().top];
+                    const first=measure();spinner.classList.add('spinning');label.textContent='Caricamento in corso…';
+                    const second=measure();spinner.classList.toggle('spinning',active);label.textContent=text;
+                    return JSON.stringify(first)===JSON.stringify(second);
+                }""")
+                page.route("**/api/activity", lambda route: route.fulfill(json={"tasks":[{"key":"test","label":"Analisi di prova","state":"queued","count":1}]}))
+                page.get_by_role("button",name="Attività in background").click()
+                expect(page.get_by_text("Analisi di prova",exact=True)).to_be_visible(timeout=12000)
+                expect(page.get_by_text("In coda",exact=True)).to_be_visible()
+                page.unroute("**/api/activity")
                 # Account boundary: route guard protects admin and own decks.
                 page.goto(url + "/decks/admin")
                 expect(page.get_by_role("heading", name="Gestione mazzi (admin)", exact=True)).to_be_visible()
@@ -112,7 +158,7 @@ def main():
                 expect(page).to_have_url(url + "/login?returnUrl=%2Fdecks%2Fadmin")
                 assert not errors, errors
                 browser.close()
-                print("Router browser regression: direct routes, guards, editor ID, back/forward and persistent live practice passed.")
+                print("Router browser regression: direct routes, guards, editor ID, back/forward and persistent live practice, Life counter, activity and status bar passed.")
         finally:
             server.shutdown()
             app.extensions["studio_preview"].shutdown()

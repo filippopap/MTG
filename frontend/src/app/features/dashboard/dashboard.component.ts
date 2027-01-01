@@ -13,6 +13,7 @@ export class Dashboard {
             { page: 'research', title: 'Ricerca carte', icon: '◎', description: 'Cerca carte e consulta i dettagli' },
             { page: 'typical', title: 'Mazzi tipici', icon: '◈', description: 'Esplora mazzi e commander' },
             { page: 'practice', title: 'Tavolo di prova', icon: '♟', description: 'Prova i tuoi mazzi' },
+            { page: 'life-counter', title: 'Life counter', icon: '♥', description: 'Conta i punti vita da 2 a 6 giocatori' },
             ...(this.ui.administrator() ? [{ page: 'admin-decks', title: 'Gestione mazzi (admin)', icon: '⚙', description: 'Modera tutti i mazzi del server' }] : [])
         ];
     }

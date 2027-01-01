@@ -1,0 +1,36 @@
+<section class="life-counter" [class.table-full]="ui.expanded()">
+  <header class="counter-toolbar">
+    <h1>Life counter</h1>
+    <div class="counter-controls">
+      <button class="btn btn-secondary" (click)="settings=!settings" [attr.aria-expanded]="settings" aria-label="Impostazioni partita">{{game.count()}} giocatori · {{game.startingLife()}} PV</button>
+      <button class="btn btn-secondary" [disabled]="!game.canUndo()" (click)="undo()">Annulla</button>
+      <button class="btn btn-secondary" (click)="ui.expanded.set(!ui.expanded())">{{ui.expanded()?'Esci da schermo intero':'Schermo intero'}}</button>
+    </div>
+  </header>
+  @if(settings){
+    <div class="counter-settings panel">
+      <div><label for="life-count">Giocatori</label><select id="life-count" class="form-select" [value]="count" (change)="count=+$any($event.target).value">@for(n of counts;track n){<option [value]="n">{{n}}</option>}</select></div>
+      <div><label for="life-start">Punti vita iniziali</label><select id="life-start" class="form-select" [value]="startingLife" (change)="startingLife=+$any($event.target).value">@for(n of starts;track n){<option [value]="n">{{n}}</option>}</select></div>
+      <button class="btn btn-primary" (click)="newGame()">{{changed?'Applica · nuova partita':'Reset partita'}}</button>
+    </div>
+  }
+  <div class="life-table" [attr.data-players]="game.count()">
+    @for(player of game.players();track $index;let i=$index){
+      <article class="life-seat" [class.eliminated]="player.life<=0" [attr.data-seat]="i+1" [attr.aria-label]="player.name">
+        <div class="seat-content">
+          <input class="seat-name" type="text" maxlength="30" [value]="player.name" [attr.aria-label]="'Nome giocatore '+(i+1)" (change)="game.setName(i,$any($event.target).value)">
+          <div class="seat-life">
+            <button type="button" class="seat-step minus" [attr.aria-label]="'Sottrai 1 PV a '+player.name" (click)="game.changeLife(i,-1)">−</button>
+            <strong class="seat-value" [attr.aria-label]="player.name+' punti vita'">{{player.life}}</strong>
+            <button type="button" class="seat-step plus" [attr.aria-label]="'Aggiungi 1 PV a '+player.name" (click)="game.changeLife(i,1)">+</button>
+          </div>
+          <div class="seat-quick">
+            <button (click)="game.changeLife(i,-5)" [attr.aria-label]="'Sottrai 5 PV a '+player.name">−5</button>
+            @if(player.life<=0){<span class="seat-out">0 PV o meno</span>}@else{<span>PV</span>}
+            <button (click)="game.changeLife(i,5)" [attr.aria-label]="'Aggiungi 5 PV a '+player.name">+5</button>
+          </div>
+        </div>
+      </article>
+    }
+  </div>
+</section>

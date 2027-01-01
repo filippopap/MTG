@@ -241,6 +241,22 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if request.path=="/api/register" and not allow_registration:return jsonify(detail="Registrazione disabilitata."),403
             if not allow_guests and not g.account and request.path not in ("/api/session","/api/login","/api/register"):
                 return jsonify(detail="Accedi al server privato."),401
+    image_activity=Counter()
+    image_activity_lock=threading.Lock()
+    @app.before_request
+    def track_image_activity():
+        if request.path.startswith("/api/") and request.path.endswith("/image") and getattr(g,"session_key",None):
+            key=g.session_key
+            with image_activity_lock:image_activity[key]+=1
+            g.activity_image_key=key
+    @app.teardown_request
+    def finish_image_activity(error):
+        key=getattr(g,"activity_image_key",None)
+        if key:
+            with image_activity_lock:
+                image_activity[key]-=1
+                if image_activity[key]<=0:image_activity.pop(key,None)
+            g.activity_image_key=None
     @app.after_request
     def headers(response):
         path=request.path
@@ -295,6 +311,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @app.get("/collection")
     @app.get("/research")
     @app.get("/practice")
+    @app.get("/life-counter")
     @app.get("/login")
     def index(deck_id=None):
         if not (ASSETS/"index.html").exists():return "Frontend non compilato: esegui npm ci e npm run build in frontend.",503
@@ -484,6 +501,28 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return {**d,"zones":zones,"revision":revision,"excess":excess(entries,d["format"]),"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns),"deck_id":did,"art_editable":d["editable"]} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
+    @register(app,"GET","/api/activity")
+    def activity_status():
+        tasks=[]
+        def add(key,label,state="running",detail="",count=1):
+            tasks.append({"key":key,"label":label,"state":state,"detail":detail,"count":count})
+        if catalog_job["running"]:
+            add("catalog","Catalogo carte",detail=catalog_job["message"])
+        bulk=spellbook.bulk.status()
+        if bulk["running"]:
+            add("spellbook-catalog","Catalogo Commander Spellbook",detail=f'{bulk["processed"]} varianti elaborate')
+        if g.account:
+            batch=batch_spellbook.status(scope())
+            if batch["state"] in ("queued","preparing","running"):
+                add("spellbook-batch","Analisi dei miei mazzi","queued" if batch["state"]=="queued" else "running",
+                    f'{batch["processed"]}/{batch["total"]} mazzi'+(" · "+batch["current"] if batch["current"] else ""))
+        for did,state in auto.activity():
+            try:d=deck(did)
+            except HTTPException:continue
+            add(f"auto-{did}-{state}","Analisi automatica combo e bracket",state,d["name"])
+        with image_activity_lock:images=image_activity.get(g.session_key,0)
+        if images:add("images","Immagini carte",count=images)
+        return {"tasks":tasks}
     @register(app,"GET","/api/server/status")
     def server_status():
         if scope()!="owner":raise HTTPException(403,"Solo amministratore.")
