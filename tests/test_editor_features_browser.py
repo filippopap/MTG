@@ -34,6 +34,7 @@ def main():
                 page=browser.new_page(viewport={"width":1440,"height":920})
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                 page.on("dialog",lambda d:d.accept())
+                page.route("**/api/decks/*/edhrec?**",lambda route:route.fulfill(json={"comparison":[],"suggestions":[],"source":"Test","total":0,"tags":[]}))
                 page.goto(url+"/login")
                 page.get_by_label("Password",exact=True).fill("correct horse battery")
                 page.get_by_role("button",name="Accedi",exact=True).click()
@@ -57,7 +58,17 @@ def main():
                 expect(page.get_by_role("dialog",name="Migliora mazzo")).to_be_visible()
                 expect(page.get_by_role("button",name="Analizza scambi",exact=True)).to_be_visible()
                 page.get_by_role("dialog",name="Migliora mazzo").get_by_role("button",name="Chiudi",exact=True).click()
-                page.get_by_role("dialog",name="Strumenti",exact=True).get_by_role("button",name="Chiudi",exact=True).click()
+                expect(page.get_by_role("dialog",name="Strumenti",exact=True)).to_have_count(0)
+                for name in ("Power Level","Bracket","Rule 0","Suggerisci combo","Storico","EDHREC"):
+                    page.get_by_role("button",name="Strumenti",exact=True).click()
+                    page.locator(".deck-tools-panel").get_by_role("button",name=name,exact=True).click()
+                    modal=page.get_by_role("dialog",name=name,exact=True)
+                    expect(modal).to_be_visible()
+                    expect(page.get_by_role("dialog")).to_have_count(1)
+                    expect(modal.locator(".analysis-tabs")).to_have_count(0)
+                    if name=="EDHREC":expect(modal.locator(".zone-tabs button")).to_have_count(2)
+                    modal.get_by_role("button",name="Chiudi",exact=True).click()
+
                 page.get_by_role("button",name=re.compile(r"^Sideboard 3$")).click()
                 # Ctrl selection in all four shared list/grid renderings.
                 view=page.locator("studio-editor select").filter(has=page.locator('option',has_text="Elenco compatto"))
@@ -116,7 +127,7 @@ def main():
                 page.get_by_role("button",name="Sposta 1 nel Maybeboard").click()
                 page.get_by_role("button",name="Strumenti",exact=True).click()
                 expect(page.get_by_role("button",name="Migliora mazzo",exact=True)).to_be_enabled()
-                page.get_by_role("dialog",name="Strumenti",exact=True).get_by_role("button",name="Chiudi",exact=True).click()
+                page.get_by_role("button",name="Strumenti",exact=True).click()
                 expect(page.get_by_role("button",name="Taglia (0) carte",exact=True)).to_have_count(0)
                 # Fewer than 100: show the original action but keep it disabled until the deck is complete.
                 page.get_by_role("button",name="Importa/esporta",exact=False).click()
@@ -126,7 +137,7 @@ def main():
                 page.get_by_role("button",name="Salva lista completa").click()
                 page.get_by_role("button",name="Strumenti",exact=True).click()
                 expect(page.get_by_role("button",name="Migliora mazzo",exact=True)).to_be_disabled()
-                page.get_by_role("dialog",name="Strumenti",exact=True).get_by_role("button",name="Chiudi",exact=True).click()
+                page.get_by_role("button",name="Strumenti",exact=True).click()
                 # Fullscreen card details are viewport-contained and have an accessible close icon.
                 page.set_viewport_size({"width":390,"height":844})
                 card = page.locator("studio-editor studio-cards .art-button, studio-editor studio-cards .compact-card-row, studio-editor studio-cards tbody tr").first
@@ -147,6 +158,23 @@ def main():
                 assert box and 0<=box["y"]<=2,box
                 tabs.get_by_role("button",name=re.compile(r"^Sideboard ")).click()
                 expect(tabs.locator("button.active")).to_have_text("Sideboard 0")
+                page.goto(url+"/collection")
+                expect(page.get_by_role("heading",name="Collezione",exact=True)).to_be_visible()
+                entry=page.get_by_role("textbox",name="Aggiungi carta")
+                entry.fill("Editor Card 00")
+                page.locator("studio-add-card-search").get_by_role("button",name="Cerca carte da aggiungere",exact=True).click()
+                modal=page.get_by_role("dialog",name="Aggiungi alla collezione")
+                expect(modal).to_be_visible()
+                modal.get_by_role("button",name="Chiudi",exact=True).click()
+                page.locator("studio-add-card-search").get_by_role("button",name="Ricerca avanzata",exact=True).click()
+                expect(page.get_by_role("dialog",name="Ricerca avanzata carte")).to_be_visible()
+                page.get_by_role("button",name="Cerca carte",exact=True).click()
+                expect(modal).to_be_visible()
+                modal.get_by_role("button",name="Chiudi",exact=True).click()
+                page.get_by_role("button",name="Filtri collezione",exact=True).click()
+                expect(page.get_by_role("dialog",name="Ricerca avanzata collezione")).to_be_visible()
+                page.get_by_role("button",name="Cerca carte",exact=True).click()
+                expect(page.get_by_role("dialog")).to_have_count(0)
                 assert not errors,errors
                 browser.close()
                 print("Editor browser regression passed.")

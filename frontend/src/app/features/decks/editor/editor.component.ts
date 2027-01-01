@@ -12,8 +12,7 @@ import { Statistics } from '@features/decks/statistics/statistics.component';
 import { ArtGallery } from '@shared/components/art-gallery/art-gallery.component';
 import { CardArt } from '@shared/components/card-art/card-art.component';
 import { Details } from '@shared/components/card-details/card-details.component';
-import { CardSearchRequest } from '@shared/utils/card-search-query';
-import { AdvancedCardSearch } from '@shared/components/advanced-card-search/advanced-card-search.component';
+import { AddCardSearch } from '@shared/components/add-card-search/add-card-search.component';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { Compare } from '@shared/components/deck-compare/deck-compare.component';
 import { Mana } from '@shared/components/mana/mana.component';
@@ -26,7 +25,7 @@ import { matches } from '@shared/utils/card-utils';
 import { compactSummary, listValue } from '@shared/utils/deck-value';
 import { params } from '@shared/utils/http-utils';
 import { TagSelection, matchesTags } from '@shared/utils/tag-selection';
-@Component({ selector: 'studio-editor', standalone: true, imports: [CommonModule, FormsModule, Cards, CardArt, Details, Mana, PriceWatch, TagFilter, ArtGallery, LayoutDialog, SearchDialog, ImportDialog, Statistics, Compare, DeckAnalysis, DrawCalculator, DeckCuts, ImproveDeck, BulkEdit, AdvancedCardSearch], templateUrl: './editor.component.html' })
+@Component({ selector: 'studio-editor', standalone: true, imports: [CommonModule, FormsModule, Cards, CardArt, Details, Mana, PriceWatch, TagFilter, ArtGallery, LayoutDialog, SearchDialog, ImportDialog, Statistics, Compare, DeckAnalysis, DrawCalculator, DeckCuts, ImproveDeck, BulkEdit, AddCardSearch], templateUrl: './editor.component.html' })
 export class Editor implements OnDestroy {
     compactSummary(rows: any[], columns: string[]) { return compactSummary(this.ui.pricedRows(rows), columns); }
     get deckValue() { return listValue(this.ui.pricedRows((this.ui.deck()?.entries || []).filter(e => e.zone === "Mazzo" || e.zone === "Comandante"))); }
@@ -71,10 +70,7 @@ export class Editor implements OnDestroy {
     filterError = '';
     filterTimer: any;
     filterSeq = 0;
-    addQuery = "";
     @ViewChild("bulkTpl") bulkTpl!: TemplateRef<any>;
-    @ViewChild("searchTpl") searchTpl!: TemplateRef<any>;
-    openCardSearch(query:CardSearchRequest, fromAdvanced=false){if(fromAdvanced)this.ui.close();this.ui.open("Aggiungi carta",this.searchTpl,query);}
     @ViewChild('importTpl')
     importTpl!: TemplateRef<any>;
     @ViewChild('artTpl')
@@ -82,7 +78,7 @@ export class Editor implements OnDestroy {
     constructor() { effect(() => { this.ui.deck(); if (this.q.trim())
         this.filter(this.q); }); }
     ngOnDestroy() { clearTimeout(this.revisionTimer); clearTimeout(this.filterTimer); this.filterSeq++; }
-    analysisTab = "power";
+    openAnalysis(title:string,tab:string,tpl:TemplateRef<unknown>){this.ui.open(title,tpl,tab);}
     failedPortraits = new Set<string>();
     get commanders() { return this.ui.deck().entries.filter(e => e.zone === 'Comandante'); }
     undoRedo(action: 'undo' | 'redo') { const d = this.ui.deck(); if (!d?.undo_state?.[action])

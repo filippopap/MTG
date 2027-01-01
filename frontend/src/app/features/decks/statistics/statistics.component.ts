@@ -10,8 +10,8 @@ import { chartRows } from '@shared/utils/chart-utils';
 import { params } from '@shared/utils/http-utils';
 @Component({ selector: 'studio-statistics', standalone: true, imports: [CommonModule, FormsModule, Cards, ChartBars], templateUrl: './statistics.component.html' })
 export class Statistics implements OnInit {
-    @Input() tools = false;
-    ngOnInit(){if(this.tools)this.mode="tools";}
+    @Input() section: "local"|"history"|"edhrec" = "local";
+    ngOnInit(){if(this.section==="history")this.openChanges();else if(this.section==="edhrec")this.tab("comparison");}
     @Input()
     deck: any;
     ui = inject(Studio);

@@ -61,6 +61,7 @@ studio-editor{display:block}
 .cut-row studio-art{width:53px;flex-shrink:0}
 .cut-row .qty{width:75px}
 
+studio-add-card-search{display:block;flex:1 1 420px;min-width:0}
 .editor-add-search{flex:1 1 420px;min-width:0}
 .editor-add-search input{min-width:0}
 .advanced-search-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
@@ -78,7 +79,11 @@ studio-editor{display:block}
   .power-assessment-group{display:contents}
   .assessment-chip{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;padding:8px 10px;justify-content:center}
   .assessment-chip b{font-size:1.04rem}
-  .editor-add-search{flex-basis:100%}
+  studio-add-card-search,.editor-add-search{flex-basis:100%}
   .editor-add-search input{flex-basis:100%}
 }
 @media(max-width:570px){.advanced-search-grid{grid-template-columns:minmax(0,1fr)}}
+
+.deck-tools-menu .deck-tools-panel{right:0;left:auto;display:grid;gap:5px;width:min(220px,85vw)}
+.deck-tools-panel .btn{text-align:left;white-space:normal}
+@media(max-width:1200px){.deck-tools-menu[open]{flex-basis:100%}.deck-tools-menu .deck-tools-panel{position:static;width:100%;margin-top:5px;grid-template-columns:repeat(2,minmax(0,1fr))}}

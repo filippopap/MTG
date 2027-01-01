@@ -1,6 +1,6 @@
 
  @if(ui.deck()?.analysis;as a){
- <div class="analysis-panel"><nav class="zone-tabs analysis-tabs" aria-label="Analisi mazzo"><button [class.active]="tab==='power'" (click)="tab='power'">Power level</button><button [class.active]="tab==='bracket'" (click)="tab='bracket'">Bracket</button><button [class.active]="tab==='combos'" (click)="selectTab('combos')">Combo @if(a.combo_status==='ok'){<span>{{a.combos.length}}</span>}</button><button [class.active]="tab==='near'" (click)="selectTab('near')">Suggerisci combo</button><button [class.active]="tab==='rule0'" (click)="tab='rule0'">Rule 0</button></nav>
+ <div class="analysis-panel">
  @if(tab==='power'){
  <div class="score-compact-list">
  @if(a.power!=null){<article class="panel score-compact"><div class="score-compact-head"><div><h3>Power locale</h3><small class="score-source">MTG Deck Studio · stima</small>@if(a.power_provisional&&a.power!=null){<span class="power-provisional" [title]="ui.powerHelp(a)">{{ui.powerLabel(a)}}</span>}@else if(a.power!=null){<small class="text-secondary">Combo analizzate</small>}</div><b class="score-number">{{a.power==null?'—':(a.power|number:'1.2-2')}}<small>/10</small></b><button
@@ -32,7 +32,7 @@
  <p class="text-secondary small">Entrambi i valori automatici sono indicativi e non certificati. Il dichiarato esprime la scelta del proprietario e non viene sovrascritto dall'analisi. Regole: {{a.date}}.</p>
  @for(w of a.warnings;track w){<p class="text-warning">{{w}}</p>}<div class="stats-grid"><div class="panel"><h4>Indicatori</h4>@for(k of a.counts|keyvalue;track k.key){<div class="stat-line"><span>{{k.key}}</span><b>{{k.value}}</b></div>}</div><div class="panel"><h4>Segnali rilevati</h4><p>Game Changer: {{a.gc.join(', ')||'Nessuno'}}</p><p>Mana veloce: {{a.fast.join(', ')||'Nessuno'}}</p><p>Turni extra: {{a.extra_turns.join(', ')||'Nessuno rilevato'}}</p><p>Mass land denial: {{a.mass_land_denial.join(', ')||'Nessuno rilevato'}}</p></div></div>
  }@else if(tab==='near'){
- <div class="toolbar"><button class="btn btn-primary" [disabled]="busy" (click)="analyze()">{{busy?'Ricerca…':'Cerca combo da completare'}}</button><span class="text-secondary">Fino a due carte mancanti · Main + Commander</span></div>
+ <div class="toolbar"><button class="btn btn-primary" [disabled]="busy" (click)="analyze()">{{busy?'Ricerca…':'Cerca combo da completare'}}</button><button class="btn btn-secondary" (click)="openCombos.emit()">Combo presenti</button><span class="text-secondary">Fino a due carte mancanti · Main + Commander</span></div>
  @if(a.error){<p class="text-warning">{{a.error}}</p>}
  @if(a.bracket_note){<p class="text-warning small">{{a.bracket_note}}</p>}@if(a.combo_status!=='ok'){<p class="text-secondary">Analisi in attesa o non disponibile.</p>}
  <div class="toolbar"><input

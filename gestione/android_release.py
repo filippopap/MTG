@@ -4,6 +4,7 @@ import argparse, contextlib, hashlib, json, logging, os, re, secrets, shutil, si
 from pathlib import Path
 from core.android_distribution import APP_ID, latest, apk_path, public_dir, version_code, android_version
 from core.runtime import data_dir
+from core.android_inputs import source_fingerprint
 from gestione.release_process import run_logged, configure_utf8_output
 
 LOG=logging.getLogger("mtg-reload")
@@ -83,9 +84,10 @@ def signing_material(root, keytool, env, run):
         if os.name!="nt":key.chmod(0o600)
     return key,dict(env,MTG_ANDROID_SIGN_PASS=password.read_text(encoding="ascii").strip())
 
-def publish(data, apk, commit, version, active_state, cert):
-    # The APK must come from the still-active, health-checked release. Never downgrade.
-    if read_json(active_state).get("commit")!=commit:return False
+def publish(data, apk, commit, version, active_state, cert, compatible=None):
+    # An equivalent active, health-checked release is also eligible. Retain the actual APK source SHA.
+    current=compatible or (lambda:read_json(active_state).get("commit")==commit)
+    if not current():return False
     if not (data/MARKER).exists():return False
     previous=latest(data);code=version_code(version)
     if previous and code<=previous["versionCode"]:return False
@@ -97,7 +99,7 @@ def publish(data, apk, commit, version, active_state, cert):
     os.close(fd)
     try:
         shutil.copyfile(apk,tmp);os.replace(tmp,dest)
-        if read_json(active_state).get("commit")!=commit or not (data/MARKER).exists():return False
+        if not current() or not (data/MARKER).exists():return False
         atomic_json(dest.parent/"latest.json",{"appId":APP_ID,"version":version,"versionCode":code,
                     "commit":commit,"sha256":digest,"size":dest.stat().st_size,"certSha256":cert})
     finally:Path(tmp).unlink(missing_ok=True)
@@ -113,9 +115,32 @@ class BuildCancelled(Exception):
     """The selected release is no longer active or APK generation was disabled."""
 
 
-def assert_current(data, active_state, commit):
-    if read_json(active_state).get("commit")!=commit or not (data/MARKER).is_file():
+def assert_current(data, active_state, commit, compatible=None):
+    if not (data/MARKER).is_file() or not (compatible() if compatible else read_json(active_state).get("commit")==commit):
         raise BuildCancelled("Build APK superata o disabilitata.")
+
+
+class CompatibleRelease:
+    """Compare only verified releases from the same immutable release cache."""
+    def __init__(self, release, state_path):
+        self.release=Path(release)
+        self.state_path=Path(state_path)
+        self.identity=self.target(self.release)
+        self.cache={self.release.name:self.identity}
+
+    @staticmethod
+    def target(release):
+        if read_json(release/"verified.json").get("commit")!=release.name:
+            raise ValueError("Release non verificata.")
+        return android_version(release/"app"),source_fingerprint(release/"app")
+
+    def __call__(self):
+        commit=read_json(self.state_path).get("commit")
+        if not isinstance(commit,str) or not re.fullmatch(r"[a-f0-9]{40,64}",commit):return False
+        if commit not in self.cache:
+            try:self.cache[commit]=self.target(self.release.parent/commit)
+            except (OSError,ValueError,TypeError,KeyError):return False
+        return self.cache[commit]==self.identity
 
 
 def gradle_args(gradle, mobile):
@@ -129,10 +154,11 @@ def build(data,release,active_state):
     root=data/"android-release"
     with build_lock(root):
         marker=read_json(release/"verified.json");commit=marker.get("commit");version=android_version(release/"app")
-        if not isinstance(commit,str) or not re.fullmatch(r"[a-f0-9]{40,64}",commit) or commit!=release.name or read_json(active_state).get("commit")!=commit:
+        if not isinstance(commit,str) or not re.fullmatch(r"[a-f0-9]{40,64}",commit) or commit!=release.name:
             raise RuntimeError("Release non attiva o non verificata.")
         if (old:=latest(data)) and old["versionCode"]>=version_code(version):return
-        assert_current(data,active_state,commit)
+        compatible=CompatibleRelease(release,active_state)
+        assert_current(data,active_state,commit,compatible)
         env,npm,keytool,signer,align,aapt=toolchain(data)
         with tempfile.TemporaryDirectory(prefix="build-",dir=root) as work:
             copied=Path(work)/commit;app=copied/"app";mobile=app/"mobile"/"android"
@@ -145,7 +171,7 @@ def build(data,release,active_state):
             def progress(state,phase="",finished=False):
                 atomic_json(status,{"state":state,"commit":commit,"version":version,"phase":phase,
                                     "started":started,"updated":time.time(),"finished":time.time() if finished else None})
-            def cancel():assert_current(data,active_state,commit)
+            def cancel():assert_current(data,active_state,commit,compatible)
             def run(args,label,command_env=env,timeout=900):
                 if label!="Creazione chiave Android":cancel()
                 progress("building",label)
@@ -179,7 +205,7 @@ def build(data,release,active_state):
                 if not re.search(r"^package: name='"+re.escape(APP_ID)+r"' versionCode='"+str(version_code(version))+r"' versionName='"+re.escape(version)+r"'",info,re.M):
                     raise RuntimeError("Application ID o versione APK inattesi.")
                 cancel()
-                if not publish(data,signed,commit,version,active_state,certs[0].lower()):
+                if not publish(data,signed,commit,version,active_state,certs[0].lower(),compatible):
                     raise BuildCancelled("APK non pubblicato: release superata o disabilitata.")
                 progress("ready",finished=True)
                 print("APK pubblicato.",flush=True)
@@ -194,7 +220,7 @@ def build(data,release,active_state):
 class AndroidBuildSupervisor:
     """One optional subprocess; never blocks or rejects web activation."""
     def __init__(self,data,state_path):
-        self.data=data;self.state_path=state_path;self.child=None;self.commit=None;self.retry=0
+        self.data=data;self.state_path=state_path;self.child=None;self.commit=None;self.retry=0;self.identity=None;self.identity_commit=None;self.active_identity=None
     def tick(self,active):
         if self.child is not None:
             code=self.child.poll()
@@ -213,7 +239,9 @@ class AndroidBuildSupervisor:
             code=version_code(target)
         except (OSError,ValueError,TypeError,KeyError):return
         if old and old["versionCode"]>=code:return
-        if self.commit==active.name and time.monotonic()<self.retry:return
+        if self.identity_commit!=active.name:
+            self.active_identity=(target,source_fingerprint(active/"app"));self.identity_commit=active.name
+        if self.identity==self.active_identity and time.monotonic()<self.retry:return
         try:
             from gestione.release_manager import python_path
             log=self.data/"android-release"/"build.log";log.parent.mkdir(parents=True,exist_ok=True)
@@ -224,9 +252,9 @@ class AndroidBuildSupervisor:
                     cwd=active/"app",stdout=out,stderr=subprocess.STDOUT,
                     env=dict(os.environ,PYTHONIOENCODING="utf-8",PYTHONUNBUFFERED="1"),
                     **({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}))
-            self.commit=active.name;LOG.info("Build APK avviata in background: %s",active.name)
+            self.commit=active.name;self.identity=self.active_identity;LOG.info("Build APK avviata in background: %s",active.name)
         except (OSError,ValueError,RuntimeError) as exc:
-            self.commit=active.name;self.retry=time.monotonic()+300
+            self.commit=active.name;self.identity=self.active_identity;self.retry=time.monotonic()+300
             atomic_json(self.data/"android-release/status.json",{"state":"failed","commit":active.name,"version":target,"started":time.time(),"finished":time.time()})
             LOG.warning("Build APK non avviata: %s",exc)
     def retained_commit(self):

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input, OnDestroy, OnInit, effect, inject, signal, untracked } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnDestroy, OnInit, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Studio } from '@core/services/studio.service';
 import { CardArt } from '@shared/components/card-art/card-art.component';
@@ -8,6 +8,7 @@ import { OracleText } from '@shared/components/oracle-text/oracle-text.component
 export class DeckAnalysis implements OnInit, OnDestroy {
     @Input()
     initialTab = 'power';
+    @Output() openCombos = new EventEmitter<void>();
     ui = inject(Studio);
     tab = 'power';
     busy = false;

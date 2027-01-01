@@ -10,9 +10,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify Android version for offline/native changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python -m gestione.check_android_version --base "$BASE_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

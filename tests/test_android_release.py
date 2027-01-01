@@ -2,7 +2,7 @@ import tempfile,unittest,json,os,subprocess,sys,time
 from pathlib import Path
 from unittest.mock import patch,Mock
 from core.android_distribution import latest, apk_path, version_code, build_status
-from gestione.android_release import publish, atomic_json, AndroidBuildSupervisor, MARKER, assert_current, BuildCancelled, gradle_args
+from gestione.android_release import publish, atomic_json, AndroidBuildSupervisor, MARKER, assert_current, BuildCancelled, gradle_args, CompatibleRelease
 
 class AndroidReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -89,6 +89,54 @@ with patch.object(android_release, "build", fake_build):
         args=gradle_args(Path("gradlew"),Path("mobile"))
         self.assertIn("--daemon",args);self.assertIn("--build-cache",args)
         self.assertIn("--max-workers=2",args);self.assertNotIn("--no-daemon",args)
+
+    def test_running_worker_accepts_only_equivalent_verified_releases(self):
+        (self.data/MARKER).touch()
+        first=self.release(self.sha)
+        next_web=self.release("b"*40,web="4.65.0")
+        def put(release,path,content):
+            p=release/"app"/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(content,encoding="utf-8")
+        for release,web in ((first,"4.64.0"),(next_web,"4.65.0")):
+            put(release,"frontend/src/app/core/config/version.ts",f'export const VERSION = "{web}";\nexport const ANDROID_VERSION = "4.62.0";')
+            put(release,"frontend/package.json",json.dumps({"version":web,"dependencies":{"@angular/core":"20"}}))
+            put(release,"frontend/src/app/features/life-counter/life-counter.component.ts","same offline code")
+            put(release,"frontend/src/app/features/decks/editor/editor.component.ts",web)
+        compatible=CompatibleRelease(first,self.state)
+        atomic_json(self.state,{"commit":next_web.name})
+        assert_current(self.data,self.state,self.sha,compatible)
+        self.assertTrue(publish(self.data,self.apk,self.sha,"4.62.0",self.state,self.cert,compatible))
+        self.assertEqual(latest(self.data)["commit"],self.sha)
+        changed=self.release("d"*40,web="4.66.0")
+        put(changed,"frontend/src/app/features/life-counter/life-counter.component.ts","changed offline code")
+        atomic_json(self.state,{"commit":changed.name})
+        with self.assertRaises(BuildCancelled):assert_current(self.data,self.state,self.sha,compatible)
+        newer=self.release("e"*40,android="4.63.0")
+        atomic_json(self.state,{"commit":newer.name})
+        self.assertFalse(compatible())
+        missing=self.release("f"*40)
+        (missing/"verified.json").unlink()
+        atomic_json(self.state,{"commit":missing.name})
+        self.assertFalse(compatible())
+        atomic_json(self.state,{"commit":next_web.name})
+        (self.data/MARKER).unlink()
+        with self.assertRaises(BuildCancelled):assert_current(self.data,self.state,self.sha,compatible)
+
+    def test_retry_unchanged_target_does_not_restart_on_web_only_commit(self):
+        (self.data/MARKER).touch()
+        active=self.release(self.sha)
+        builder=AndroidBuildSupervisor(self.data,self.state)
+        with patch("gestione.android_release.subprocess.Popen") as popen:
+            child=Mock();child.poll.return_value=None;popen.return_value=child
+            builder.tick(active)
+            same=self.release("b"*40,web="4.65.0")
+            atomic_json(self.state,{"commit":same.name})
+            builder.tick(same);self.assertEqual(popen.call_count,1)
+            child.poll.return_value=1
+            builder.tick(same);self.assertEqual(popen.call_count,1)
+            newer=self.release("d"*40,android="4.63.0")
+            atomic_json(self.state,{"commit":newer.name})
+            child.poll.return_value=None
+            builder.tick(newer);self.assertEqual(popen.call_count,2)
 
     def test_status_elapsed_and_stale(self):
         active=self.release(self.sha)

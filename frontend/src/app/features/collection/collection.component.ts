@@ -5,13 +5,18 @@ import { VIEWS } from '@core/config/studio.constants';
 import { Studio } from '@core/services/studio.service';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { ImportDialog } from '@shared/dialogs/import/import-dialog.component';
-import { SearchDialog } from '@shared/dialogs/search/search-dialog.component';
+import { AddCardSearch } from '@shared/components/add-card-search/add-card-search.component';
+import { AdvancedCardSearch } from '@shared/components/advanced-card-search/advanced-card-search.component';
+import { CardSearchRequest } from '@shared/utils/card-search-query';
 import { listValue } from '@shared/utils/deck-value';
 import { params } from '@shared/utils/http-utils';
-@Component({ selector: 'studio-collection', standalone: true, imports: [CommonModule, FormsModule, Cards, SearchDialog, ImportDialog], templateUrl: './collection.component.html' })
+@Component({ selector: 'studio-collection', standalone: true, imports: [CommonModule, FormsModule, Cards, AddCardSearch, AdvancedCardSearch, ImportDialog], templateUrl: './collection.component.html' })
 export class Collection implements OnInit, OnDestroy {
     ui = inject(Studio);
     query = '';
+    order = 'name';
+    direction = 'asc';
+    applyAdvanced(request:CardSearchRequest) { this.query=request.query;this.order=request.order;this.direction=request.direction;this.ui.close();this.load(); }
     view = 'Elenco dettagliato';
     views = VIEWS;
     rows: any[] = [];
@@ -47,7 +52,7 @@ export class Collection implements OnInit, OnDestroy {
     ngOnDestroy() { this.seq++; this.loadingAll = false; }
     get value() { return listValue(this.rows.map(e => ({ ...e, card: this.ui.currentCard(e.card) })), this.ui.auth() ? 'owned' : 'single'); }
     private updateStatus(guest: boolean) { const n = this.rows.length.toLocaleString('it-IT'); this.status = (guest ? 'Scryfall online' : `${this.stats[0] ?? 0} carte diverse · ${this.stats[1] ?? 0} copie in collezione`) + ` · ${n} risultati caricati` + (this.next === null ? ' · lista completa' : '') + (this.loadingAll ? ' · caricamento in corso…' : ''); }
-    private async page(seq: number, page: number, append: boolean) { const r = await this.ui.api('/collection' + params({ q: this.activeQuery, page })); if (seq !== this.seq)
+    private async page(seq: number, page: number, append: boolean) { const r = await this.ui.api('/collection' + params({ q: this.activeQuery, page, order:this.order, direction:this.direction, advanced:true })); if (seq !== this.seq)
         return false; const merged = new Map<string, any>((append ? this.rows : []).map(e => [e.card.id, e])); for (const e of r.cards)
         merged.set(e.card.id, e); this.rows = [...merged.values()]; this.next = r.next; this.stats = r.stats || []; this.updateStatus(!!r.guest); return true; }
     load(append = false) { if (append && (this.pending || this.next === null))

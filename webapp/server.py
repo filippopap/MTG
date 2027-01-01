@@ -1199,16 +1199,17 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         paths=preview.load_art(c)
         if face>=len(paths) or not paths[face]:raise HTTPException(404,"Immagine non disponibile.")
         response=send_file(paths[face],mimetype="image/png");response.headers["Cache-Control"]="private, max-age=3600";return response
-    def public_page(q,page,order="name"):
-        url=API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":order,"page":page+1})
+    def public_page(q,page,order="name",direction="asc"):
+        url=API+"/cards/search?"+urllib.parse.urlencode({"q":q,"unique":"cards","order":order,"dir":direction,"page":page+1})
         return api.search(q,url)
     @register(app,"GET","/api/collection")
-    def collection(q:str=Query("",max_length=300),page:int=Query(0,ge=0,le=10000)):
+    def collection(q:str=Query("",max_length=1000),page:int=Query(0,ge=0,le=10000),order:str="name",direction:str="asc",advanced:bool=False):
+        if order not in ("name","edhrec","cmc","eur","released") or direction not in ("asc","desc"):raise ValueError("Ordinamento non valido.")
         if not g.account:
-            cards,nxt=public_page((f"({q}) " if q.strip() else "")+"game:paper",page)
+            cards,nxt=public_page((f"({q}) " if q.strip() else "")+"game:paper",page,order,direction)
             db.upsert(cards)
             return {"cards":[{"card":c,"owned":None} for c in cards],"next":page+1 if nxt else None,"stats":[None,None,0],"guest":True,"source":"Scryfall online"}
-        owned=store().counts();cards,nxt=db.offline(q,page*100,collection_only=scope()=="owner",collection_scope=scope() if scope()!="owner" else None)
+        owned=store().counts();cards,nxt=db.offline(q,page*100,collection_only=scope()=="owner",collection_scope=scope() if scope()!="owner" else None,advanced=advanced,order=order,direction=direction)
         return {"cards":[{"card":c,"owned":owned.get(c["id"],0)} for c in cards],"next":page+1 if nxt is not None else None,"stats":store().stats(),"guest":False,"source":"Collezione personale"}
     # Public commander discoveries use a brief online-only cache, never the owner's catalogue.
     public_commanders_cache={"at":0,"cards":None}

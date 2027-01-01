@@ -1,0 +1,7 @@
+<form class="editor-add-search toolbar m-0" (ngSubmit)="search()">
+  <input class="form-control grow" name="query" [(ngModel)]="query" [disabled]="disabled" aria-label="Aggiungi carta" placeholder="Aggiungi carta · nome o filtro Scryfall">
+  <button class="btn btn-primary" aria-label="Cerca carte da aggiungere" [disabled]="disabled||!query.trim()">Cerca</button>
+  <button type="button" class="btn btn-secondary" [disabled]="disabled" (click)="ui.open('Ricerca avanzata carte',advancedTpl)">Ricerca avanzata</button>
+</form>
+<ng-template #searchTpl let-request><studio-search [mode]="mode" [zone]="zone" [initialRequest]="request" (saved)="saved.emit()"></studio-search></ng-template>
+<ng-template #advancedTpl><studio-advanced-card-search [query]="query" (apply)="open($event,true)"></studio-advanced-card-search></ng-template>

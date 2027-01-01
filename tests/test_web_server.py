@@ -61,6 +61,21 @@ class WebTests(unittest.TestCase):
         names=[x["card"]["name"] for x in r.get_json()["cards"]]
         self.assertEqual(names,sorted(names,reverse=True))
 
+    def test_collection_advanced_search_is_personal_and_sorted(self):
+        self.login()
+        self.req("POST","/api/collection",{"card_id":"g","quantity":2})
+        self.req("POST","/api/collection",{"card_id":"cmd","quantity":1})
+        r=self.client.get("/api/collection",params={"q":"t:creature (name:Green OR name:Leader)","advanced":True,"order":"name","direction":"desc"})
+        self.assertEqual(r.status_code,200)
+        self.assertEqual([(x["card"]["id"],x["owned"]) for x in r.get_json()["cards"]],[("cmd",1),("g",2)])
+        self.assertEqual(self.client.get("/api/collection",params={"q":"name:Red","advanced":True}).get_json()["cards"],[])
+        self.assertEqual(self.client.get("/api/collection",params={"order":"bad"}).status_code,400)
+        guest=self.app.test_client();self.api.search.return_value=([self.red],None)
+        r=guest.get("/api/collection",params={"q":"c:r","direction":"desc","order":"cmc"})
+        self.assertEqual(r.get_json()["cards"][0]["owned"],None)
+        self.assertIn("dir=desc",self.api.search.call_args.args[1])
+        self.assertIn("order=cmc",self.api.search.call_args.args[1])
+
     def test_bug_report_private_configuration_and_validation(self):
         import json
         from services import bug_reports
