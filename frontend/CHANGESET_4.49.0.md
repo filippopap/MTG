@@ -42,6 +42,7 @@ M = modificato, A = aggiunto. I file `web_dist/` sono artefatti generati; i bund
 | M | `frontend/src/app/layout/status/status.component.html` |
 | M | `frontend/src/styles/01-base.css` |
 | M | `services/auto_bracket.py` |
+| M | `tests/test_angular_browser.py` |
 | M | `tests/test_angular_router_browser.py` |
 | A | `tests/test_activity.py` |
 | A | `web_dist/chunk-6RAHA3OQ.js` |
