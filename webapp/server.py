@@ -266,7 +266,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         # Bootstrap and self-hosted Angular assets; Angular's dynamic styles
         # (e.g. menu geometry) require inline styles, never inline scripts.
         response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' https://*.scryfall.io data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if (path.startswith("/api/") and not path.endswith("/image")) or request.endpoint=="index" or path in ("/studio-worker.js","/manifest.webmanifest"):response.headers["Cache-Control"]="no-store"
+        if (path.startswith("/api/") and not path.endswith("/image")) or request.endpoint=="index" or path in ("/studio-worker.js","/manifest.webmanifest","/life-offline-assets.json"):response.headers["Cache-Control"]="no-store"
         if secure:response.headers["Strict-Transport-Security"]="max-age=31536000"
         if path=="/healthz":response.headers["Cache-Control"]="no-store"
         if path.startswith(("/main-","/styles-","/polyfills-")) and response.status_code==200:response.headers["Cache-Control"]="public, max-age=31536000, immutable"
@@ -316,6 +316,29 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def index(deck_id=None):
         if not (ASSETS/"index.html").exists():return "Frontend non disponibile: avvia il supervisore dalla cartella gestine per verificare la release.",503
         return send_from_directory(ASSETS,"index.html")
+    @app.get("/offline-life")
+    def offline_life():
+        index=ASSETS/"index.html"
+        if not index.is_file():return jsonify(status="unavailable"),503
+        response=send_from_directory(ASSETS,"index.html")
+        response.headers["Cache-Control"]="no-store"
+        response.headers["X-MTG-Offline-Shell"]=hashlib.sha256(index.read_bytes()).hexdigest()
+        return response
+
+    @app.get("/life-offline-assets.json")
+    def offline_assets():
+        index=ASSETS/"index.html"
+        if not index.is_file():return jsonify(status="unavailable"),503
+        # The Angular build fingerprints each JS/CSS file. Only static public
+        # files are eligible; never include arbitrary paths or API responses.
+        fingerprint=re.compile(r"^[A-Za-z0-9_-]+-[A-Za-z0-9]{8,64}\.(?:js|css)$")
+        assets=sorted("/"+p.name for p in ASSETS.iterdir() if p.is_file() and fingerprint.fullmatch(p.name))
+        if not assets or not any(name.startswith("/main-") for name in assets):
+            return jsonify(status="unavailable"),503
+        shell=hashlib.sha256(index.read_bytes()).hexdigest()
+        identity=hashlib.sha256((shell+"\n"+"\n".join(assets)).encode()).hexdigest()
+        return jsonify(version=VERSION,identity=identity,shell=shell,assets=assets)
+
     @app.get("/<path:asset>")
     def static_assets(asset):
         # Never route missing API paths or private files to the SPA.

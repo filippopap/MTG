@@ -76,7 +76,16 @@ def main():
                     assert icon.ok and icon.headers["content-type"].startswith("image/png")
                 page.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=15000)
                 assert page.evaluate("() => navigator.serviceWorker.controller.scriptURL.endsWith('/studio-worker.js')")
-                assert page.evaluate("async () => (await caches.keys()).length === 0")
+                # Only the explicit offline shell and fingerprinted files may enter Cache Storage.
+                page.wait_for_function("""async () => {
+                  const meta=await caches.open('mtg-life-meta-v1');
+                  return !!(await meta.match(location.origin+'/__mtg-life-ready'));
+                }""", timeout=60000)
+                assert page.evaluate("""async () => {
+                  for (const key of await caches.keys()) for (const req of await (await caches.open(key)).keys())
+                    if(new URL(req.url).pathname.startsWith('/api/')) return false;
+                  return true;
+                }""")
                 expect(page.get_by_role("button", name="Installa applicazione")).to_be_visible()
                 # Health/API remains fresh and reachable under worker control.
                 assert page.evaluate("async () => (await (await fetch('/api/health', {cache:'no-store'})).json()).status === 'ok'")
@@ -404,6 +413,39 @@ def main():
                 expect(hp).to_have_text("38")
                 expect(victim).to_have_class("life-seat eliminated")
                 manual.close()
+                # Cold launch with network disabled; closing a tab does not clear
+                # storage. Reopen from the PWA start URL, and then reconnect.
+                offline_context=browser.new_context(viewport={"width":390,"height":844})
+                local=offline_context.new_page()
+                local.goto(url+"/life-counter")
+                local.get_by_role("button",name="Opzioni",exact=True).click()
+                expect(local.get_by_text("Life Counter pronto offline",exact=True)).to_be_visible(timeout=60000)
+                local.get_by_label("Comandante 1",exact=True).fill("Offline Partner A")
+                local.get_by_label("Comandante 2 (facoltativo)",exact=True).fill("Offline Partner B")
+                local.get_by_role("button",name="Salva comandanti manuali",exact=True).click()
+                local.get_by_role("button",name="Chiudi",exact=True).click()
+                local.locator(".life-seat").first.locator(".seat-value").click()
+                local.get_by_label("Nuovo totale PV").fill("32")
+                local.get_by_role("button",name="Imposta",exact=True).click()
+                local.close()
+                offline_context.set_offline(True)
+                local=offline_context.new_page()
+                local.goto(url+"/")
+                expect(local).to_have_url(url+"/offline-life")
+                expect(local.locator(".offline-label")).to_have_text("Offline")
+                expect(local.locator(".life-seat").first.locator(".seat-value")).to_have_text("32")
+                expect(local.locator(".life-seat").first.locator(".seat-name")).to_have_text("Offline Partner A / Offline Partner B")
+                local.locator(".life-seat").first.get_by_role("button",name="Aggiungi 1 PV a Offline Partner A / Offline Partner B").click()
+                expect(local.locator(".life-seat").first.locator(".seat-value")).to_have_text("33")
+                local.close()
+                local=offline_context.new_page()
+                local.goto(url+"/offline-life")
+                expect(local.locator(".life-seat").first.locator(".seat-value")).to_have_text("33")
+                offline_context.set_offline(False)
+                local.goto(url+"/life-counter")
+                expect(local.locator(".life-seat").first.locator(".seat-value")).to_have_text("33")
+                expect(local.locator(".offline-label")).to_have_count(0)
+                offline_context.close()
                 assert not errors, errors
                 browser.close()
                 print("Router browser regression: direct routes, guards, editor ID, back/forward and persistent live practice, Life counter, activity and status bar passed.")

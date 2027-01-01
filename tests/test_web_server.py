@@ -935,9 +935,9 @@ class WebTests(unittest.TestCase):
             (assets/"index.html").write_text("<app-root></app-root>",encoding="utf-8")
             (assets/"manifest.webmanifest").write_text("{}",encoding="utf-8")
             (assets/"studio-worker.js").write_text("// worker",encoding="utf-8")
-            (assets/"main-ABC.js").write_text("// immutable",encoding="utf-8")
+            (assets/"main-ABCD1234.js").write_text("// immutable",encoding="utf-8")
             with patch("webapp.server.ASSETS",assets):
-                for route in ("/","/dashboard","/decks/mine","/decks/123/editor","/life-counter","/login"):
+                for route in ("/","/dashboard","/decks/mine","/decks/123/editor","/life-counter","/offline-life","/login"):
                     with self.client.get(route) as r:
                         self.assertEqual(r.status_code,200)
                         self.assertEqual(r.headers["Cache-Control"],"no-store")
@@ -946,8 +946,16 @@ class WebTests(unittest.TestCase):
                         self.assertEqual(r.status_code,200)
                         self.assertEqual(r.mimetype,mime)
                         self.assertEqual(r.headers["Cache-Control"],"no-store")
-                with self.client.get("/main-ABC.js") as r:
+                with self.client.get("/main-ABCD1234.js") as r:
                     self.assertIn("immutable",r.headers["Cache-Control"])
+                (assets/"private.sqlite").write_text("private",encoding="utf-8")
+                with self.client.get("/life-offline-assets.json") as r:
+                    self.assertEqual(r.status_code,200)
+                    self.assertEqual(r.headers["Cache-Control"],"no-store")
+                    manifest=r.get_json()
+                    self.assertEqual(manifest["assets"],["/main-ABCD1234.js"])
+                with self.client.get("/offline-life") as r:
+                    self.assertEqual(r.headers["X-MTG-Offline-Shell"],manifest["shell"])
                 (assets/"studio-worker.js").unlink()
                 with self.client.get("/studio-worker.js") as r:
                     self.assertEqual(r.status_code,404)

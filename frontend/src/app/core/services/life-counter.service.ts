@@ -12,18 +12,20 @@ export interface LifePlayer {
 }
 interface LifeState { players: LifePlayer[]; startingLife: number; count: number }
 const STORAGE_KEY = 'mtg-life-counter-v1';
-export const LIFE_COLORS = ['#274f60','#6e3d52','#305d49','#765423','#484c83','#3e586e'];
+const HISTORY_KEY = 'mtg-life-counter-undo-v1';
+const LEGACY_COLORS = ['#274f60','#6e3d52','#305d49','#765423','#484c83','#3e586e'];
+export const LIFE_COLORS = ['#0058db','#c51652','#007e43','#d54d00','#731acc','#008aab','#e9b900','#ef3d8d','#132135','#efefef'];
+const newColor = (color:string) => LEGACY_COLORS.includes(color) ? LIFE_COLORS[LEGACY_COLORS.indexOf(color)] : color;
 const clamp = (n:number) => Math.max(-9999,Math.min(9999,n));
 const makePlayer = (i:number,life:number):LifePlayer => ({name:'Giocatore '+(i+1),life,color:LIFE_COLORS[i],background:'',deckId:null,commanders:[],commanderArt:'',damage:{}});
 const initial = ():LifeState => ({count:4,startingLife:40,players:Array.from({length:4},(_,i)=>makePlayer(i,40))});
 const validColor = (c:unknown):c is string => typeof c==='string' && /^#[0-9a-f]{6}$/i.test(c);
-const validArt = (url:unknown):url is string => typeof url==='string' && (url===''||/^https?:\/\//i.test(url)||/^\/api\/cards\/[^/]+\/image(?:\?.*)?$/.test(url));
-function restore():LifeState {
+const validArt = (url:unknown):url is string => typeof url==='string' && (url===''||(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(url)&&url.length<=350000)||/^https?:\/\//i.test(url)||/^\/api\/cards\/[^/]+\/image(?:\?.*)?$/.test(url));
+function validate(raw:any):LifeState|null {
   try {
-    const raw=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
     if(Number.isInteger(raw?.count)&&raw.count>=2&&raw.count<=6&&[20,30,40].includes(raw.startingLife)&&Array.isArray(raw.players)&&raw.players.length===raw.count&&raw.players.every((p:any)=>typeof p.name==='string'&&Number.isSafeInteger(p.life)&&Math.abs(p.life)<=9999)) {
       return {count:raw.count,startingLife:raw.startingLife,players:raw.players.map((p:any,i:number)=>({
-        ...makePlayer(i,p.life),name:p.name.slice(0,100),color:validColor(p.color)?p.color:LIFE_COLORS[i],
+        ...makePlayer(i,p.life),name:p.name.slice(0,100),color:validColor(p.color)?(raw.paletteVersion===2?p.color:newColor(p.color)):LIFE_COLORS[i],
         background:validArt(p.background)?p.background:'',deckId:Number.isSafeInteger(p.deckId)&&p.deckId>0?p.deckId:null,
         commanders:Array.isArray(p.commanders)?p.commanders.filter((n:unknown)=>typeof n==='string').slice(0,2).map((n:string)=>n.slice(0,160)):[],
         commanderArt:validArt(p.commanderArt)?p.commanderArt:'',
@@ -31,7 +33,16 @@ function restore():LifeState {
       }))};
     }
   } catch {}
-  return initial();
+  return null;
+}
+function restore():LifeState {
+  try{return validate(JSON.parse(localStorage.getItem(STORAGE_KEY)||'null'))||initial();}catch{return initial();}
+}
+function stamp(value:string):number {let hash=2166136261;for(let i=0;i<value.length;i++)hash=Math.imul(hash^value.charCodeAt(i),16777619);return hash>>>0;}
+function restoreHistory():LifeState[] {
+  try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||'null');
+    return raw?.stamp===stamp(localStorage.getItem(STORAGE_KEY)||'')&&Array.isArray(raw.history)?raw.history.slice(-20).map(validate).filter((s:LifeState|null):s is LifeState=>!!s):[];
+  }catch{return [];}
 }
 
 @Injectable({providedIn:'root'})
@@ -40,14 +51,24 @@ export class LifeCounterService {
   readonly count = computed(()=>this.state().count);
   readonly startingLife = computed(()=>this.state().startingLife);
   readonly players = computed(()=>this.state().players);
-  private history:LifeState[]=[];
-  readonly canUndo=signal(false);
+  private history:LifeState[]=restoreHistory();
+  readonly saved=signal(true);
+  readonly canUndo=signal(this.history.length>0);
+  constructor(){this.save(this.state());}
   private commit(next:LifeState) {
     this.history.push(this.state());if(this.history.length>100)this.history.shift();
-    this.canUndo.set(true);this.save(next);
+    this.canUndo.set(true);this.save(next);this.saveHistory();
   }
   private save(next:LifeState) {
-    this.state.set(next);try{localStorage.setItem(STORAGE_KEY,JSON.stringify(next));}catch{}
+    this.state.set(next);try{localStorage.setItem(STORAGE_KEY,JSON.stringify({...next,paletteVersion:2}));this.saved.set(true);}catch{this.saved.set(false);}
+  }
+  private saveHistory(){
+    try {
+      // Current match always has priority over the optional history quota.
+      const list=this.history.slice(-20).map(state=>({...state,paletteVersion:2}));
+      while(list.length&&JSON.stringify(list).length>600000)list.shift();
+      localStorage.setItem(HISTORY_KEY,JSON.stringify({stamp:stamp(localStorage.getItem(STORAGE_KEY)||''),history:list}));
+    } catch {try{localStorage.removeItem(HISTORY_KEY);}catch{}}
   }
   private update(index:number,fn:(p:LifePlayer)=>LifePlayer) {
     const s=this.state();if(!s.players[index])return;
@@ -66,6 +87,11 @@ export class LifeCounterService {
   }
   setColor(index:number,color:string) {if(validColor(color))this.update(index,p=>({...p,color,background:''}));}
   setBackground(index:number,url:string) {if(validArt(url))this.update(index,p=>({...p,background:url}));}
+  replaceArt(index:number,original:string,data:string) {
+    if(!validArt(data)||!data.startsWith('data:'))return;
+    const state=this.state(),p=state.players[index];if(!p||p.background!==original)return;
+    this.save({...state,players:state.players.map((old,i)=>i===index?{...old,background:data,commanderArt:old.commanderArt===original?data:old.commanderArt}:old)});this.saveHistory();
+  }
   setDeck(index:number,deck:{id:number;commanders:string[];commander_art?:string}|null) {
     this.update(index,p=>{
       const commanders=deck?.commanders?.slice(0,2)||[], commanderArt=validArt(deck?.commander_art)?deck!.commander_art!:'';
@@ -128,5 +154,5 @@ export class LifeCounterService {
     const old=this.state();
     this.commit({count,startingLife,players:Array.from({length:count},(_,i)=>({...makePlayer(i,startingLife),...old.players[i],life:startingLife,damage:{}}))});
   }
-  undo() {const previous=this.history.pop();if(previous)this.save(previous);this.canUndo.set(this.history.length>0);}
+  undo() {const previous=this.history.pop();if(previous)this.save(previous);this.canUndo.set(this.history.length>0);this.saveHistory();}
 }
