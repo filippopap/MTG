@@ -10,7 +10,7 @@ import venv
 from unittest.mock import patch
 
 from auto_restart import ROOT, launch_child, stop_child
-from release_manager import health, python_path
+from gestione.release_manager import health, python_path
 from core.version import VERSION
 from server_host import ServerSettings, save_settings
 from webapp.server import credential

@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from release_process import run_logged
-from release_manager import dependency_env
+from gestione.release_process import run_logged
+from gestione.release_manager import dependency_env
 
 
 class ReleaseProcessTests(unittest.TestCase):

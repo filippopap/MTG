@@ -12,8 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RepositoryLayoutTests(unittest.TestCase):
     def test_existing_daemon_and_scheduled_task_import_compatibility(self):
-        for name in ("auto_restart", "release_manager", "release_process",
-                     "server_host", "server_admin", "verify_release"):
+        for name in ("auto_restart", "server_host", "server_admin", "verify_release"):
             with self.subTest(name=name):
                 self.assertIs(importlib.import_module(name),
                               importlib.import_module("gestione." + name))
@@ -23,14 +22,17 @@ class RepositoryLayoutTests(unittest.TestCase):
                      "server_host.py", "verify_release.py"):
             self.assertTrue((ROOT / name).is_file(), name)
 
-    def test_legacy_typo_package_and_launchers(self):
-        for name in ("auto_restart","android_release","check_sources","verify_release","server_host","release_manager","release_process"):
-            self.assertIs(importlib.import_module("gestine."+name),importlib.import_module("gestione."+name))
-        for name in ("AvviaWeb.bat","ConfiguraAggiornamentiAutomatici.bat","AvviaServerWindows.bat"):
-            self.assertIn("gestione", (ROOT/"gestine"/name).read_text())
-            self.assertTrue((ROOT/"gestione"/name).is_file())
-        for name in ("InstallaGenerazioneAPK.bat","ConfiguraEmailBug.bat"):
-            self.assertTrue((ROOT/"gestione"/name).is_file())
+    def test_canonical_management_layout(self):
+        # A stale ignored __pycache__ directory may survive git pull on Windows.
+        old = ROOT / "gestine"
+        self.assertFalse(any(p.is_file() for p in old.iterdir() if p.suffix in (".py", ".bat")) if old.exists() else False)
+        for name in ("release_manager", "release_process", "studio_launcher", "spellbook_catalog"):
+            self.assertFalse((ROOT / (name + ".py")).exists())
+            self.assertTrue((ROOT / "gestione" / (name + ".py")).is_file())
+            importlib.import_module("gestione." + name)
+        for name in ("AvviaWeb.bat", "ConfiguraAggiornamentiAutomatici.bat", "AvviaServerWindows.bat",
+                     "InstallaGenerazioneAPK.bat", "ConfiguraEmailBug.bat"):
+            self.assertTrue((ROOT / "gestione" / name).is_file())
 
     def test_older_daemon_can_call_candidate_verify_entrypoint(self):
         with patch.object(verify_release, "main") as main:

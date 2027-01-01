@@ -1,4 +1,4 @@
-# Guida operativa MTG Deck Studio 4.52.0
+# Guida operativa MTG Deck Studio 4.60.0
 
 Tutti i comandi sono relativi alla radice del repository, salvo diversa indicazione. Le build del frontend non sono presenti nel repository; vengono generate unicamente nella release isolata.
 
@@ -16,8 +16,8 @@ Tutti i comandi sono relativi alla radice del repository, salvo diversa indicazi
 - Scorer opzionale: `gestione\InstallaEDHPower.bat` oppure `gestione\InstallaEDHPowerServerWindows.bat`.
 - Disinstallazione del task (dati conservati): `gestione\DisinstallaServerWindows.bat`.
 
-### Migrazione 4.51 -> 4.52
-Non fermare il daemon e non fare pull manuale mentre sta verificando. Il vecchio daemon può esportare, verificare e avviare la nuova candidata tramite gli stessi entry point radice: verify_release.py, server_host.py, web_server.py e requirements*.txt. Il task pianificato continua a puntare a server_host.py nella radice, che delega alla stessa funzione nella cartella gestione. Il percorso della cache e dei dati non cambia. Dopo che la nuova release risulta attiva e sana, per caricare la nuova implementazione del supervisore nella memoria, eseguire un arresto e un avvio da gestione; non reinstallare il server. Se è necessario recuperare una mancata installazione, verificare git status e log prima di intervenire.
+### Migrazione alla 4.60.0
+Arrestare supervisore e server prima del pull; non farlo durante una verifica. Dalla radice del checkout eseguire `git status --short` e, se pulito, `git pull --ff-only origin master`. Avviare nuovamente tramite `gestione\AvviaWeb.bat` (LAN) oppure `gestione\AvviaServerWindows.bat` (task pianificato). Aggiornare eventuali collegamenti al vecchio percorso. I task e il gate continuano a usare server_host.py, verify_release.py, web_server.py e requirements*.txt nella radice. Nessuna reinstallazione, nessuna modifica a cache, database, chiavi o configurazione privata. I moduli di supporto si importano da gestione; la precedente cartella di compatibilità è rimossa.
 
 ### Git e log
 `gestione\ConfiguraAggiornamentiAutomatici.bat` (scelta 1 per abilitare origin/master; 2 per i soli commit locali). Il file marker e i log vengono lasciati nella cartella dati esistente.
@@ -29,7 +29,7 @@ git status --short
 Il daemon controlla Git ogni 60 secondi, richiede master pulito e fast-forward, verifica una release isolata e aggiorna HEAD solo dopo health check. In caso di errore mantiene la release precedente. Vedi AUTO_RESTART.txt.
 
 ### CLI
-Compatibilità: `python server_host.py --help`, `python auto_restart.py --help`, `python web_server.py --help`, `python server_admin.py --help`, `python studio_launcher.py --help`, `python spellbook_catalog.py --help`. Le implementazioni degli strumenti si trovano in gestione; è possibile anche usare python -m gestione.<modulo>. I dati restano nella directory MTG_DATA_DIR o nella cartella dati predefinita.
+Comandi: `python -m gestione.server_host --help`, `python -m gestione.auto_restart --help`, `python web_server.py --help`, `python -m gestione.server_admin --help`, `python -m gestione.studio_launcher --help`, `python -m gestione.spellbook_catalog --help`. Gli entry point radice ancora utilizzati da daemon, task e installazioni Raspberry/Docker sono conservati. I dati restano nella directory MTG_DATA_DIR o nella cartella dati predefinita.
 
 ## Linux/Raspberry e Docker
 Queste modalità di distribuzione non compilano Angular: utilizzano la cartella app di una release già verificata. Il supervisore può creare la release in un checkout Git su una macchina con Python, Node/npm e Chromium (`python -m gestione.auto_restart --mode lan`); verificare il marker verified.json e l'attivazione sana. Usare una copia fidata della cartella app e del marker verified.json della release per installare sui dispositivi di destinazione.

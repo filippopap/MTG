@@ -23,4 +23,4 @@ Windows: apri `gestione/AvviaStudio.bat` per scegliere il profilo oppure `gestio
 
 - Esegui `gestione/InstallaGenerazioneAPK.bat` sul server Windows, con lo stesso account del daemon. Installa la toolchain e abilita la generazione APK dopo il controllo health.
 - Esegui `gestione/ConfiguraEmailBug.bat` per configurare il destinatario Gmail e la password per app **solo sul server**. La sezione Info appare nel menu e nella navigazione web.
-- La cartella precedente `gestine/` contiene esclusivamente reindirizzamenti temporanei per i vecchi comandi; usa `gestione/` per tutti i nuovi avvii.
+- Dalla 4.60.0 l'unica cartella operativa è `gestione/`. Prima di migrare, arresta il daemon e sincronizza il checkout con `git pull --ff-only origin master`; riavvia dai BAT in `gestione/`. Gli entry point usati dalle attività pianificate e dal gate rimangono invariati.

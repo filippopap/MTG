@@ -1,4 +1,4 @@
-"""Optional administrator CLI: python spellbook_catalog.py [variants.json.gz]."""
+"""Optional administrator CLI: python -m gestione.spellbook_catalog [variants.json.gz]."""
 import argparse,gzip,io,time
 from pathlib import Path
 from core.runtime import data_dir

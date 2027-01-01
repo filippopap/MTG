@@ -1,4 +1,4 @@
-MTG DECK STUDIO - RILASCIO WEB VERIFICATO (4.52.0, repository solo sorgenti)
+MTG DECK STUDIO - RILASCIO WEB VERIFICATO (4.60.0, repository solo sorgenti)
 
 ATTIVAZIONE UNA TANTUM
 1. Salva la partita e arresta il vecchio supervisore (CTRL+C per LAN;
@@ -80,9 +80,9 @@ HEALTH CHECK E PRIMO AVVIO
 - Dopo aggiornamenti al supervisore, fermarlo con Ctrl+C, effettuare il
   pull fast-forward e riavviare gestione/AvviaWeb.bat.
 
-MIGRAZIONE 4.52.0
-Gli entry point Python radice e requirements*.txt restano compatibili con
-il supervisore gia avviato. Gestine contiene le implementazioni e i batch.
-Il vecchio processo puo applicare la candidata senza reinstallazione; dopo
-attivazione sana riavviare il daemon per caricare il nuovo codice.
+MIGRAZIONE 4.60.0
+Arrestare il supervisore prima del pull fast-forward e riavviare dai batch
+in gestione/. La cartella di compatibilita' precedente e i moduli duplicati
+non piu' utilizzati sono rimossi. Gli entry point Python radice ancora
+necessari a task, gate, Raspberry e Docker e requirements*.txt restano.
 web_dist, IDE e cache sono ignorati da Git. Nessuna modifica ai dati.

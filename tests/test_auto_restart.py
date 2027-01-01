@@ -28,7 +28,7 @@ class AutoRestartTests(unittest.TestCase):
             self.assertEqual(watcher.changes(before, watcher.snapshot(root)), {"core/version.py"})
 
     def test_dirty_checkout_does_not_select_candidate(self):
-        import release_manager as release
+        from gestione import release_manager as release
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp).resolve()
             with patch.object(release,"git_command",side_effect=[str(root),"master"," M core/version.py"]) as git:
@@ -36,7 +36,7 @@ class AutoRestartTests(unittest.TestCase):
                 self.assertEqual(git.call_count,3)
 
     def test_git_candidate_is_fetched_not_merged(self):
-        import release_manager as release
+        from gestione import release_manager as release
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp).resolve()
             values=[str(root),"master","","old","https://github.com/filippopap/MTG.git","","new","","","old"]
@@ -46,7 +46,7 @@ class AutoRestartTests(unittest.TestCase):
                 self.assertNotIn("'merge',",str(git.call_args_list))
 
     def test_health_failure_rolls_back(self):
-        import release_manager as release
+        from gestione import release_manager as release
         from unittest.mock import Mock
         previous=Path("previous");candidate=Path("candidate")
         start=Mock(side_effect=["new-child","old-child"]);stop=Mock()
@@ -56,7 +56,7 @@ class AutoRestartTests(unittest.TestCase):
         self.assertEqual([x.args for x in start.call_args_list],[(candidate,),(previous,)])
 
     def test_first_activation_failure_has_no_child_or_rollback(self):
-        import release_manager as release
+        from gestione import release_manager as release
         from unittest.mock import Mock
         candidate=Path("candidate")
         start=Mock(return_value="stopped-child");stop=Mock()
@@ -65,13 +65,13 @@ class AutoRestartTests(unittest.TestCase):
         self.assertEqual([x.args for x in stop.call_args_list],[(None,),("stopped-child",)])
 
     def test_successful_health_promotes(self):
-        import release_manager as release
+        from gestione import release_manager as release
         from unittest.mock import Mock
         previous=Path("previous");candidate=Path("candidate")
         self.assertEqual(release.activate(previous,candidate,"running",Mock(return_value="new"),Mock(),Mock(return_value=True)),(candidate,"new",True))
 
     def test_gate_failure_never_marks_release_verified(self):
-        import release_manager as release
+        from gestione import release_manager as release
         import zipfile
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);cache=root/"cache";commit="a"*40
@@ -90,7 +90,7 @@ class AutoRestartTests(unittest.TestCase):
             self.assertFalse((cache/"releases"/commit/"verified.json").exists())
 
     def test_http_health_checks_real_endpoint_pid_and_version(self):
-        import release_manager as release
+        from gestione import release_manager as release
         import json,threading
         from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
         from unittest.mock import Mock
@@ -112,7 +112,7 @@ class AutoRestartTests(unittest.TestCase):
             server.shutdown();server.server_close();thread.join()
 
     def test_health_accepts_authenticated_worker_pid_but_not_unrelated_server(self):
-        import release_manager as release
+        from gestione import release_manager as release
         import json,threading
         from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
         from unittest.mock import Mock
