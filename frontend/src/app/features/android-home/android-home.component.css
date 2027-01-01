@@ -1,0 +1,6 @@
+:host{display:block;min-height:100dvh}
+.android-home{display:grid;gap:16px;max-width:480px;margin:auto;padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+.android-home>img{border-radius:16px}
+.android-home .panel,.android-home form{display:grid;gap:10px}
+.android-home h1,.android-home h2,.android-home p{margin:0}
+.android-home small{color:var(--muted)}

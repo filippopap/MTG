@@ -1,0 +1,17 @@
+{
+  "name": "mtg-deck-studio-android",
+  "version": "4.57.0",
+  "private": true,
+  "scripts": {
+    "prepare:android": "node prepare.cjs",
+    "open": "node prepare.cjs --open"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11"
+  },
+  "engines": {"node": ">=20"}
+}

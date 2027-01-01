@@ -105,13 +105,26 @@ def main():
                     assert x["width"] >= 40 and x["height"] >= 40, x
                 for width, height in ((320, 640), (360, 740), (390, 844), (568, 320), (768, 1024)):
                     page.set_viewport_size({"width":width,"height":height})
+                    menu_toggle=page.get_by_role("button",name="Apri menu",exact=True)
+                    expect(menu_toggle).to_be_visible()
+                    expect(page.locator(".header-logout")).to_be_hidden()
+                    menu_toggle.click()
+                    drawer=page.get_by_role("dialog",name="Menu applicazione")
+                    expect(drawer).to_be_visible()
                     expect(page.locator(".header-logout")).to_be_visible()
                     assert page.evaluate("""() => {
                         const buttons = [...document.querySelectorAll('.header-end button')];
                         return document.documentElement.scrollWidth <= innerWidth+1 &&
                             buttons.every(b => {const r=b.getBoundingClientRect();return r.left>=-1 && r.right<=innerWidth+1;});
                     }"""), (width, height)
+                    drawer.get_by_role("button",name="Chiudi menu",exact=True).click()
+                    expect(drawer).to_be_hidden()
+                    menu_toggle.click()
+                    page.keyboard.press("Escape")
+                    expect(drawer).to_be_hidden()
+                    menu_toggle.click()
                     page.locator(".header-account").click()
+                    expect(drawer).to_be_hidden()
                     dialog = page.locator(".studio-dialog:visible")
                     close = dialog.get_by_role("button", name="Chiudi", exact=True)
                     expect(dialog).to_be_visible()

@@ -1,0 +1,7 @@
+{
+  "appId": "it.mtgdeckstudio.app",
+  "appName": "MTG Deck Studio",
+  "webDir": "www",
+  "server": {"hostname": "localhost", "androidScheme": "https", "cleartext": false},
+  "android": {"allowMixedContent": false, "adjustMarginsForEdgeToEdge": "auto"}
+}

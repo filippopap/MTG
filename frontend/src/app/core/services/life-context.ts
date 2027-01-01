@@ -5,6 +5,7 @@ import { Studio } from '@core/services/studio.service';
 /** Same LifeCounter view in authenticated studio and the local-only bootstrap. */
 export interface LifeContext {
   readonly localOnly: boolean;
+  readonly nativeAndroid?: boolean;
   readonly auth: Signal<boolean>;
   readonly offlineReady: Signal<'pending'|'ready'|'unavailable'>;
   prepareOffline(): Promise<void>;

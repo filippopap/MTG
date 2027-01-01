@@ -188,3 +188,9 @@ test eseguiti e il relativo commit.
 
 - Il servizio LifeDeviceService è limitato alla durata del componente Life Counter, condiviso anche con lo shell offline. Preferenze locali separate dalla partita; Wake Lock attivo solo in primo piano e rilasciato all'uscita, con ripristino al ritorno e fallback esplicito. Vibrazione facoltativa e schermo intero nativo su richiesta, se consentiti dal browser.
 - La mano usa la larghezza del proprio container e il numero di carte per calcolare l'avanzamento progressivo. Il bordo esposto resta interattivo; Sfoglia mano offre la navigazione a dimensione piena anche con molte carte. I dettagli usano gli UID della zona o della lista visibile, senza esporre zone private avversarie.
+
+## Android 4.57.0 e menu responsive
+
+- Il bootstrap verifica la piattaforma Capacitor Android e carica soltanto AndroidHome, senza avviare Studio/PwaService. Il Life Counter usa lo stesso componente, servizio di persistenza e contesto locale. NativeStudio è un adapter per apertura sicura del server, feedback e schermo acceso; il comportamento web/PWA resta invariato.
+- `mobile/android/` è uno spazio npm distinto. Il progetto Capacitor nativo si genera su richiesta da asset della release verificata del daemon: CLI/SDK/Gradle non partecipano alla verifica web. Un'Activity WebView separata senza bridge carica l'app online in HTTPS; le sessioni e i dati locali sono separati per origine.
+- Sotto 900 px Header usa un dialog nativo laterale, con le stesse azioni Angular del desktop (un solo template). Focus, Escape e backdrop sono gestiti con il dialog; la X chiude esplicitamente. Il test Chromium Router copre l'apertura/chiusura e l'accesso all'account.

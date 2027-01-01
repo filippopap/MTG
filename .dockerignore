@@ -6,3 +6,6 @@
 *.sqlite*
 web_auth.json
 .env
+mobile/android/android
+mobile/android/www
+mobile/android/.www-*

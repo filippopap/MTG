@@ -1,12 +1,12 @@
 {
   "name": "mtg-deck-studio-web",
-  "version": "4.56.0",
+  "version": "4.57.0",
   "private": true,
   "scripts": {
     "build": "ng build",
     "start": "ng serve --proxy-config proxy.conf.json",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/architecture.cjs && node tests/probability.cjs && node tests/tag-selection.cjs && node tests/pwa.cjs && node tests/life-counter.cjs && node tests/life-device.cjs"
+    "test": "node tests/architecture.cjs && node tests/probability.cjs && node tests/tag-selection.cjs && node tests/pwa.cjs && node tests/life-counter.cjs && node tests/life-device.cjs && node tests/android.cjs"
   },
   "dependencies": {
     "@angular/common": "~20.3.0",
@@ -15,6 +15,7 @@
     "@angular/forms": "~20.3.0",
     "@angular/platform-browser": "~20.3.0",
     "@angular/router": "~20.3.0",
+    "@capacitor/core": "7.6.11",
     "bootstrap": "~5.3.8",
     "rxjs": "~7.8.2",
     "tslib": "^2.8.1",

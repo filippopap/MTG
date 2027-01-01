@@ -52,7 +52,7 @@
           <div class="options-actions">
             @if(!ui.localOnly){<button class="btn btn-secondary" (click)="ui.expanded.set(!ui.expanded());closePanel()">{{ui.expanded()?'Esci da schermo intero':'Schermo intero'}}</button>}
             <button class="btn btn-secondary" [disabled]="!game.canUndo()" (click)="undo()">Annulla</button>
-            <button class="btn btn-secondary" (click)="ui.navigate('dashboard')">{{ui.localOnly?'Torna al server':'Dashboard'}}</button>
+            <button class="btn btn-secondary" (click)="ui.navigate('dashboard')">{{ui.nativeAndroid?'Home Android':ui.localOnly?'Torna al server':'Dashboard'}}</button>
           </div>
           @if(!ui.localOnly){<div class="options-actions"><small class="text-secondary" role="status">{{ui.offlineReady()==='ready'?'Life Counter pronto offline':ui.offlineReady()==='pending'?'Preparazione Life Counter offline…':'Modalità offline non ancora pronta'}}</small>@if(ui.offlineReady()!=='pending'){<button type="button" class="btn btn-secondary" (click)="ui.prepareOffline()">Prepara offline</button>}@if(ui.offlineReady()==='ready'){<a class="btn btn-secondary" href="/offline-life">Apri offline</a>}</div>}
           <small [class.text-warning]="!game.saved()" [class.text-secondary]="game.saved()">{{game.saved()?'Partita salvata su questo dispositivo':'Salvataggio locale non riuscito: non chiudere l’applicazione.'}}</small>

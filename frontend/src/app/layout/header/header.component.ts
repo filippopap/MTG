@@ -1,4 +1,4 @@
-import { Component, inject, TemplateRef } from '@angular/core';
+import { Component, ElementRef, HostListener, inject, signal, TemplateRef, ViewChild } from '@angular/core';
 import { PwaService } from '@core/services/pwa.service';
 import { Studio } from '@core/services/studio.service';
 import { CommonModule } from '@angular/common';
@@ -12,6 +12,19 @@ import { CommonModule } from '@angular/common';
 export class StudioHeader {
   readonly ui = inject(Studio);
   readonly pwa = inject(PwaService);
+  readonly compact = signal(window.matchMedia('(max-width: 899px)').matches);
+  readonly menuOpen = signal(false);
+  @ViewChild('drawer') drawer?: ElementRef<HTMLDialogElement>;
+  @HostListener('window:resize') resize() {
+    const compact=window.matchMedia('(max-width: 899px)').matches;
+    if(!compact&&this.menuOpen())this.closeMenu();
+    this.compact.set(compact);
+  }
+  openMenu() {const dialog=this.drawer?.nativeElement;if(dialog&&!dialog.open){dialog.showModal();this.menuOpen.set(true);}}
+  closeMenu() {this.drawer?.nativeElement.close();this.menuOpen.set(false);}
+  backdropClick(event:MouseEvent) {if(event.target===this.drawer?.nativeElement)this.closeMenu();}
+  actionClick(event:MouseEvent) {if(event.target instanceof Element&&event.target.closest('button'))this.closeMenu();}
+
   async installApp(template: TemplateRef<any>) {
     if (!await this.pwa.install()) this.ui.open('Installa applicazione', template);
   }

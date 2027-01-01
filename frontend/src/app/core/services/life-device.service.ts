@@ -1,4 +1,5 @@
 import { Injectable, OnDestroy, signal } from '@angular/core';
+import { isAndroidApp, NativeStudio } from '@core/services/native-studio';
 
 const key = 'mtg-life-device-v1';
 type WakeState = 'active'|'off'|'waiting'|'unavailable'|'denied';
@@ -9,8 +10,10 @@ export class LifeDeviceService implements OnDestroy {
   readonly wakeEnabled = signal(this.prefs.wake);
   readonly hapticEnabled = signal(this.prefs.haptic);
   readonly wakeState = signal<WakeState>('waiting');
-  readonly wakeSupported = window.isSecureContext && !!navigator.wakeLock;
-  readonly hapticSupported = typeof navigator.vibrate === 'function';
+  private readonly native = isAndroidApp();
+  private nativeGeneration = 0;
+  readonly wakeSupported = this.native || window.isSecureContext && !!navigator.wakeLock;
+  readonly hapticSupported = this.native || typeof navigator.vibrate === 'function';
   readonly fullscreenSupported = !!document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
   readonly fullscreen = signal(!!document.fullscreenElement);
   readonly fullscreenMessage = signal('');
@@ -42,6 +45,7 @@ export class LifeDeviceService implements OnDestroy {
   }
   feedback(ms = 15) {
     if (!this.destroyed && this.hapticEnabled() && this.hapticSupported) {
+      if(this.native){void NativeStudio.feedback({long:ms>=30}).catch(()=>undefined);return;}
       try { navigator.vibrate(ms); } catch { /* Optional hardware feature. */ }
     }
   }
@@ -51,6 +55,17 @@ export class LifeDeviceService implements OnDestroy {
     if (!document.fullscreenElement) this.ownedFullscreen = false;
   };
   async syncWake() {
+    if(this.native){
+      const generation=++this.nativeGeneration;
+      const enabled=!this.destroyed&&this.wakeEnabled()&&document.visibilityState==='visible';
+      try {
+        await NativeStudio.keepAwake({enabled});
+        if(generation===this.nativeGeneration)this.wakeState.set(enabled?'active':this.wakeEnabled()?'waiting':'off');
+      } catch {
+        if(generation===this.nativeGeneration)this.wakeState.set(enabled?'denied':this.wakeEnabled()?'waiting':'off');
+      }
+      return;
+    }
     if (this.destroyed || !this.wakeEnabled() || document.visibilityState !== 'visible') {
       const previous = this.lock; this.lock = undefined;
       this.wakeState.set(this.wakeEnabled() ? 'waiting' : 'off');

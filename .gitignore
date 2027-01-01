@@ -13,3 +13,13 @@ venv/
 web_auth.json
 .env
 *.zip
+
+# Android / Capacitor — generated only on demand
+/mobile/android/android/
+/mobile/android/www/
+/mobile/android/.www-*/
+/mobile/android/node_modules/
+*.apk
+*.aab
+*.jks
+*.keystore

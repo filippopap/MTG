@@ -11,7 +11,8 @@ const locks=[],vibrations=[];
 function makeLock(){const lock=new EventTarget();lock.released=false;lock.release=async()=>{lock.released=true;lock.dispatchEvent(new Event('release'));};locks.push(lock);return lock;}
 const navigator={wakeLock:{request:async()=>makeLock()},vibrate:ms=>vibrations.push(ms)};
 const window={isSecureContext:true},exportsObject={};
-vm.runInNewContext(code,{exports:exportsObject,require:()=>({Injectable:()=>x=>x,signal}),window,document,navigator,localStorage});
+let native=false;const nativeWake=[],nativeFeedback=[];
+vm.runInNewContext(code,{exports:exportsObject,require:name=>name.includes("native-studio")?{isAndroidApp:()=>native,NativeStudio:{keepAwake:async({enabled})=>nativeWake.push(enabled),feedback:async({long})=>nativeFeedback.push(long)}}:{Injectable:()=>x=>x,signal},window,document,navigator,localStorage});
 const {LifeDeviceService}=exportsObject;
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
@@ -30,5 +31,11 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
   device.setWake(true);device.ngOnDestroy();const late=makeLock();resolveLock(late);await settle();assert.equal(late.released,true);
   window.isSecureContext=false;delete navigator.vibrate;
   device=new LifeDeviceService();await settle();assert.equal(device.wakeState(),'unavailable');assert.equal(device.hapticSupported,false);device.ngOnDestroy();
+  native=true;device=new LifeDeviceService();await settle();
+  assert.equal(device.wakeState(),'active');assert.equal(nativeWake.at(-1),true);
+  device.setHaptic(true);device.feedback(35);await settle();assert.deepEqual(nativeFeedback,[true]);
+  document.visibilityState='hidden';document.dispatchEvent(new Event('visibilitychange'));await settle();assert.equal(nativeWake.at(-1),false);
+  document.visibilityState='visible';document.dispatchEvent(new Event('visibilitychange'));await settle();assert.equal(nativeWake.at(-1),true);
+  device.ngOnDestroy();await settle();assert.equal(nativeWake.at(-1),false);
   console.log('Life Counter device: wake lock lifecycle, preferences, haptics, fullscreen and fallback passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

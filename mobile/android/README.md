@@ -1,0 +1,37 @@
+# MTG Deck Studio Android — 4.57.0
+
+## Architettura
+
+Capacitor 7.6.11 porta nell'app Android lo stesso bundle Angular verificato dal daemon. Nessuna seconda implementazione del Life Counter, nessuna duplicazione del backend. La Home Android è locale; il Life Counter funziona anche alla prima apertura senza rete e salva la partita con il servizio Angular esistente. Schermo acceso e feedback aptico usano le API native Android quando l'app gira nel contenitore Capacitor.
+
+La Home permette di aprire l'URL HTTPS del proprio server in una WebView Android separata, non esportata, priva del bridge Capacitor. Carica sempre la web app servita da Flask e usa la stessa origine per API, sessione e asset. Le navigazioni fuori origine non accedono alla WebView; i collegamenti HTTPS esterni aperti dall'utente passano al browser. Certificati non validi, HTTP e mixed content sono rifiutati. Non usare `server.url` o allowNavigation per il server di produzione. Non servono CORS, token speciali, permessi di archiviazione generali, porta pubblica o modifiche al daemon.
+
+La partita del Life Counter locale Android è distinta da quella del sito/PWA (origini e storage differenti). La WebView online conserva la propria sessione; non condivide automaticamente cookie con Chrome. Per funzionalità di download non gestite dalla WebView (ad es. URL blob), usare il browser e accedere lì. Non è previsto aggiornamento OTA del codice nativo: si installa una nuova APK firmata con la stessa chiave per aggiornare la parte locale. La sezione online segue invece le release del daemon.
+
+## Preparazione Windows
+
+1. Installare Node.js 22, Android Studio Ladybug 2024.2.1 o successivo e SDK Android 35. Usare il JDK 21 incluso in Android Studio per Gradle. Riferimento: https://capacitorjs.com/docs/v7/updating/7-0.
+2. Attendere che il daemon abbia attivato la release 4.57.0 e che `/api/health` riporti la versione. Il log indica la cartella della release verificata. Non lanciare `npm run build` nel checkout.
+3. Aprire PowerShell nella radice del repository aggiornato e lanciare:
+
+   ```powershell
+   cd mobile\android
+   npm ci
+   npm run prepare:android -- "C:\Users\filip\AppData\Local\MTGDeckStudio\auto-restart\<id>\releases\<SHA>"
+   npm run open
+   ```
+
+   Usare la cartella SHA contenente `verified.json` e `app/web_dist`, NON la sottocartella app né il checkout. Lo script controlla SHA e versione, copia il bundle in `www/`, genera il progetto Android ufficiale della versione Capacitor bloccata e applica i sorgenti in `native/`. Non avvia Angular né Gradle. Tutte le cartelle generate sono ignorate da Git. Non modificare la release del daemon; se una release vecchia è stata rimossa, usare una release verificata corrispondente alla versione del checkout.
+4. In Android Studio attendere il Gradle Sync, selezionare un dispositivo o emulatore API 23+ con WebView aggiornata, poi Run. Per un APK di debug: Build > Generate App Bundles or APKs > Generate APKs, oppure:
+
+   ```powershell
+   cd android
+   .\gradlew.bat assembleDebug
+   ```
+
+   Output: `android/app/build/outputs/apk/debug/app-debug.apk` (relativo a mobile/android). È solo una build Android locale, mai committata. Per una release distribuibile usare Generate Signed App Bundle or APK e conservare la chiave di firma in un luogo sicuro, fuori dal repository.
+5. Sul telefono installare l'APK, attivare Tailscale, inserire il dominio HTTPS esatto di Tailscale Serve e aprire il server. In modalità aereo verificare Home > Life Counter offline, modificare PV, chiudere/riaprire l'app, verificare persistenza. Testare login, selezione file, navigazione indietro, Fold aperto/chiuso e rotazione.
+
+## Manutenzione
+
+Versione Android = versione Angular/backend; applicationId `it.mtgdeckstudio.app`. Il codice Gradle versionCode segue major*1.000.000 + minor*1.000 + patch. L'ID resta fisso. Per aggiornare APK, usare lo stesso certificato e la stessa applicationId. I sorgenti nativi sono in `native/`; rigenerare/sincronizzare con lo script, non committare modifiche al progetto generato. In caso di errore di generazione, eliminare solo `mobile/android/android/` e `mobile/android/www/` e rilanciare (conservare fuori da queste cartelle eventuali chiavi di firma). Il daemon non richiede SDK, Gradle né dipendenze mobile.

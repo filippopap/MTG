@@ -1,0 +1,25 @@
+@if(context.localLife()){
+  <main class="studio-main expanded"><studio-life-counter/></main>
+  <span class="app-version">v{{version}}</span>
+}@else{
+  <main class="android-home">
+    <img src="/icons/icon-192.png" width="72" height="72" alt="">
+    <h1>MTG Deck Studio</h1>
+    <section class="panel">
+      <h2>Connetti al server</h2>
+      <form (ngSubmit)="connect()">
+        <label for="server-url">Indirizzo HTTPS</label>
+        <input id="server-url" class="form-control" type="url" name="server" [(ngModel)]="server" placeholder="https://nome-pc.tailnet.ts.net" autocomplete="url" required>
+        <button class="btn btn-primary" type="submit" [disabled]="busy||!server.trim()">Apri MTG Deck Studio</button>
+      </form>
+      @if(message){<p role="alert" class="text-warning">{{message}}</p>}
+      <small>Usa il tuo indirizzo Tailscale Serve e connetti Tailscale sul dispositivo.</small>
+    </section>
+    <section class="panel">
+      <h2>Life Counter</h2>
+      <button class="btn btn-secondary" (click)="life()">Apri Life Counter offline</button>
+      <small>La partita locale resta salvata nell'app Android, indipendentemente da quella nel browser o sul server.</small>
+    </section>
+    <small>Versione Android {{version}}</small>
+  </main>
+}
