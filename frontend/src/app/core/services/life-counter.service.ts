@@ -72,19 +72,49 @@ export class LifeCounterService {
       return {...p,deckId:deck?.id??null,commanders,commanderArt,name:commanders.join(' / ')||'Giocatore '+(index+1),background:commanderArt||p.background};
     });
   }
-  sources(victim:number):{key:string;label:string;seat:number;total:number}[] {
+  setManualCommanders(index:number,names:string[]) {
+    const p=this.players()[index];if(!p)return;
+    const commanders=names.map(n=>n.trim().slice(0,160)).filter(Boolean).slice(0,2);
+    if(new Set(commanders.map(n=>n.toLowerCase())).size!==commanders.length||commanders.some(n=>n.toLowerCase()==='commander'))return;
+    if(p.deckId===null&&JSON.stringify(p.commanders)===JSON.stringify(commanders))return;
+    const name=commanders.join(' / ')||(p.name===p.commanders.join(' / ')?'Giocatore '+(index+1):p.name);
+    this.update(index,old=>({...old,deckId:null,commanders,commanderArt:'',name}));
+  }
+  sources(victim:number):{key:string;label:string;seat:number;total:number;own:boolean;unassigned:boolean;assignable:number}[] {
     const players=this.players(),target=players[victim];if(!target)return [];
-    const result=players.flatMap((p,i)=>i===victim?[]:(p.commanders.length?p.commanders:['Commander']).map(name=>{
-      const key=i+':'+name;return {key,label:name==='Commander'?p.name:name,seat:i+1,total:target.damage[key]||0};
-    }));
+    // The owner identifies the commander; its current controller is irrelevant.
+    // Keep the victim's own commander(s) last, after the opponents.
+    const order=[...players.keys()].filter(i=>i!==victim).concat(victim);
+    const result=order.flatMap(i=>{
+      const p=players[i],generic=i+':Commander';
+      return (p.commanders.length?p.commanders:['Commander']).map(name=>{
+        const key=i+':'+name;
+        return {key,label:name==='Commander'?p.name:name,seat:i+1,total:target.damage[key]||0,own:i===victim,unassigned:false,assignable:name==='Commander'?0:target.damage[generic]||0};
+      });
+    });
     for(const [key,total] of Object.entries(target.damage))if(!result.some(s=>s.key===key)){
-      const [seat,...name]=key.split(':');result.push({key,seat:Number(seat)+1,label:name.join(':')+' (precedente)',total});
+      const [seat,...name]=key.split(':'),index=Number(seat),unassigned=name.join(':')==='Commander'&&!!players[index]?.commanders.length;
+      result.push({key,seat:index+1,label:unassigned?'Danni non attribuiti':name.join(':')+' (precedente)',total,own:index===victim,unassigned,assignable:0});
     }
     return result;
   }
+  // Existing generic damage cannot be guessed when the commander(s) are named later.
+  // Transfer it to the correct commander without changing the existing life total.
+  attributeCommanderDamage(victim:number,key:string,amount:number) {
+    const source=this.sources(victim).find(s=>s.key===key);
+    if(!source||!source.assignable||!Number.isSafeInteger(amount)||amount<=0)return;
+    const actual=Math.min(amount,source.assignable,9999-source.total);
+    if(actual<=0)return;
+    const generic=(source.seat-1)+':Commander';
+    this.update(victim,p=>{
+      const damage={...p.damage};damage[key]=source.total+actual;
+      const remaining=source.assignable-actual;if(remaining)damage[generic]=remaining;else delete damage[generic];
+      return {...p,damage};
+    });
+  }
   changeCommanderDamage(victim:number,key:string,delta:number) {
     const source=this.sources(victim).find(s=>s.key===key);
-    if(!source||!Number.isSafeInteger(delta)||delta===0)return;
+    if(!source||!Number.isSafeInteger(delta)||delta===0||(source.unassigned&&delta>0))return;
     const total=Math.max(0,Math.min(9999,source.total+delta)),actual=total-source.total;
     if(actual===0)return;
     this.update(victim,p=>{
@@ -92,7 +122,7 @@ export class LifeCounterService {
       return {...p,life:clamp(p.life-actual),damage};
     });
   }
-  commanderDefeat(index:number) {return Object.values(this.players()[index]?.damage||{}).some(n=>n>=21);}
+  commanderDefeat(index:number) {return this.sources(index).some(s=>!s.unassigned&&s.total>=21);}
   newGame(count:number,startingLife:number) {
     if(!Number.isInteger(count)||count<2||count>6||![20,30,40].includes(startingLife))return;
     const old=this.state();

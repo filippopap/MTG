@@ -40,3 +40,5 @@
  .table-full .life-table[data-players="5"],.table-full .life-table[data-players="6"]{grid-template-rows:repeat(3,minmax(0,1fr))}
  .seat-value{font-size:clamp(30px,11vmin,76px)}.central-options{width:43px;height:43px}.central-options svg{width:23px;height:23px}
 }
+
+.manual-commanders{display:flex;flex-direction:column;gap:6px;border-top:1px solid #425360;border-bottom:1px solid #425360;padding:10px 0;margin:4px 0}.manual-commanders h4{font-size:15px;margin:0}.manual-commanders label{margin:2px 0}.damage-row{flex-wrap:wrap}.damage-row>div{min-width:100px}

@@ -29,6 +29,8 @@ export class LifeCounter implements OnDestroy {
   deckOptions:any[]=[];
   decksLoading=false;
   decksError='';
+  manualCommander1='';
+  manualCommander2='';
   cardQuery='';
   cards:any[]=[];
   cardsLoading=false;
@@ -52,7 +54,7 @@ export class LifeCounter implements OnDestroy {
     this.lifeValue=this.game.players()[index]?.life??40;this.damageAmount=1;
     this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;
     if(panel==='options'){
-      this.count=this.game.count();this.startingLife=this.game.startingLife();
+      this.count=this.game.count();this.startingLife=this.game.startingLife();this.syncManualCommanders();
       if(this.ui.auth())void this.loadDecks();
     }
   }
@@ -66,10 +68,24 @@ export class LifeCounter implements OnDestroy {
     catch(e:any){if(this.alive)this.decksError=e.message||'Mazzi non disponibili';}
     finally{if(this.alive)this.decksLoading=false;}
   }
-  selectPlayer(i:number){this.selected=i;this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;}
+  selectPlayer(i:number){this.selected=i;this.syncManualCommanders();this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;}
   selectDeck(value:string){
-    if(!value){this.game.setDeck(this.selected,null);return;}
-    const deck=this.deckOptions.find(d=>String(d.id)===value);if(deck)this.game.setDeck(this.selected,deck);
+    if(!value){this.game.setDeck(this.selected,null);this.syncManualCommanders();return;}
+    const deck=this.deckOptions.find(d=>String(d.id)===value);if(deck){this.game.setDeck(this.selected,deck);this.syncManualCommanders();}
+  }
+  private syncManualCommanders(){
+    const names=this.game.players()[this.selected]?.commanders||[];
+    this.manualCommander1=names[0]||'';this.manualCommander2=names[1]||'';
+  }
+  get manualCommanderError(){
+    const names=[this.manualCommander1.trim(),this.manualCommander2.trim()].filter(Boolean);
+    if(names.some(n=>n.toLowerCase()==='commander'))return 'Inserisci il nome effettivo della carta.';
+    if(names.length===2&&names[0].toLowerCase()===names[1].toLowerCase())return 'I due comandanti devono essere distinti.';
+    return '';
+  }
+  saveManualCommanders(){
+    if(this.manualCommanderError)return;
+    this.game.setManualCommanders(this.selected,[this.manualCommander1,this.manualCommander2]);this.syncManualCommanders();
   }
   async searchCards(online=false){
     const query=this.cardQuery.trim();if(!query)return;
@@ -115,11 +131,12 @@ export class LifeCounter implements OnDestroy {
   }
   applyLife(){if(Number.isSafeInteger(this.lifeValue)&&Math.abs(this.lifeValue)<=9999){this.game.setLife(this.selected,this.lifeValue);this.closePanel();}}
   damage(key:string,sign:number){if(Number.isSafeInteger(this.damageAmount)&&this.damageAmount>0&&this.damageAmount<=9999)this.game.changeCommanderDamage(this.selected,key,sign*this.damageAmount);}
+  attributeDamage(key:string){this.game.attributeCommanderDamage(this.selected,key,this.damageAmount);}
   newGame() {
     if(this.game.players().some(p=>p.life!==this.game.startingLife()||Object.keys(p.damage).length)&&!confirm('Iniziare una nuova partita? Punti vita e danni Commander saranno riportati ai valori iniziali.'))return;
     this.game.newGame(this.count,this.startingLife);this.dice=[];this.winners=[];this.closePanel();
   }
-  undo() {this.game.undo();this.count=this.game.count();this.startingLife=this.game.startingLife();this.selected=Math.min(this.selected,this.game.count()-1);}
+  undo() {this.game.undo();this.count=this.game.count();this.startingLife=this.game.startingLife();this.selected=Math.min(this.selected,this.game.count()-1);this.syncManualCommanders();}
   roll(tiesOnly=false){
     if(this.rolling)return;
     const indices=tiesOnly&&this.winners.length>1?this.winners:[...this.game.players().keys()];

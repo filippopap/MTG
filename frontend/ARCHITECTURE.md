@@ -150,3 +150,15 @@ test eseguiti e il relativo commit.
 - Le opzioni centrali selezionano giocatori, mazzi personali via /api/decks,
   colori e carte via /api/search. Nessuna modifica alle API o al database.
 - Dadi D6/D20 animati, con spareggio fra i soli giocatori a pari merito.
+
+## Life counter 4.51.0
+
+- Danno Commander: sorgenti per proprietario e nome della carta, incluso il
+  comandante del giocatore che riceve il danno. Il controllore non modifica
+  l'identità della sorgente.
+- Comandanti manuali: uno o due nomi salvati localmente per ciascun giocatore,
+  indipendentemente da login e mazzi salvati. L'assegnazione manuale scollega
+  l'eventuale mazzo selezionato senza cambiare carte o database.
+- Danni generici preesistenti, quando vengono specificati i comandanti, restano
+  non attribuiti e non determinano l'eliminazione; si possono attribuire ai
+  singoli comandanti senza sottrarre nuovamente punti vita.

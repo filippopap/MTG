@@ -35,13 +35,14 @@
             <button type="submit" class="btn btn-primary" [disabled]="!((lifeValue>=-9999)&&(lifeValue<=9999))">Imposta</button>
           </form>
         }@else if(panel==='damage'){
-          <p class="text-secondary">Scegli chi ha inflitto il danno. Aggiungere danno Commander sottrae gli stessi PV; correggerlo li ripristina.</p>
+          <p class="text-secondary">Scegli il comandante che ha inflitto danno da combattimento, anche il tuo se controllato da un avversario. Aggiungere danno sottrae gli stessi PV; correggerlo li ripristina.</p>
           <label for="damage-amount">Danni da aggiungere / correggere</label><input id="damage-amount" type="number" inputmode="numeric" min="1" max="9999" class="form-control damage-amount" [value]="damageAmount" (input)="damageAmount=$any($event.target).valueAsNumber">
           @for(source of game.sources(selected);track source.key){
-            <div class="damage-row" [class.lethal]="source.total>=21">
-              <div><small>Giocatore {{source.seat}}</small><strong>{{source.label}}</strong></div><b>{{source.total}} / 21</b>
+            <div class="damage-row" [class.lethal]="!source.unassigned&&source.total>=21">
+              <div><small>Giocatore {{source.seat}} @if(source.own){· Proprio comandante}</small><strong>{{source.label}}</strong>@if(source.unassigned){<small>Da attribuire ai singoli comandanti</small>}</div><b>{{source.total}} @if(!source.unassigned){/ 21}</b>
               <button class="btn btn-secondary" [disabled]="source.total===0" [attr.aria-label]="'Correggi danno da giocatore '+source.seat+' '+source.label" (click)="damage(source.key,-1)">−</button>
-              <button class="btn btn-primary" [attr.aria-label]="'Aggiungi danno da giocatore '+source.seat+' '+source.label" (click)="damage(source.key,1)">+</button>
+              @if(!source.unassigned){<button class="btn btn-primary" [attr.aria-label]="'Aggiungi danno da giocatore '+source.seat+' '+source.label" (click)="damage(source.key,1)">+</button>}
+              @if(source.assignable){<button class="btn btn-secondary" [attr.aria-label]="'Attribuisci danno pregresso a giocatore '+source.seat+' '+source.label" (click)="attributeDamage(source.key)">Attribuisci ({{source.assignable}})</button>}
             </div>
           }
           <p class="damage-life">Punti vita attuali: <strong>{{game.players()[selected].life}}</strong></p>
@@ -68,6 +69,14 @@
               @if(decksLoading){<small>Caricamento mazzi…</small>}@if(decksError){<small class="text-warning">{{decksError}}</small>}
               @if(game.players()[selected].commanderArt){<button class="btn btn-secondary" (click)="game.setBackground(selected,game.players()[selected].commanderArt)">Sfondo comandante</button>}
             }@else{<small class="text-secondary">Accedi per scegliere uno dei tuoi mazzi.</small>}
+            <div class="manual-commanders">
+              <h4>Comandanti manuali</h4>
+              <small class="text-secondary">Per mazzi non salvati, inserisci i nomi delle carte: uno oppure due. I danni vengono contati separatamente.</small>
+              <label for="manual-commander-1">Comandante 1</label><input id="manual-commander-1" class="form-control" maxlength="160" [(ngModel)]="manualCommander1" placeholder="Nome della carta">
+              <label for="manual-commander-2">Comandante 2 (facoltativo)</label><input id="manual-commander-2" class="form-control" maxlength="160" [(ngModel)]="manualCommander2" placeholder="Secondo Partner, Background…">
+              @if(manualCommanderError){<small class="text-warning">{{manualCommanderError}}</small>}
+              <button class="btn btn-secondary" [disabled]="!!manualCommanderError" (click)="saveManualCommanders()">Salva comandanti manuali</button>
+            </div>
             <label for="seat-color">Colore tinta unita</label>
             <div class="color-palette">@for(color of colors;track color){<button class="color-swatch" [style.background]="color" [attr.aria-label]="'Colore '+color" (click)="game.setColor(selected,color)"></button>}<input type="color" id="seat-color" [value]="game.players()[selected].color" (change)="game.setColor(selected,$any($event.target).value)"><button class="btn btn-secondary" (click)="game.setBackground(selected,'')">Rimuovi immagine</button></div>
             <label for="card-search">Sfondo carta</label>
