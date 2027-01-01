@@ -1,6 +1,10 @@
-import { Component, OnDestroy, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, inject } from '@angular/core';
 import { Studio } from '@core/services/studio.service';
-import { LifeCounterService } from '@core/services/life-counter.service';
+import { LIFE_COLORS, LifeCounterService } from '@core/services/life-counter.service';
+import { params } from '@shared/utils/http-utils';
+
+type SeatAction = 'minus'|'plus'|'value';
+type Panel = 'options'|'life'|'damage'|null;
 
 @Component({
   selector:'studio-life-counter',
@@ -16,12 +20,117 @@ export class LifeCounter implements OnDestroy {
   startingLife=this.game.startingLife();
   readonly counts=[2,3,4,5,6];
   readonly starts=[20,30,40];
-  settings=false;
+  readonly colors=LIFE_COLORS;
+  panel:Panel=null;
+  selected=0;
+  lifeValue=40;
+  damageAmount=1;
+  deckOptions:any[]=[];
+  decksLoading=false;
+  decksError='';
+  cardQuery='';
+  cards:any[]=[];
+  cardsLoading=false;
+  cardsError='';
+  private searchGeneration=0;
+  diceSides=20;
+  dice:(number|null)[]=[];
+  rolling=false;
+  rollingSeats:number[]=[];
+  winners:number[]=[];
+  private rollTimer?:ReturnType<typeof setTimeout>;
+  private alive=true;
+  private backdropPressed=false;
+  private modalTouch?:{x:number;y:number;target:HTMLElement};
+  private gesture?:{id:number;seat:number;action:SeatAction;x:number;y:number;at:number};
   get changed() {return this.count!==this.game.count()||this.startingLife!==this.game.startingLife();}
-  newGame() {
-    if(this.game.players().some(p=>p.life!==this.game.startingLife())&&!confirm('Iniziare una nuova partita? I punti vita verranno azzerati al valore iniziale.'))return;
-    this.game.newGame(this.count,this.startingLife);this.settings=false;
+  name(i:number) {return this.game.players()[i]?.name||'Giocatore '+(i+1);}
+  openPanel(panel:Panel,index=0) {
+    if(this.rolling)return;
+    this.selected=index;this.panel=panel;this.gesture=undefined;this.backdropPressed=false;
+    this.lifeValue=this.game.players()[index]?.life??40;this.damageAmount=1;
+    this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;
+    if(panel==='options'){
+      this.count=this.game.count();this.startingLife=this.game.startingLife();
+      if(this.ui.auth())void this.loadDecks();
+    }
   }
-  undo() {this.game.undo();this.count=this.game.count();this.startingLife=this.game.startingLife();}
-  ngOnDestroy(){this.ui.expanded.set(false);}
+  closePanel(){this.panel=null;this.searchGeneration++;this.backdropPressed=false;}
+  backdropDown(ev:PointerEvent){this.backdropPressed=ev.target===ev.currentTarget;}
+  backdropClick(ev:MouseEvent){if(this.backdropPressed&&ev.target===ev.currentTarget)this.closePanel();this.backdropPressed=false;}
+  @HostListener('document:keydown.escape') escape(){if(this.panel)this.closePanel();}
+  async loadDecks(){
+    this.decksLoading=true;this.decksError='';
+    try{const r=await this.ui.api('/decks','GET',undefined,true);if(this.alive)this.deckOptions=(r.decks||[]).filter((d:any)=>d.personal);}
+    catch(e:any){if(this.alive)this.decksError=e.message||'Mazzi non disponibili';}
+    finally{if(this.alive)this.decksLoading=false;}
+  }
+  selectPlayer(i:number){this.selected=i;this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;}
+  selectDeck(value:string){
+    if(!value){this.game.setDeck(this.selected,null);return;}
+    const deck=this.deckOptions.find(d=>String(d.id)===value);if(deck)this.game.setDeck(this.selected,deck);
+  }
+  async searchCards(online=false){
+    const query=this.cardQuery.trim();if(!query)return;
+    const generation=++this.searchGeneration;this.cardsLoading=true;this.cardsError='';this.cards=[];
+    try{const r=await this.ui.api('/search'+params({q:query,online:online||!this.ui.auth()}),'GET',undefined,true);
+      if(this.alive&&generation===this.searchGeneration)this.cards=(r.cards||[]).map((e:any)=>e.card).slice(0,30);
+    }catch(e:any){if(generation===this.searchGeneration)this.cardsError=e.message||'Ricerca non riuscita';}
+    finally{if(generation===this.searchGeneration)this.cardsLoading=false;}
+  }
+  cardArt(card:any):string {return card.images?.[0]||'/api/cards/'+encodeURIComponent(card.id)+'/image';}
+  selectCard(card:any){this.game.setBackground(this.selected,this.cardArt(card));this.cards=[];}
+  pointerDown(ev:PointerEvent,index:number,action:SeatAction){
+    if(ev.button!==0||!ev.isPrimary||this.panel||this.rolling)return;
+    this.gesture={id:ev.pointerId,seat:index,action,x:ev.clientX,y:ev.clientY,at:performance.now()};
+    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+  }
+  pointerUp(ev:PointerEvent){
+    const g=this.gesture;if(!g||g.id!==ev.pointerId)return;this.gesture=undefined;
+    const distance=Math.hypot(ev.clientX-g.x,ev.clientY-g.y);
+    if(distance>=40){this.openPanel('damage',g.seat);return;}
+    if(distance>15)return;
+    if(g.action==='value'){this.openPanel('life',g.seat);return;}
+    this.game.changeLife(g.seat,(g.action==='minus'?-1:1)*(performance.now()-g.at>=500?10:1));
+  }
+  pointerCancel(){this.gesture=undefined;}
+  keyboardAction(ev:MouseEvent,index:number,action:SeatAction){
+    if(ev.detail!==0||this.rolling||this.panel)return;
+    if(action==='value')this.openPanel('life',index);else this.game.changeLife(index,action==='minus'?-1:1);
+  }
+  modalTouchCancel(){this.modalTouch=undefined;}
+  modalTouchStart(ev:TouchEvent){
+    const t=ev.touches[0];if(!t||ev.touches.length!==1)return;
+    const target=(ev.target as HTMLElement).closest<HTMLElement>('button,input');
+    this.modalTouch=target?{x:t.clientX,y:t.clientY,target}:undefined;
+  }
+  modalTouchEnd(ev:TouchEvent){
+    const start=this.modalTouch,t=ev.changedTouches[0];this.modalTouch=undefined;
+    if(!start||!t||Math.hypot(t.clientX-start.x,t.clientY-start.y)>12)return;
+    // Chromium can suppress the first synthesized click following a swipe.
+    // Dispatch a single activation on touch end instead; keep native input behavior.
+    if(start.target instanceof HTMLButtonElement&&!start.target.disabled){ev.preventDefault();start.target.click();}
+    else if(start.target instanceof HTMLInputElement&&start.target.type==='number')start.target.focus();
+  }
+  applyLife(){if(Number.isSafeInteger(this.lifeValue)&&Math.abs(this.lifeValue)<=9999){this.game.setLife(this.selected,this.lifeValue);this.closePanel();}}
+  damage(key:string,sign:number){if(Number.isSafeInteger(this.damageAmount)&&this.damageAmount>0&&this.damageAmount<=9999)this.game.changeCommanderDamage(this.selected,key,sign*this.damageAmount);}
+  newGame() {
+    if(this.game.players().some(p=>p.life!==this.game.startingLife()||Object.keys(p.damage).length)&&!confirm('Iniziare una nuova partita? Punti vita e danni Commander saranno riportati ai valori iniziali.'))return;
+    this.game.newGame(this.count,this.startingLife);this.dice=[];this.winners=[];this.closePanel();
+  }
+  undo() {this.game.undo();this.count=this.game.count();this.startingLife=this.game.startingLife();this.selected=Math.min(this.selected,this.game.count()-1);}
+  roll(tiesOnly=false){
+    if(this.rolling)return;
+    const indices=tiesOnly&&this.winners.length>1?this.winners:[...this.game.players().keys()];
+    this.dice=this.game.players().map(()=>null);
+    this.rollingSeats=indices;this.closePanel();this.rolling=true;this.winners=[];
+    this.rollTimer=setTimeout(()=>{
+      if(!this.alive)return;
+      this.dice=this.dice.map((v,i)=>indices.includes(i)?1+Math.floor(Math.random()*this.diceSides):v);
+      // A tie-break is exclusively between the previous winners.
+      const max=Math.max(...indices.map(i=>this.dice[i]||0));this.winners=indices.filter(i=>this.dice[i]===max);
+      this.rolling=false;this.rollingSeats=[];
+    },950);
+  }
+  ngOnDestroy(){this.alive=false;clearTimeout(this.rollTimer);this.ui.expanded.set(false);}
 }

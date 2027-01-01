@@ -71,6 +71,7 @@ export class Studio {
             this.resetTransientNavigation();
             if (page === 'practice') this.practiceMounted.set(true);
             this.page.set(page);
+            if (page === 'life-counter') this.expanded.set(true);
             window.scrollTo(0, 0);
         });
         this.visiblePrices.configure({
