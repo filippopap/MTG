@@ -5,6 +5,7 @@
   "projectType": "application", "root": "", "sourceRoot": "src",
   "architect": {
    "build": {"builder": "@angular/build:application", "options": {
+     "assets": [{"glob": "**/*", "input": "public", "output": "/"}],
      "browser": "src/main.ts", "index": "src/index.html", "tsConfig": "tsconfig.json",
      "polyfills": ["zone.js"], "styles": ["node_modules/bootstrap/dist/css/bootstrap.min.css", "src/styles.css"],
      "outputPath": {"base": "../web_dist", "browser": ""}, "baseHref": "/", "outputHashing": "all",

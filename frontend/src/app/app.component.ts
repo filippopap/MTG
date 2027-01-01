@@ -1,5 +1,6 @@
 import { Component, HostListener, OnInit, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { PwaService } from '@core/services/pwa.service';
 import { Studio } from '@core/services/studio.service';
 import { Practice } from '@features/practice/practice.component';
 import { StudioHeader } from '@layout/header/header.component';
@@ -18,6 +19,7 @@ import { StudioToast } from '@shared/components/toast/toast.component';
 })
 export class App implements OnInit {
   readonly ui = inject(Studio);
+  readonly pwa = inject(PwaService);
   ngOnInit() { this.ui.init(); }
   @HostListener('document:keydown', ['$event'])
   key(event: KeyboardEvent) {

@@ -928,6 +928,34 @@ class WebTests(unittest.TestCase):
         self.assertEqual(r.status_code,200,r.get_data(as_text=True))
         self.assertEqual(r.get_json()["rows"][0]["card"]["id"],"similar-leader")
         self.assertEqual(r.get_json()["rows"][0]["score"],100)
+    def test_pwa_source_headers_and_rollback(self):
+        # A source-only fixture: no Angular build needed for HTTP contracts.
+        with tempfile.TemporaryDirectory() as td:
+            assets=Path(td)
+            (assets/"index.html").write_text("<app-root></app-root>",encoding="utf-8")
+            (assets/"manifest.webmanifest").write_text("{}",encoding="utf-8")
+            (assets/"studio-worker.js").write_text("// worker",encoding="utf-8")
+            (assets/"main-ABC.js").write_text("// immutable",encoding="utf-8")
+            with patch("webapp.server.ASSETS",assets):
+                for route in ("/","/dashboard","/decks/mine","/decks/123/editor","/life-counter","/login"):
+                    with self.client.get(route) as r:
+                        self.assertEqual(r.status_code,200)
+                        self.assertEqual(r.headers["Cache-Control"],"no-store")
+                for route,mime in (("/manifest.webmanifest","application/manifest+json"),("/studio-worker.js","application/javascript")):
+                    with self.client.get(route) as r:
+                        self.assertEqual(r.status_code,200)
+                        self.assertEqual(r.mimetype,mime)
+                        self.assertEqual(r.headers["Cache-Control"],"no-store")
+                with self.client.get("/main-ABC.js") as r:
+                    self.assertIn("immutable",r.headers["Cache-Control"])
+                (assets/"studio-worker.js").unlink()
+                with self.client.get("/studio-worker.js") as r:
+                    self.assertEqual(r.status_code,404)
+                    self.assertEqual(r.headers["Cache-Control"],"no-store")
+                with self.client.get("/decks/mine") as r:
+                    self.assertEqual(r.status_code,200)
+                    self.assertEqual(r.headers["Cache-Control"],"no-store")
+
     def test_static_and_security_headers(self):
         r=self.client.get("/")
         self.assertEqual(r.status_code,200);self.assertIn("Content-Security-Policy",r.headers)

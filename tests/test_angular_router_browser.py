@@ -67,6 +67,19 @@ def main():
                 page.get_by_role("button", name="Accedi", exact=True).click()
                 expect(page).to_have_url(url + "/decks/mine")
                 expect(page.get_by_role("heading", name="I Miei Mazzi", exact=True)).to_be_visible()
+                # Real built PWA assets, worker registration and no persisted response cache.
+                assert page.locator('link[rel="manifest"]').get_attribute("href") == "/manifest.webmanifest"
+                manifest = page.request.get(url + "/manifest.webmanifest")
+                assert manifest.ok and manifest.json()["display"] == "standalone"
+                for size in (192, 512):
+                    icon = page.request.get(url + f"/icons/icon-{size}.png")
+                    assert icon.ok and icon.headers["content-type"].startswith("image/png")
+                page.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=15000)
+                assert page.evaluate("() => navigator.serviceWorker.controller.scriptURL.endsWith('/studio-worker.js')")
+                assert page.evaluate("async () => (await caches.keys()).length === 0")
+                expect(page.get_by_role("button", name="Installa applicazione")).to_be_visible()
+                # Health/API remains fresh and reachable under worker control.
+                assert page.evaluate("async () => (await (await fetch('/api/health', {cache:'no-store'})).json()).status === 'ok'")
                 # Responsive shell on narrow phones and landscape/compact tablets.
                 def assert_centered(window, close):
                     box = window.bounding_box()

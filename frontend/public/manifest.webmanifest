@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "MTG Deck Studio",
+  "short_name": "MTG Studio",
+  "description": "Gestisci mazzi, collezione, tavolo di prova e Life Counter.",
+  "lang": "it",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111a24",
+  "theme_color": "#111a24",
+  "prefer_related_applications": false,
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

@@ -266,7 +266,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         # Bootstrap and self-hosted Angular assets; Angular's dynamic styles
         # (e.g. menu geometry) require inline styles, never inline scripts.
         response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' https://*.scryfall.io data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if (path.startswith("/api/") and not path.endswith("/image")) or path=="/":response.headers["Cache-Control"]="no-store"
+        if (path.startswith("/api/") and not path.endswith("/image")) or request.endpoint=="index" or path in ("/studio-worker.js","/manifest.webmanifest"):response.headers["Cache-Control"]="no-store"
         if secure:response.headers["Strict-Transport-Security"]="max-age=31536000"
         if path=="/healthz":response.headers["Cache-Control"]="no-store"
         if path.startswith(("/main-","/styles-","/polyfills-")) and response.status_code==200:response.headers["Cache-Control"]="public, max-age=31536000, immutable"
@@ -320,6 +320,8 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def static_assets(asset):
         # Never route missing API paths or private files to the SPA.
         if asset.startswith("api/"):raise HTTPException(404,"Endpoint non trovato.")
+        if asset=="manifest.webmanifest":return send_from_directory(ASSETS,asset,mimetype="application/manifest+json")
+        if asset=="studio-worker.js":return send_from_directory(ASSETS,asset,mimetype="application/javascript")
         return send_from_directory(ASSETS,asset)
     @register(app,"GET","/api/session")
     def session(request:Request):

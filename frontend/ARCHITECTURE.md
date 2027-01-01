@@ -167,3 +167,12 @@ test eseguiti e il relativo commit.
 - `styles/11-responsive-windows.css` centralizza il layout viewport-safe della shell e delle finestre interattive: intestazione a più righe sui dispositivi stretti, azioni interamente raggiungibili, modali centrate con safe-area e contenuto scrollabile.
 - `window-close` è il target condiviso della X di chiusura (modali, menu contestuali, identità colore, dettagli espansi, Life Counter). Il pulsante rimane fuori dal corpo scrollabile o in una testata sticky.
 - Le tabelle, i tab e il tavolo conservano lo scroll interno. I test Chromium Router ed Editor verificano larghezze 320–768 px, orientamento orizzontale, chiusura e geometria delle finestre; la build è esclusiva del gate del daemon.
+
+## PWA 4.54.0
+
+- Angular copia `public/` nella release isolata: manifest, icone e worker sono sorgenti, non bundle.
+- PwaService registra il worker in contesti sicuri e gestisce il prompt di installazione; il dialogo condiviso offre istruzioni se il browser non espone il prompt.
+- Worker intenzionalmente senza Cache Storage: solo navigazioni GET dello stesso origin, sempre dalla rete; API, health, richieste mutanti e asset passano direttamente al browser. In assenza rete mostra una pagina anonima di errore, non dati salvati. Anche un rollback a una versione priva del worker continua a funzionare.
+- Il server restituisce no-store su tutti gli entry point SPA, manifest e worker (anche se il file non esiste); gli asset fingerprinted mantengono la normale cache HTTP.
+- Il controllo /api/health a pagina visibile ogni 60 secondi e al ritorno in primo piano segnala una versione diversa da quella compilata (anche rollback); nessun reload automatico. Il reload esplicito avverte di salvare il lavoro. Il daemon resta l'unico responsabile di build, verifica, attivazione e rollback.
+- Installazione su Android tramite URL HTTPS Tailscale Serve; anche fuori rete serve una connessione al server. Nessun supporto offline ai dati in questa release.

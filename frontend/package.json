@@ -1,12 +1,12 @@
 {
   "name": "mtg-deck-studio-web",
-  "version": "4.53.0",
+  "version": "4.54.0",
   "private": true,
   "scripts": {
     "build": "ng build",
     "start": "ng serve --proxy-config proxy.conf.json",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/architecture.cjs && node tests/probability.cjs && node tests/tag-selection.cjs"
+    "test": "node tests/architecture.cjs && node tests/probability.cjs && node tests/tag-selection.cjs && node tests/pwa.cjs"
   },
   "dependencies": {
     "@angular/common": "~20.3.0",
