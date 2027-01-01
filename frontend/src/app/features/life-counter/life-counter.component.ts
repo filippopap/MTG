@@ -1,6 +1,6 @@
-import { Component, HostListener, OnDestroy, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Studio } from '@core/services/studio.service';
+import { LIFE_CONTEXT } from '@core/services/life-context';
 import { LIFE_COLORS, LifeCounterService } from '@core/services/life-counter.service';
 import { params } from '@shared/utils/http-utils';
 
@@ -15,7 +15,10 @@ type Panel = 'options'|'life'|'damage'|null;
   styleUrl:'./life-counter.component.css'
 })
 export class LifeCounter implements OnDestroy {
-  readonly ui=inject(Studio);
+  readonly ui=inject(LIFE_CONTEXT);
+  readonly savingArt=signal(false);
+  artMessage='';
+  private artGeneration=0;
   readonly game=inject(LifeCounterService);
   count=this.game.count();
   startingLife=this.game.startingLife();
@@ -55,7 +58,7 @@ export class LifeCounter implements OnDestroy {
     this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;
     if(panel==='options'){
       this.count=this.game.count();this.startingLife=this.game.startingLife();this.syncManualCommanders();
-      if(this.ui.auth())void this.loadDecks();
+      if(!this.ui.localOnly&&this.ui.auth())void this.loadDecks();
     }
   }
   closePanel(){this.panel=null;this.searchGeneration++;this.backdropPressed=false;}
@@ -71,7 +74,7 @@ export class LifeCounter implements OnDestroy {
   selectPlayer(i:number){this.selected=i;this.syncManualCommanders();this.cardQuery='';this.cards=[];this.cardsError='';this.cardsLoading=false;this.searchGeneration++;}
   selectDeck(value:string){
     if(!value){this.game.setDeck(this.selected,null);this.syncManualCommanders();return;}
-    const deck=this.deckOptions.find(d=>String(d.id)===value);if(deck){this.game.setDeck(this.selected,deck);this.syncManualCommanders();}
+    const deck=this.deckOptions.find(d=>String(d.id)===value);if(deck){this.game.setDeck(this.selected,deck);this.syncManualCommanders();const art=this.game.players()[this.selected]?.commanderArt;if(art)this.chooseArt(art);}
   }
   private syncManualCommanders(){
     const names=this.game.players()[this.selected]?.commanders||[];
@@ -88,7 +91,7 @@ export class LifeCounter implements OnDestroy {
     this.game.setManualCommanders(this.selected,[this.manualCommander1,this.manualCommander2]);this.syncManualCommanders();
   }
   async searchCards(online=false){
-    const query=this.cardQuery.trim();if(!query)return;
+    const query=this.cardQuery.trim();if(!query||this.ui.localOnly)return;
     const generation=++this.searchGeneration;this.cardsLoading=true;this.cardsError='';this.cards=[];
     try{const r=await this.ui.api('/search'+params({q:query,online:online||!this.ui.auth()}),'GET',undefined,true);
       if(this.alive&&generation===this.searchGeneration)this.cards=(r.cards||[]).map((e:any)=>e.card).slice(0,30);
@@ -96,7 +99,49 @@ export class LifeCounter implements OnDestroy {
     finally{if(generation===this.searchGeneration)this.cardsLoading=false;}
   }
   cardArt(card:any):string {return card.images?.[0]||'/api/cards/'+encodeURIComponent(card.id)+'/image';}
-  selectCard(card:any){this.game.setBackground(this.selected,this.cardArt(card));this.cards=[];}
+  selectCard(card:any){this.chooseArt(this.cardArt(card));this.cards=[];}
+  // Store only the image explicitly chosen for the local match, never cache API responses.
+  chooseArt(url:string) {
+    if(this.game.players()[this.selected]?.background!==url)this.game.setBackground(this.selected,url);
+    const seat=this.selected, generation=++this.artGeneration;
+    this.savingArt.set(true);this.artMessage='';
+    void this.downloadArt(url).then(data=>{
+      if(this.alive&&generation===this.artGeneration&&this.game.players()[seat]?.background===url)
+        this.game.replaceArt(seat,url,data);
+    }).catch(()=>{if(this.alive&&generation===this.artGeneration)this.artMessage='Immagine non scaricabile: offline verrà mostrato il colore. Puoi scegliere una foto locale.';})
+      .finally(()=>{if(this.alive&&generation===this.artGeneration)this.savingArt.set(false);});
+  }
+  async localArt(event:Event) {
+    const input=event.target as HTMLInputElement,file=input.files?.[0];input.value='';
+    if(!file)return;
+    const seat=this.selected,generation=++this.artGeneration;
+    this.savingArt.set(true);this.artMessage='';
+    try {
+      if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)||file.size>20_000_000)throw Error('Formato o dimensione non supportati.');
+      const data=await this.compressArt(file);
+      if(this.alive&&generation===this.artGeneration)this.game.setBackground(seat,data);
+    }catch{if(this.alive&&generation===this.artGeneration)this.artMessage='Immagine non valida (JPEG, PNG, WebP o GIF fino a 20 MB).';}
+    finally{if(this.alive&&generation===this.artGeneration)this.savingArt.set(false);}
+  }
+  private async downloadArt(url:string) {
+    if(url.startsWith('data:'))return url;
+    const response=await fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error('Immagine non disponibile');
+    const blob=await response.blob();
+    if(blob.size>20_000_000)throw Error('Immagine troppo grande');
+    return this.compressArt(blob);
+  }
+  private async compressArt(blob:Blob):Promise<string> {
+    const bitmap=await createImageBitmap(blob);
+    try {
+      const canvas=document.createElement('canvas'),scale=Math.min(1,720/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas non disponibile');
+      ctx.fillStyle='#111a24';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL('image/jpeg',.72);if(data.length>180000)throw Error('Immagine troppo grande');
+      return data;
+    }finally{bitmap.close();}
+  }
   pointerDown(ev:PointerEvent,index:number,action:SeatAction){
     if(ev.button!==0||!ev.isPrimary||this.panel||this.rolling||this.dice.some(v=>v!=null))return;
     this.gesture={id:ev.pointerId,seat:index,action,x:ev.clientX,y:ev.clientY,at:performance.now()};

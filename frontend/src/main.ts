@@ -1,5 +1,12 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { App } from './app/app.component';
 import { appConfig } from './app/app.config';
+import { OfflineLife } from './app/features/life-counter/offline/offline-life.component';
 
-bootstrapApplication(App, appConfig).catch(err => console.error(err));
+if (location.pathname === '/offline-life') {
+  document.title = 'Life Counter offline · MTG Deck Studio';
+  document.querySelector('app-root')?.replaceWith(document.createElement('studio-offline-life'));
+  bootstrapApplication(OfflineLife).catch(err => console.error(err));
+} else {
+  bootstrapApplication(App, appConfig).catch(err => console.error(err));
+}

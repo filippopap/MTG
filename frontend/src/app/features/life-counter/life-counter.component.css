@@ -53,3 +53,12 @@
 .life-modal .damage-amount{width:120px}
 .life-modal .damage-row>div{min-width:min(100px,100%)}
 @media(max-width:575px){.life-modal header{padding:9px 10px}.life-modal-body{padding:10px}}
+
+/* Vibrant fields; retain legibility even with very light custom colours. */
+.life-seat{border:2px solid #ffffff50;background:linear-gradient(145deg,#ffffff12,#0003),var(--seat)}
+.seat-value{color:#fff;text-shadow:0 2px 3px #000,0 0 18px #000a;-webkit-text-stroke:1px #0009}
+.seat-name{color:#fff;text-shadow:0 1px 3px #000,0 0 7px #000}
+.seat-damage{background:#101622b5;border:1px solid #ffffff40}
+.seat-content:has(.seat-art)::before{background:#0005}
+.color-swatch{border:2px solid #ffffffa0;box-shadow:0 2px 6px #0007}
+.offline-label{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:6;background:#111a24e8;color:#8ef7c3;border:1px solid #ffffff55;font-weight:650;font-size:11px;padding:3px 8px;border-radius:20px;pointer-events:none}

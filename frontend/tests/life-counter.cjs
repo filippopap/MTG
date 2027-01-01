@@ -1,0 +1,30 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
+const file=require('node:path').resolve(__dirname,'../src/app/core/services/life-counter.service.ts');
+const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,experimentalDecorators:true}}).outputText;
+const store=new Map();
+const localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+function signal(v){const f=()=>v;f.set=n=>v=n;return f;}
+const exportsObject={};
+vm.runInNewContext(code,{exports:exportsObject,require:()=>({Injectable:()=>x=>x,signal,computed:f=>f}),localStorage});
+const {LifeCounterService,LIFE_COLORS}=exportsObject;
+const key='mtg-life-counter-v1';
+store.set(key,JSON.stringify({count:2,startingLife:40,players:[{name:'One',life:40,color:'#274f60'},{name:'Two',life:40,color:'#abcdef'}]}));
+let game=new LifeCounterService();
+assert.equal(game.players()[0].color,LIFE_COLORS[0]);
+assert.equal(game.players()[1].color,'#abcdef');
+game.setManualCommanders(1,['Partner A','Partner B']);
+game.changeCommanderDamage(0,'1:Partner A',3);
+game.changeCommanderDamage(0,'1:Partner B',2);
+game.setColor(0,'#ff4400');
+game.setBackground(0,'data:image/jpeg;base64,AAAA');
+game=new LifeCounterService(); // new application process, same origin/storage.
+assert.equal(game.players()[0].life,35);
+assert.equal(game.players()[0].damage['1:Partner A'],3);
+assert.equal(game.players()[0].damage['1:Partner B'],2);
+assert.equal(game.players()[0].color,'#ff4400');
+assert.equal(game.players()[0].background,'data:image/jpeg;base64,AAAA');
+assert.equal(game.canUndo(),true);
+game.undo();assert.equal(game.players()[0].background,'');
+game.changeLife(0,10);assert.equal(new LifeCounterService().players()[0].life,45);
+assert.equal(game.saved(),true);
+console.log('Life Counter: persisted state, Partners, images, migration and undo passed.');
