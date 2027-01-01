@@ -314,7 +314,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     @app.get("/life-counter")
     @app.get("/login")
     def index(deck_id=None):
-        if not (ASSETS/"index.html").exists():return "Frontend non compilato: esegui npm ci e npm run build in frontend.",503
+        if not (ASSETS/"index.html").exists():return "Frontend non disponibile: avvia il supervisore dalla cartella gestine per verificare la release.",503
         return send_from_directory(ASSETS,"index.html")
     @app.get("/<path:asset>")
     def static_assets(asset):

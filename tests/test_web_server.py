@@ -765,7 +765,7 @@ class WebTests(unittest.TestCase):
         added=self.req("POST","/api/decks",{"name":"Account deck"}).get_json()["id"]
         self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":3}).status_code,200)
         # Execute the SQL exactly as documented, including the guard and merge.
-        doc=(Path(__file__).resolve().parents[1]/"DATABASE.txt").read_text()
+        doc=(Path(__file__).resolve().parents[1]/"docs"/"DATABASE.txt").read_text()
         block=doc.split("4. COLLEGARE",1)[1].split("5. ALTERNATIVA",1)[0].split("PRAGMA foreign_keys = ON;",1)[1].split("COMMIT;",1)[0]
         with self.db.connect() as con:con.executescript("PRAGMA foreign_keys = ON;"+block+"COMMIT;")
         self.assertEqual(CollectionStore(self.db).counts()["g"],5)

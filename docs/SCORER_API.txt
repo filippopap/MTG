@@ -1,0 +1,81 @@
+MTG DECK STUDIO 4.6 — SCORER ESTERNI
+====================================
+La scheda Power level usa esclusivamente la lista corrente del mazzo.
+Main + Commander = 100 carte; sideboard e companion non sono inviati.
+Non è necessario un account Moxfield o un URL di un mazzo esterno.
+I vecchi valori manuali non sono più visualizzati. Il punteggio torna
+non disponibile se cambia la composizione della lista; Calcola lo aggiorna.
+
+CONFIGURAZIONE WINDOWS (una sola volta)
+1. EDH Power Level: eseguire gestine/InstallaEDHPower.bat per installare Playwright
+   e Chromium. Non occorre una API key per il calcolatore pubblico.
+2. ScryCheck: richiedere una chiave al servizio:
+   https://scrycheck.com/docs/api
+3. Otterly MTG: richiedere una chiave al servizio:
+   https://otterly-mtg.com/developers
+4. In Prompt dei comandi, nella cartella del programma:
+   set "SCRYCHECK_API_KEY=LA_TUA_CHIAVE"
+   set "OTTERLY_API_KEY=LA_TUA_CHIAVE"
+   gestine/AvviaWeb.bat
+   (oppure gestine/Avvia.bat per il desktop).
+   Su Linux, usare export e python web_server.py --lan.
+   Le variabili devono essere presenti nel processo Python.
+   Non mettere chiavi nel DB, in Angular o nei file pubblici.
+5. Editor > Power level, bracket e combo > Power level > Calcola.
+   Dettagli mostra le informazioni fornite dallo scorer, il metodo
+   e il collegamento al servizio. Il calcolo web avviene sul server e
+   per default è riservato al proprietario, per proteggere le quote.
+   Le richieste ai servizi esterni richiedono conferma: il provider
+   riceve i nomi e le quantità e può pubblicare o salvare la lista.
+
+SCRYCHECK
+POST https://scrycheck.com/api/v1/analyze
+Authorization: Bearer <chiave>
+Content-Type: application/json
+Corpo illustrativo (l'app invia tutta la lista Main):
+{"commanders":["Omnath, Locus of Mana"],"deckList":"1 Sol Ring\n98 Forest"}
+Per partner: due nomi nell'array commanders, Main da 98 carte.
+Legge data.powerLevel.level e, quando disponibili, bracket, winSpeed,
+intervallo, versione e dettagli. Controlla quantità Main, commander e
+segnalazioni di importazione. Non richiede una lista pubblicata altrove.
+
+OTTERLY MTG
+POST https://api.otterly-mtg.com/?action=power_level
+x-api-key: <chiave>
+Content-Type: application/json
+Corpo illustrativo:
+{"action":"power_level","main":"1 Sol Ring\n98 Forest","commanders":"Omnath, Locus of Mana"}
+Legge power_level.rating (scala fino a 10.9), powerBracket, categorie,
+penalità, winPaths, turnClock. Il formato documentato per commander
+multipli non è verificato: l'app rifiuta tali richieste, non presume una
+sintassi e non attribuisce alla coppia un punteggio di un singolo.
+
+EDH POWER LEVEL
+https://edhpowerlevel.com/
+Il calcolatore pubblico riceve un deck testuale (parametro URL d).
+GET https://getcards-4zjvieuafa-uc.a.run.app
+Il sito genera gli header card-list e combo-list (nomi, quantità, zone);
+l'endpoint restituisce i dati delle carte, non un punteggio finale.
+Il calcolo avviene nel JavaScript del sito originale. Il backend usa
+Playwright/Chromium in background, verifica le zone, i nomi e le quantità
+in combo-list e che tutte le carte siano state riconosciute, quindi legge
+il risultato originale. Non riproduce la formula proprietaria.
+Per un Chromium già installato, impostare EDHPOWER_CHROMIUM_PATH.
+Se il sito modifica la pagina/API o interpreta diversamente un mazzo,
+il risultato viene rifiutato; riprovare o usare uno degli altri scorer.
+L'integrazione dipende dalla disponibilità del sito pubblico.
+Commander Salt non offre qui un contratto di calcolo diretto verificato:
+rimosso, niente import da Moxfield e niente punteggio simulato.
+
+RULE 0
+Scheda con PNG generata localmente; non è una certificazione ufficiale.
+Include indicatori di bracket, stima locale, caratteristiche e punteggi
+validi disponibili; le combo non ricercate sono indicate come tali.
+La stessa generazione Pillow è usata su desktop e web.
+Nessuna variazione al database necessaria.
+
+VERIFICHE
+Adapter API ScryCheck/Otterly verificati con risposte simulate, perché
+non sono disponibili chiavi reali. Calcolatore pubblico EDH Power Level
+provato con una lista sintetica di 100 carte. I valori dei vari scorer
+usano metodologie distinte, non vanno mediati o considerati equivalenti.

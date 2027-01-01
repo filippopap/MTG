@@ -49,7 +49,7 @@ frontend/
         directives/                    # studioContext, studioPrice
         utils/                         # funzioni pure, calcoli e filtri
   tests/                                # test Node di architettura e utilita
-web_dist/                               # bundle Angular servito da Flask
+web_dist/                               # solo nella release isolata, ignorato da Git
 ```
 
 ## Convenzioni
@@ -96,14 +96,13 @@ cd frontend
 npm ci
 npm test
 npm run typecheck
-npm run build
 npm start
 ```
 
 `npm start` usa il proxy Angular CLI configurato per il backend locale.
 In produzione il server Flask serve `web_dist/index.html` e i relativi asset.
 Per evitare incoerenze, aggiornare nello stesso commit il sorgente e il bundle
-prodotto da `npm run build`. Non modificare direttamente i file minificati.
+prodotto da `gestine/verify_release.py` soltanto nella release isolata. `web_dist/` non è tracciato da Git. Non modificare direttamente i file minificati.
 I bundle storici gia presenti nel repository non sono stati eliminati.
 Essi non sono utilizzati da index.html della versione corrente.
 

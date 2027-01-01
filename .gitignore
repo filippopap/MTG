@@ -1,0 +1,15 @@
+# Risultati del rilascio e cache locali
+/web_dist/
+/frontend/node_modules/
+/frontend/.angular/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+*.log
+*.sqlite*
+web_auth.json
+.env
+*.zip

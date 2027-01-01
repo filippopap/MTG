@@ -5,4 +5,4 @@
 - Distinguere codice sorgente, test, configurazioni e artefatti generati. Non dichiarare test non eseguiti.
 - Non introdurre modifiche funzionali non richieste, non sovrascrivere cambiamenti locali o remoti e non modificare database e configurazioni personali senza richiesta esplicita.
 - Nel frontend Angular usare componenti standalone per feature, template HTML esterni, componenti condivisi in `shared`, servizi in `core` e alias TypeScript. Fare riferimento a `frontend/ARCHITECTURE.md`.
-- Verificare almeno `npm test`, `npm run typecheck` e `npm run build` quando cambia il frontend. Consegnare il bundle aggiornato insieme al sorgente in modo che l'aggiornamento sia atomico.
+- Verificare `npm test` e `npm run typecheck` quando cambia il frontend. Non compilare né committare `web_dist/`; la build e i test browser sono eseguiti soltanto nella pipeline di verifica della release isolata. Conservare gli entry point radice richiesti dai supervisori già installati.

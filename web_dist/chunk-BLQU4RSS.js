@@ -1,1 +1,0 @@
-import{Da as n}from"./chunk-NLHSRNLF.js";var s=(()=>{let t=class t{};t.\u0275fac=function(o){return new(o||t)},t.\u0275cmp=n({type:t,selectors:[["studio-practice-route"]],decls:0,vars:0,template:function(o,r){},encapsulation:2});let e=t;return e})();export{s as PracticeRoute};
