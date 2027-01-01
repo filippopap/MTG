@@ -83,6 +83,9 @@ def main():
                 page.get_by_role("button", name="Accedi", exact=True).click()
                 expect(page).to_have_url(url + "/decks/mine")
                 expect(page.get_by_role("heading", name="I Miei Mazzi", exact=True)).to_be_visible()
+                expect(page.get_by_role("button",name="Info",exact=True)).to_have_count(1)
+                expect(page.locator(".header-end").get_by_role("button",name="Info",exact=True)).to_be_visible()
+                expect(page.locator(".studio-nav").get_by_role("button",name="Info",exact=True)).to_have_count(0)
                 page.get_by_role("button",name="Scarica app Android",exact=True).click()
                 qr=page.get_by_alt_text("QR code per scaricare l’app Android")
                 expect(qr).to_be_visible()
@@ -134,6 +137,9 @@ def main():
                     drawer=page.get_by_role("dialog",name="Menu applicazione")
                     expect(drawer).to_be_visible()
                     expect(drawer.get_by_role("button",name="Scarica app Android")).to_be_visible()
+                    expect(drawer.get_by_role("button",name="Info",exact=True)).to_be_visible()
+                    expect(page.get_by_role("button",name="Info",exact=True)).to_have_count(1)
+                    expect(page.locator(".studio-nav").get_by_role("button",name="Info",exact=True)).to_have_count(0)
                     expect(page.locator(".header-logout")).to_be_visible()
                     assert page.evaluate("""() => {
                         const buttons = [...document.querySelectorAll('.header-end button')];

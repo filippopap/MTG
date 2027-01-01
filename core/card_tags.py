@@ -15,7 +15,7 @@ RULES={
  "Recursion":r"return [^.\n]*from your graveyard|cast [^.\n]*from your graveyard|flashback|escape|unearth",
  "Rianimazione":r"return [^.\n]*from (?:your|a|any) graveyard[^.\n]*battlefield|put [^.\n]*from [^.\n]*graveyard[^.\n]*battlefield",
  "TAP":r"(?<!un)\btap (?:up to |any number of |all |each |another |target |an untapped |a creature|a permanent|a land)",
- "Entra TAPpata":r"enters tapped",
+ "Entra TAPpata":r"enters (?:the battlefield )?tapped",
  "Abilità TAP":r"\{t\}[^:\n]*:",
  "Abilità STAP":r"\{q\}[^:\n]*:",
  "STAP":r"(?<!doesn't )(?<!don't )(?<!can't )(?<!not )\buntap (?:up to |any number of |all |each |another |target |[a-z]+)|untaps? during",
@@ -47,18 +47,67 @@ RULES={
  "Equipaggiamento":r"\bequip\b",
  "Aura":r"\benchant (?:creature|permanent|land|artifact|player)",
 }
+_TAP_COST=re.compile(RULES["Abilità TAP"])
+# Activated mana abilities produce mana on resolution and do not target.
+# Restrict this heuristic to land faces; ordinary mana rocks/dorks keep their tags.
+_MANA_OUTPUT=re.compile(r"\badd\s+(?:[^.\n:;]*?\bmana\b|[^.\n:;]*?\{(?:[wubrgc]|[0-9]+)\})")
+_BASIC_TYPES={"plains","island","swamp","mountain","forest"}
+
+def _mana_effect(text):
+    return bool(_MANA_OUTPUT.search(text)) and not re.search(r"\btarget\b",text)
+
+def _land_face(typ):
+    return "land" in typ.lower().split(" — ")[0].split()
+
+def _land_labels(oracle,typ,produced_mana):
+    """Return whether a real utility TAP / non-mana entrance label remains.
+
+    Scryfall compact cards separate face text by a double newline. In ambiguous
+    multiface data keep the original tags instead of removing a nonland ability.
+    """
+    types=typ.split(" // ")
+    if not any(_land_face(face) for face in types):return None
+    faces=oracle.split("\n\n") if len(types)>1 else [oracle]
+    if len(faces)!=len(types):return None
+    keep_tap=keep_entry=False
+    for face,kind in zip(faces,types):
+        if not _land_face(kind):
+            keep_tap|=bool(_TAP_COST.search(face))
+            keep_entry|=bool(re.search(RULES["Entra TAPpata"],face))
+            continue
+        mana_source=bool(_BASIC_TYPES.intersection(kind.lower().split(" — ")[-1].split()))
+        if len(types)==1 and produced_mana:mana_source=True
+        for line in face.splitlines():
+            matches=list(_TAP_COST.finditer(line))
+            for i,match in enumerate(matches):
+                # Multiple distinct activations can share a line.
+                end=matches[i+1].start() if i+1<len(matches) else len(line)
+                effect=line[match.end():end]
+                if _mana_effect(effect):mana_source=True
+                else:keep_tap=True
+            # A land can produce mana without tapping (e.g. sacrifice abilities).
+            if not matches and ":" in line and _mana_effect(line.partition(":")[2]):
+                mana_source=True
+        if not mana_source and re.search(RULES["Entra TAPpata"],face):keep_entry=True
+    return keep_tap,keep_entry
+
 @lru_cache(maxsize=24000)
-def _auto(oracle,typ,keywords):
-    t=re.sub(r"\([^)]*\)","",oracle.lower().replace("’","'"))+" "+keywords.lower()
+def _auto(oracle,typ,keywords,produced_mana=False):
+    clean=re.sub(r"\([^)]*\)","",oracle.lower().replace("’","'"))
+    t=clean+" "+keywords.lower()
     result=[tag for tag,pat in RULES.items() if re.search(pat,t)]
     if "Blink" in result and "Spot removal" in result and re.search(r"exile target [^.\n]*you control",t) and not re.search(r"destroy target|exile target [^.\n]*opponent controls|damage to (?:any target|target creature)",t):result.remove("Spot removal")
     if "Land" in typ.split(" // ")[0].split(" — ")[0] and "Ramp" in result:result.remove("Ramp")
+    policy=_land_labels(clean,typ,produced_mana)
+    if policy is not None:
+        for tag,keep in zip(("Abilità TAP","Entra TAPpata"),policy):
+            if not keep and tag in result:result.remove(tag)
     # A land ramp spell is generally not a general-purpose tutor.
     if "Ramp" in result and re.search(r"search your library for [^.\n]*land",t) and "Tutor" in result:result.remove("Tutor")
     return tuple(result)
 
 def automatic(card):
-    return list(_auto(card.get("oracle") or "",card.get("type") or ""," ".join(card.get("keywords") or ())))
+    return list(_auto(card.get("oracle") or "",card.get("type") or ""," ".join(card.get("keywords") or ()),bool(card.get("produced_mana"))))
 
 def effective(card):
     removed={s.casefold() for s in card.get("tag_removed",[])}

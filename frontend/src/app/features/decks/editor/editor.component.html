@@ -30,7 +30,7 @@
         aria-label="Redo"
         [disabled]="!d.editable||!d.undo_state?.redo||ui.busy()>0"
         (click)="undoRedo('redo')"
-        title="Ripristina">↷</button><button class="btn btn-secondary" (click)="ui.open('Calcolatore probabilistico di pescata',drawTpl)">Probabilità pescata</button>@if((d.format==='Commander'||d.format==='Brawl')&&d.excess>0){<button class="btn btn-secondary" [disabled]="!d.editable" (click)="ui.open('Taglia carte',cutsTpl)">Taglia ({{d.excess}}) carte</button>}<studio-add-card-search [zone]="zone" [disabled]="!d.editable"></studio-add-card-search><button class="btn btn-secondary" (click)="importExport($event)">Importa/esporta ▾</button><button class="btn btn-secondary" (click)="ui.open('Statistiche',statsTpl)">Statistiche</button><details class="role-filter-menu deck-tools-menu" #toolsMenu><summary class="btn btn-secondary" role="button" aria-label="Strumenti">Strumenti ▾</summary><div class="role-filter-panel deck-tools-panel">
+        title="Ripristina">↷</button>@if((d.format==='Commander'||d.format==='Brawl')&&d.excess>0){<button class="btn btn-secondary" [disabled]="!d.editable" (click)="ui.open('Taglia carte',cutsTpl)">Taglia ({{d.excess}}) carte</button>}<studio-add-card-search [zone]="zone" [disabled]="!d.editable"></studio-add-card-search><button class="btn btn-secondary" (click)="importExport($event)">Importa/esporta ▾</button><button class="btn btn-secondary" (click)="ui.open('Statistiche',statsTpl)">Statistiche</button><details class="role-filter-menu deck-tools-menu" #toolsMenu><summary class="btn btn-secondary" role="button" aria-label="Strumenti">Strumenti ▾</summary><div class="role-filter-panel deck-tools-panel">
  <button class="btn btn-secondary" [disabled]="!d.analysis" (click)="toolsMenu.open=false;openAnalysis('Power Level','power',analysisTpl)">Power Level</button>
  <button class="btn btn-secondary" [disabled]="!d.analysis" (click)="toolsMenu.open=false;openAnalysis('Bracket','bracket',analysisTpl)">Bracket</button>
  <button class="btn btn-secondary" [disabled]="!d.analysis" (click)="toolsMenu.open=false;openAnalysis('Rule 0','rule0',analysisTpl)">Rule 0</button>
@@ -38,6 +38,7 @@
  <button class="btn btn-secondary" (click)="toolsMenu.open=false;ui.open('Compara',compareTpl,d)">Compara</button>
  @if(d.personal||d.community){<button class="btn btn-secondary" (click)="toolsMenu.open=false;ui.open('Storico',historyTpl)">Storico</button>}
  <button class="btn btn-secondary" (click)="toolsMenu.open=false;ui.open('EDHREC',edhrecTpl)">EDHREC</button>
+ <button class="btn btn-secondary" (click)="toolsMenu.open=false;ui.open('Calcolatore probabilistico di pescata',drawTpl)">Probabilità pescata</button>
  </div></details><button class="btn btn-secondary ms-md-auto" (click)="ui.open('Opzioni visualizzazione',layoutTpl)">Opzioni visualizzazione</button><button class="btn btn-secondary" (click)="market()">Aggiorna dati carte</button><button class="btn btn-secondary" (click)="manage($event)">Gestisci ▾</button></div>
  <div class="editor-zone-bar"><div class="zone-tabs">@for(z of zones;track z){<button [class.active]="zone===z" [attr.aria-pressed]="zone===z" (click)="changeZone(z)">{{names[z]}} <span>{{count(z)}}</span></button>}@if(d.editable){<button (click)="addSection()">+ Sezione</button>}</div>
 </div>

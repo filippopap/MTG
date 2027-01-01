@@ -59,6 +59,13 @@ def main():
                 expect(page.get_by_role("button",name="Analizza scambi",exact=True)).to_be_visible()
                 page.get_by_role("dialog",name="Migliora mazzo").get_by_role("button",name="Chiudi",exact=True).click()
                 expect(page.get_by_role("dialog",name="Strumenti",exact=True)).to_have_count(0)
+                expect(page.get_by_role("button",name="Probabilità pescata",exact=True)).to_have_count(0)
+                page.get_by_role("button",name="Strumenti",exact=True).click()
+                page.locator(".deck-tools-panel").get_by_role("button",name="Probabilità pescata",exact=True).click()
+                calculator=page.get_by_role("dialog",name="Calcolatore probabilistico di pescata")
+                expect(calculator).to_be_visible()
+                expect(calculator.locator("studio-draw-calculator")).to_be_visible()
+                calculator.get_by_role("button",name="Chiudi",exact=True).click()
                 for name in ("Power Level","Bracket","Rule 0","Suggerisci combo","Storico","EDHREC"):
                     page.get_by_role("button",name="Strumenti",exact=True).click()
                     page.locator(".deck-tools-panel").get_by_role("button",name=name,exact=True).click()
