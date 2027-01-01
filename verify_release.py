@@ -26,7 +26,7 @@ def verify(root=ROOT):
     with tempfile.TemporaryDirectory(prefix="mtg-tests-") as data:
         env = dict(os.environ, MTG_DATA_DIR=data, PYTHONUNBUFFERED="1",
                    PYTHONIOENCODING="utf-8")
-        for key in ("MTG_WEB_DIST", "MTG_WATCH_PARENT", "MTG_ALLOWED_HOSTS", "MTG_AUTO_BRACKET"):
+        for key in ("MTG_WEB_DIST", "MTG_WATCH_PARENT", "MTG_ALLOWED_HOSTS", "MTG_AUTO_BRACKET", "MTG_HEALTH_TOKEN"):
             env.pop(key, None)
         steps = [
             ("Installazione Angular (npm ci)", (npm, "ci", "--prefer-offline"), root/"frontend", 900),

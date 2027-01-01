@@ -5,14 +5,17 @@ import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import runpy
 import shutil
 import subprocess
 import sys
 import time
 import urllib.request
+import urllib.error
 import zipfile
 from release_process import run_logged
+from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, matches
 
 LOG=logging.getLogger("mtg-reload")
 ORIGINS={"https://github.com/filippopap/mtg","https://github.com/filippopap/mtg.git","git@github.com:filippopap/mtg","git@github.com:filippopap/mtg.git","ssh://git@github.com/filippopap/mtg.git"}
@@ -52,7 +55,7 @@ def dependency_env(cache):
     """Share download caches, never installed packages or build results."""
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                PIP_NO_INPUT="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
-    for key in ("PYTHONPATH", "PYTHONHOME", "MTG_WATCH_PARENT", "MTG_WEB_DIST"):
+    for key in ("PYTHONPATH", "PYTHONHOME", "MTG_WATCH_PARENT", "MTG_WEB_DIST", TOKEN_ENV):
         env.pop(key, None)
     downloads = cache/"downloads"
     downloads.mkdir(parents=True, exist_ok=True)
@@ -151,17 +154,47 @@ def merge_healthy(root,commit):
     git_command(root,"merge","--ff-only",commit)
 
 def health(child, port, expected, timeout=35):
-    """No proxy (LAN loopback), expect exact version and process PID."""
+    """Check DB/assets, version and worker identity without trusting a venv launcher PID."""
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     until=time.monotonic()+timeout
+    token=getattr(child, "health_token", None)
+    previous_reason=None
     while time.monotonic()<until:
-        if child.poll() is not None:return False
+        exit_code=child.poll()
+        if exit_code is not None:
+            LOG.error("Health check: processo PID %s terminato con codice %s.",child.pid,exit_code)
+            return False
+        challenge=secrets.token_hex(32)
+        request=urllib.request.Request(f"http://127.0.0.1:{port}/api/health",
+                                      headers={CHALLENGE_HEADER:challenge})
         try:
-            with opener.open(f"http://127.0.0.1:{port}/api/health",timeout=2) as response:
+            with opener.open(request,timeout=2) as response:
                 out=json.load(response)
-            if out.get("status")=="ok" and out.get("version")==expected and out.get("pid")==child.pid:return True
-        except (OSError,ValueError):pass
+                verified=matches(token,challenge,response.headers.get(PROOF_HEADER))
+            if not isinstance(out,dict):
+                reason="Risposta JSON non valida."
+            elif out.get("status")!="ok":
+                reason="Stato server diverso da ok."
+            elif out.get("version")!=expected:
+                reason=f"Versione inattesa: {out.get('version')!r} (attesa {expected})."
+            elif type(out.get("pid")) is not int or out["pid"]<1:
+                reason="PID non valido nella risposta."
+            elif verified or out["pid"]==child.pid:
+                if child.poll() is None:
+                    LOG.info("Health check confermato: PID worker %s, PID avvio %s.",out["pid"],child.pid)
+                    return True
+                reason="Il processo di avvio è terminato durante il controllo."
+            else:
+                reason=f"Identità non confermata: PID worker {out['pid']}, PID avvio {child.pid}."
+        except urllib.error.HTTPError as exc:
+            reason=f"HTTP {exc.code} da /api/health."
+        except (OSError,ValueError) as exc:
+            reason=f"{type(exc).__name__}: {exc}"
+        if reason!=previous_reason:
+            LOG.info("Health check in attesa: %s",reason)
+            previous_reason=reason
         time.sleep(.5)
+    LOG.error("Health check scaduto dopo %ss: %s",timeout,previous_reason)
     return False
 
 def activate(previous,candidate,child,start,stop,check):
@@ -173,6 +206,10 @@ def activate(previous,candidate,child,start,stop,check):
         if check(child,candidate):return candidate,child,True
     except Exception:LOG.exception("Errore di avvio della candidata")
     stop(child)
+    child=None
+    if previous is None:
+        LOG.error("Health check fallito: nessuna release precedente disponibile.")
+        return None,None,False
     LOG.error("Health check fallito: rollback a %s",previous)
     if previous is not None:
         child=start(previous)

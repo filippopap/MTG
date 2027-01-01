@@ -81,3 +81,15 @@ class EditorFeatures(unittest.TestCase):
             self.assertEqual(private.test_client().get(self.url).status_code,401)
         finally:
             for k in ("studio_preview","studio_auto_bracket","studio_batch_spellbook"):private.extensions[k].shutdown()
+
+    def test_loopback_health_proof(self):
+        from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, matches
+        token="a"*64;challenge="b"*64
+        with patch.dict(os.environ,{TOKEN_ENV:token}):
+            response=self.client.get("/api/health",headers={CHALLENGE_HEADER:challenge})
+            self.assertTrue(matches(token,challenge,response.headers.get(PROOF_HEADER)))
+            self.assertFalse(matches("c"*64,challenge,response.headers.get(PROOF_HEADER)))
+            self.assertNotIn(token,response.get_data(as_text=True))
+            self.assertNotIn(PROOF_HEADER,self.client.get("/api/health").headers)
+            self.assertNotIn(PROOF_HEADER,self.client.get("/api/health",headers={CHALLENGE_HEADER:challenge},
+                environ_overrides={"REMOTE_ADDR":"192.168.1.20"}).headers)

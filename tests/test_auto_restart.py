@@ -55,6 +55,15 @@ class AutoRestartTests(unittest.TestCase):
         self.assertEqual([x.args for x in stop.call_args_list],[("running",),("new-child",)])
         self.assertEqual([x.args for x in start.call_args_list],[(candidate,),(previous,)])
 
+    def test_first_activation_failure_has_no_child_or_rollback(self):
+        import release_manager as release
+        from unittest.mock import Mock
+        candidate=Path("candidate")
+        start=Mock(return_value="stopped-child");stop=Mock()
+        self.assertEqual(release.activate(None,candidate,None,start,stop,Mock(return_value=False)),(None,None,False))
+        start.assert_called_once_with(candidate)
+        self.assertEqual([x.args for x in stop.call_args_list],[(None,),("stopped-child",)])
+
     def test_successful_health_promotes(self):
         import release_manager as release
         from unittest.mock import Mock
@@ -101,6 +110,32 @@ class AutoRestartTests(unittest.TestCase):
             self.assertFalse(release.health(child,server.server_port,"test",timeout=.1))
         finally:
             server.shutdown();server.server_close();thread.join()
+
+    def test_health_accepts_authenticated_worker_pid_but_not_unrelated_server(self):
+        import release_manager as release
+        import json,threading
+        from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+        from unittest.mock import Mock
+        from core.health_identity import CHALLENGE_HEADER, PROOF_HEADER, proof
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                signature=proof("a"*64,self.headers.get(CHALLENGE_HEADER))
+                if signature:self.send_header(PROOF_HEADER,signature)
+                self.end_headers()
+                self.wfile.write(json.dumps({"status":"ok","pid":999,"version":"test"}).encode())
+            def log_message(self,*args):pass
+        server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        child=Mock(pid=123,health_token="a"*64);child.poll.return_value=None
+        try:
+            self.assertTrue(release.health(child,server.server_port,"test",timeout=1))
+            self.assertFalse(release.health(child,server.server_port,"wrong",timeout=.1))
+            child.health_token="b"*64
+            self.assertFalse(release.health(child,server.server_port,"test",timeout=.1))
+        finally:
+            server.shutdown();server.server_close();thread.join()
+
 
 if __name__=="__main__":
     unittest.main()

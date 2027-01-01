@@ -44,6 +44,7 @@ from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,
 from core.deck_sections import sections, section_name, rules_zone
 from services.deck_cuts import excess, suggest_cuts
 from core.version import VERSION
+from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, proof
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
 ASSETS=Path(os.environ["MTG_WEB_DIST"]).resolve() if os.environ.get("MTG_WEB_DIST") else Path(__file__).resolve().parents[1]/"web_dist"
@@ -274,8 +275,15 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             index=(ASSETS/"index.html").read_text(encoding="utf-8")
             required=re.findall(r'(?:src|href)="([^"]+\.(?:js|css))"',index)
             if not required or not all((ASSETS/name.lstrip("/")).is_file() for name in required):raise RuntimeError("Asset frontend mancanti")
-        except Exception:return jsonify(status="unavailable"),503
-        return jsonify(status="ok",version=VERSION,pid=os.getpid())
+        except Exception:
+            app.logger.exception("Health check: database o asset non disponibili")
+            return jsonify(status="unavailable"),503
+        response = jsonify(status="ok",version=VERSION,pid=os.getpid())
+        if request.remote_addr in ("127.0.0.1", "::1"):
+            identity = proof(os.environ.get(TOKEN_ENV), request.headers.get(CHALLENGE_HEADER))
+            if identity:
+                response.headers[PROOF_HEADER] = identity
+        return response
     # Explicit Angular Router deep links. API endpoints and absent assets remain 404.
     @app.get("/")
     @app.get("/dashboard")

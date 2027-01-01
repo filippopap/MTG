@@ -62,14 +62,15 @@ restano intatti e non vengono eseguiti in produzione.
    pipeline su push e pull request.
 4. Se la verifica fallisce non ferma il server attivo.
 5. Se riesce, crea un backup DB pre-rilascio, avvia la candidata e verifica
-   `/api/health` (DB, asset essenziali, versione e PID).
+   `/api/health` (DB, asset essenziali, versione e identità del worker). Su Windows il PID del redirector del virtualenv può differire; il supervisore verifica una prova di identità per avvio tramite loopback.
 6. Solo dopo l'esito positivo registra la release attiva e aggiorna il checkout.
    In caso di health check fallito riavvia la precedente release verificata.
    Non riprova la stessa candidata non sana finché non cambia commit o
    viene riavviato il supervisore.
 
 La prima attivazione non ha una precedente release verificata; se fallisce
-non avvia alcun candidato non verificato. Il rollback riguarda codice,
+non avvia alcun candidato non verificato. Se il primo health check fallisce,
+il daemon resta attivo, registra il motivo e ritenta dopo almeno 5 minuti. Il rollback riguarda codice,
 bundle e dipendenze, non ripristina automaticamente il database; il backup
 rimane disponibile per un ripristino esplicito. Per copie ZIP senza Git usare
 l'avvio diretto di web_server.py; il gate automatico richiede un repository.

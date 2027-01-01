@@ -10,11 +10,13 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import secrets
 import subprocess
 import sys
 import time
 
 from core.runtime import data_dir
+from core.health_identity import TOKEN_ENV
 
 ROOT = Path(__file__).resolve().parent
 CODE_DIRS = ("core", "desktop", "practice", "services", "shared", "webapp")
@@ -126,7 +128,9 @@ def guard_parent():
 
 
 def launch_child(root, data, mode, assets, python=None):
+    token = secrets.token_hex(32)
     env = dict(os.environ, MTG_WEB_DIST=str(assets), MTG_WATCH_PARENT=str(os.getpid()), PYTHONUNBUFFERED="1")
+    env[TOKEN_ENV] = token
     if python:
         for key in ("PYTHONPATH","PYTHONHOME"):env.pop(key,None)
     if mode == "managed":
@@ -134,7 +138,9 @@ def launch_child(root, data, mode, assets, python=None):
     else:
         cmd = [str(python or sys.executable), str(root / "web_server.py"), "--lan", "--data-dir", str(data)]
     options = dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else {}
-    return subprocess.Popen(cmd, cwd=root, env=env, **options)
+    child = subprocess.Popen(cmd, cwd=root, env=env, **options)
+    child.health_token = token
+    return child
 
 
 def read_state(path):
@@ -223,13 +229,16 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
                             prune_releases(cache,{active.name,previous.name if previous else ""})
                             failed=None
                         else:
-                            failed=commit;retry_at=float("inf")
+                            failed=commit
+                            retry_at=time.monotonic()+300 if active is None else float("inf")
+                            if active is None:
+                                LOG.warning("Nessuna release attiva; nuovo tentativo tra almeno 5 minuti.")
                 except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as exc:
                     LOG.error("Candidata non applicata: %s",exc)
                     failed=locals().get("commit");retry_at=time.monotonic()+300
                     LOG.warning("%s Nuovo tentativo tra almeno 5 minuti.",
                                 "Release precedente mantenuta." if child is not None and child.poll() is None else "Nessuna release attiva; server non disponibile.")
-            if child is not None and child.poll() is not None:
+            if active is not None and child is not None and child.poll() is not None:
                 LOG.warning("Server terminato: riavvio release verificata.")
                 time.sleep(10);child=start(active)
                 if not check(child,active):

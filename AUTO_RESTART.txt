@@ -19,7 +19,9 @@ scarica Chromium se necessario. La pipeline GitHub Actions usa lo stesso
 script verify_release.py su push/pull request.
 La release in uso non viene fermata se il gate fallisce. Se passa, viene
 creato un backup prima del rilascio; il nuovo processo deve rispondere
-/api/health con versione e PID attesi, DB e asset essenziali disponibili.
+/api/health con versione e identita' del worker attesi, DB e asset essenziali disponibili.
+Il PID di avvio Windows puo' appartenere al redirector del virtualenv: la
+prova di identita' per avvio e' verificata su loopback, senza esporre il segreto.
 Solo allora il checkout viene aggiornato fast-forward e salvata la release
 attiva. Se health fallisce viene ripristinata la precedente release verificata.
 La prima esecuzione del nuovo supervisore non ha una precedente release
@@ -68,3 +70,13 @@ COMPATIBILITA WINDOWS
 - Il test del modo file POSIX 0600 del backup resta obbligatorio su POSIX;
   Windows verifica comunque il backup e il ripristino, ma non quei bit.
 - GitHub Actions esegue il gate anche su Windows con Python 3.13.
+
+HEALTH CHECK E PRIMO AVVIO
+- La console specifica il motivo: HTTP non valido, processo terminato,
+  versione o identita' inattesa, timeout. Errori DB/asset sono nei log server.
+- Se non esiste una release precedente, il daemon non tenta un rollback:
+  lascia il server non disponibile e ritenta dopo almeno 5 minuti.
+- La regressione test_supervised_start avvia realmente Waitress con un
+  virtualenv (anche su Windows CI) e verifica /api/health prima di arrestarlo.
+- Dopo aggiornamenti al supervisore, fermarlo con Ctrl+C, effettuare il
+  pull fast-forward e riavviare AvviaWeb.bat.
