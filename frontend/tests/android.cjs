@@ -20,9 +20,17 @@ const manifest=fs.readFileSync(path.join(mobile,'native/AndroidManifest.xml'),'u
 assert.match(manifest,/android:usesCleartextTraffic="false"/);
 assert.match(manifest,/android:name="\.ServerActivity" android:exported="false"/);
 assert.doesNotMatch(fs.readFileSync(path.join(mobile,'native/ServerActivity.java'),'utf8'),/addJavascriptInterface\s*\(/);
-const {validateRelease}=require(path.join(mobile,'prepare.cjs'));
+const {validateRelease,installBrandResources}=require(path.join(mobile,'prepare.cjs'));
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mtg-android-check-'));
 try{
+  const resources=path.join(tmp,'res');
+  installBrandResources(resources);
+  installBrandResources(resources); // re-preparing does not duplicate or corrupt resources
+  for(const density of ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi'])
+    assert.ok(fs.existsSync(path.join(resources,'mipmap-'+density,'studio_launcher.png')));
+  assert.match(fs.readFileSync(path.join(resources,'mipmap-anydpi-v26/studio_launcher.xml'),'utf8'),/@drawable\/studio_launcher_foreground/);
+  assert.match(fs.readFileSync(path.join(resources,'values/styles.xml'),'utf8'),/@mipmap\/studio_launcher/);
+  assert.match(manifest,/android:icon="@mipmap\/studio_launcher"/);
   const sha='a'.repeat(40),release=path.join(tmp,sha),app=path.join(release,'app'),assets=path.join(app,'web_dist');
   fs.mkdirSync(assets,{recursive:true});fs.mkdirSync(path.join(app,'frontend'));
   assert.throws(()=>validateRelease(release));

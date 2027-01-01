@@ -66,3 +66,8 @@ Usare `gestione/InstallaGenerazioneAPK.bat` dal checkout aggiornato: installa le
 
 ## 4.61.0 — Download mediante QR
 Nel browser desktop, dalla barra superiore **Scarica app Android**; su schermo piccolo dal menu hamburger. Il QR usa l'indirizzo LAN o Tailscale del sito; per localhost, usa il dominio Tailscale configurato sul server, se disponibile. Nel desktop Tkinter, **App Android** permette di verificare un indirizzo HTTP/HTTPS del server e mostra il QR, precompilando il dominio Tailscale se configurato. Il telefono deve poter raggiungere lo stesso server. Il link stabile `/api/android/install` restituisce sempre l'ultimo APK pubblicato e verificato; se non esiste ancora, attendere il completamento della build. Nessun servizio QR esterno, nessuna build aggiuntiva nel checkout.
+
+## 4.62.0 — Icone, accesso al QR e log Windows
+Dalla Dashboard web o desktop, premere **Scarica APK (QR)** anche se l'APK è ancora in preparazione. Il QR diventa disponibile quando il server pubblica un APK verificato.
+Le immagini originali sono in `assets/branding`; `python -m gestione.generate_brand_icons` rigenera le PNG sorgente per browser, PWA, desktop e Android (nessuna build). L'ICO originale serve al browser e a Windows. Le icone Android utilizzano risorse legacy per densità e adaptive separate; il progetto generato le riceve durante Capacitor sync.
+I log della build Android sono UTF-8 anche su Windows con code page 1252. Il daemon continua a pubblicare solo APK firmati e verificati. L'avviso npm audit è distinto dall'errore di codifica: non eseguire npm audit fix direttamente nella release isolata.

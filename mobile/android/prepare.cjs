@@ -30,6 +30,12 @@ function replaceOnce(file,pattern,value) {
   if (!pattern.test(before)) throw Error('Template Capacitor inatteso: '+file);
   fs.writeFileSync(file,before.replace(pattern,value));
 }
+function installBrandResources(res) {
+  fs.cpSync(path.join(root,'native','res'),res,{recursive:true,force:true});
+  // Remove the former custom icon in existing generated projects; the manifest
+  // now selects the legacy density icon or API 26+ adaptive launcher.
+  fs.rmSync(path.join(res,'drawable-nodpi','studio_icon.png'),{force:true});
+}
 function installNative() {
   const main=path.join(android,'app','src','main');
   const java=path.join(main,'java',...config.appId.split('.'));
@@ -39,9 +45,7 @@ function installNative() {
   const manifest=path.join(main,'AndroidManifest.xml');
   // Replace the pinned template manifest deterministically; do not touch the daemon copy.
   fs.copyFileSync(path.join(root,'native','AndroidManifest.xml'),manifest);
-  const icon=path.join(main,'res','drawable-nodpi','studio_icon.png');
-  fs.mkdirSync(path.dirname(icon),{recursive:true});
-  fs.copyFileSync(path.join(www,'icons','icon-192.png'),icon);
+  installBrandResources(path.join(main,'res'));
   const gradle=path.join(android,'app','build.gradle');
   const [major,minor,patch]=pkg.version.split('.').map(Number);
   replaceOnce(gradle,/versionCode\s+\d+/, 'versionCode '+(major*1000000+minor*1000+patch));
@@ -68,4 +72,4 @@ function main() {
 if(require.main===module){
   try{main();}catch(err){console.error(err.message);process.exitCode=1;}
 }
-module.exports={validateRelease};
+module.exports={validateRelease,installBrandResources};

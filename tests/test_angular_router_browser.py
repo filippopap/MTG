@@ -244,6 +244,11 @@ def main():
                 page.set_viewport_size({"width":1440,"height":920})
                 # Dashboard tile, fullscreen by default, swipe, long press, damage, options and persistence.
                 page.locator(".studio-nav").get_by_role("button", name="Dashboard", exact=True).click()
+                page.get_by_role("button",name="Scarica APK (QR)",exact=True).click()
+                expect(page.get_by_alt_text("QR code per scaricare l’app Android")).to_be_visible()
+                expect(page.get_by_role("link",name="Scarica APK",exact=True)).to_be_visible()
+                page.locator(".studio-dialog .close-dialog").click()
+
                 page.evaluate("""localStorage.setItem('mtg-life-counter-v1',JSON.stringify({count:4,startingLife:40,players:Array.from({length:4},(_,i)=>({name:'Giocatore '+(i+1),life:40}))}))""")
                 page.get_by_role("button", name="Apri Life counter").click()
                 expect(page).to_have_url(url + "/life-counter")

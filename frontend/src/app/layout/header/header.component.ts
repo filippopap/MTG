@@ -1,4 +1,6 @@
 import { Component, ElementRef, HostListener, inject, signal, TemplateRef, ViewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AndroidDownloadRequest } from '@core/services/android-download-request.service';
 import { AndroidRelease, apkPath } from '@core/services/android-updates';
 import { PwaService } from '@core/services/pwa.service';
 import { Studio } from '@core/services/studio.service';
@@ -16,6 +18,12 @@ export class StudioHeader {
   readonly compact = signal(window.matchMedia('(max-width: 899px)').matches);
   readonly menuOpen = signal(false);
   @ViewChild('drawer') drawer?: ElementRef<HTMLDialogElement>;
+  @ViewChild('androidTpl', {static:true}) androidTpl!: TemplateRef<any>;
+  constructor() {
+    inject(AndroidDownloadRequest).opened.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (this.androidTpl) void this.showAndroid(this.androidTpl);
+    });
+  }
   @HostListener('window:resize') resize() {
     const compact=window.matchMedia('(max-width: 899px)').matches;
     if(!compact&&this.menuOpen())this.closeMenu();

@@ -1,4 +1,4 @@
-import tempfile,unittest,json
+import tempfile,unittest,json,os,subprocess,sys
 from pathlib import Path
 from unittest.mock import patch,Mock
 from core.android_distribution import latest, apk_path, version_code
@@ -34,6 +34,28 @@ class AndroidReleaseTests(unittest.TestCase):
         old=latest(self.data)
         apk_path(self.data,old["sha256"]).unlink()
         self.assertIsNone(latest(self.data))
+    def test_android_worker_logging_under_legacy_windows_encoding(self):
+        # Enter the real worker CLI before simulating a Unicode Capacitor log.
+        script = """
+import sys
+from unittest.mock import patch
+from gestione import android_release
+from gestione.release_process import run_logged
+def fake_build(*args):
+    run_logged([sys.executable, "-c", "print(chr(0x2714) + ' Capacitor')"],
+               label="Capacitor sync", cwd=None,
+               env={"PYTHONIOENCODING":"utf-8", **{k:v for k,v in __import__("os").environ.items() if k != "PYTHONIOENCODING"}},
+               timeout=15, emit=lambda line: print(line, flush=True))
+with patch.object(android_release, "build", fake_build):
+    android_release.main()
+"""
+        (self.data/MARKER).touch()
+        result=subprocess.run([sys.executable,"-c",script,"--data-dir",str(self.data),
+                               "--build",str(self.data),"--active-state",str(self.state)],
+                              env=dict(os.environ,PYTHONIOENCODING="cp1252"),
+                              capture_output=True,check=True,timeout=30)
+        self.assertIn("✔ Capacitor", result.stdout.decode("utf-8"))
+        self.assertIn("OK Capacitor sync", result.stdout.decode("utf-8"))
     def test_background_optional_and_single_job(self):
         active=self.data/self.sha
         active.mkdir();atomic_json(active/"verified.json",{"version":"4.58.0","commit":self.sha})
@@ -43,5 +65,6 @@ class AndroidReleaseTests(unittest.TestCase):
             (self.data/MARKER).touch();child=Mock();child.poll.return_value=None;popen.return_value=child
             builder.tick(active);builder.tick(active);self.assertEqual(popen.call_count,1)
             self.assertEqual(builder.retained_commit(),self.sha)
+            self.assertEqual(popen.call_args.kwargs["env"]["PYTHONIOENCODING"],"utf-8")
             child.poll.return_value=1;builder.tick(active);self.assertEqual(popen.call_count,1)
             self.assertEqual(builder.retained_commit(),"")

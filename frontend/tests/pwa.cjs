@@ -11,11 +11,14 @@ assert.equal(m.scope, '/');
 assert.equal(m.display, 'standalone');
 assert.equal(m.prefer_related_applications, false);
 for (const size of [192, 512]) {
-  const icon = m.icons.find(i => i.sizes === size+'x'+size);
-  assert.ok(icon && icon.purpose.includes('maskable'));
-  const png = fs.readFileSync(path.join(root, 'public', icon.src));
-  assert.equal(png.readUInt32BE(16), size);
-  assert.equal(png.readUInt32BE(20), size);
+  const icons = ['any', 'maskable'].map(purpose => m.icons.find(i => i.sizes === size+'x'+size && i.purpose === purpose));
+  assert.ok(icons.every(Boolean));
+  assert.notEqual(icons[0].src, icons[1].src);
+  for (const icon of icons) {
+    const png = fs.readFileSync(path.join(root, 'public', icon.src));
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
 }
 const angular = require('../angular.json');
 assert.ok(angular.projects.studio.architect.build.options.assets.some(a => a.input === 'public' && a.output === '/'));

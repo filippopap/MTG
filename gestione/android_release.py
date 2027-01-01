@@ -4,7 +4,7 @@ import argparse, contextlib, hashlib, json, logging, os, re, secrets, shutil, si
 from pathlib import Path
 from core.android_distribution import APP_ID, latest, apk_path, public_dir, version_code
 from core.runtime import data_dir
-from gestione.release_process import run_logged
+from gestione.release_process import run_logged, configure_utf8_output
 
 LOG=logging.getLogger("mtg-reload")
 MARKER="android-build.enabled"
@@ -168,6 +168,7 @@ class AndroidBuildSupervisor:
             with log.open("ab") as out:
                 self.child=subprocess.Popen([str(python_path(active)),"-m","gestione.android_release","--build",str(active),"--active-state",str(self.state_path),"--data-dir",str(self.data)],
                     cwd=active/"app",stdout=out,stderr=subprocess.STDOUT,
+                    env=dict(os.environ,PYTHONIOENCODING="utf-8",PYTHONUNBUFFERED="1"),
                     **({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}))
             self.commit=active.name;LOG.info("Build APK avviata in background: %s",active.name)
         except (OSError,ValueError,RuntimeError) as exc:
@@ -180,6 +181,7 @@ class AndroidBuildSupervisor:
             stop_child(self.child)
 
 def main():
+    configure_utf8_output()
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--data-dir",type=Path,default=data_dir())
     group=parser.add_mutually_exclusive_group(required=True);group.add_argument("--enable",action="store_true");group.add_argument("--disable",action="store_true");group.add_argument("--build",type=Path)
     parser.add_argument("--active-state",type=Path);args=parser.parse_args();data=args.data_dir.resolve()

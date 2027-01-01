@@ -49,7 +49,20 @@ class Studio(tk.Tk):
         if isinstance(api,Scryfall):api.price_db=db
         self.folders=DeckFolders(db);self.collection=CollectionStore(db);self.deck=None;self.deck_map={};self.results={};self.entries={};self.next_page=None;self.current_query="";self.current_online=True;self.search_seq=0;self.pool=concurrent.futures.ThreadPoolExecutor(4);self.events=queue.Queue();self.busy=0;self.jobs=JobTracker();self.job_thread=threading.local();self.dash_seq=0;self.card_lists=[];self.market_pending=set();self.market_attempted=set();self.price_grids=[];self.price_panels=[];self.price_updater=VisiblePriceUpdater(db,api);self.price_future=None;self.price_retry_until=0;self.price_retry_ids={}
         self.title(APP+" · v"+VERSION);self.geometry("1440x830");self.minsize(1030,660);self.configure(bg=BG);self.protocol("WM_DELETE_WINDOW",self.close)
-        self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache",db);self.auto_bracket=AutoBracket(self.spellbook,enabled=os.environ.get("MTG_AUTO_BRACKET","1")!="0");self.bracket_poll=None;self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll);self.after(900,self.poll_visible_prices)
+        self.setup_brand();self.bind_all("<Map>",self.version_window,add="+");self.style();self.icons=ManaIcons(self);self.preview_service=PreviewService(ROOT/"preview_cache",self.api);self.spellbook=Spellbook(db.path.parent/"spellbook_cache",db);self.auto_bracket=AutoBracket(self.spellbook,enabled=os.environ.get("MTG_AUTO_BRACKET","1")!="0");self.bracket_poll=None;self.power_scores=PowerScores(db);self.commander_signature=None;self.hover=HoverPreview(self,self.preview_service,self.icons);self.build();self.refresh_decks();self.after(100,self.poll);self.after(900,self.poll_visible_prices)
+    def setup_brand(self):
+        assets=Path(__file__).resolve().parents[1]/"frontend"/"public"/"icons"
+        self._brand_photo=None
+        try:
+            self._window_photo=tk.PhotoImage(master=self,file=str(assets/"brand-96.png"))
+            self._brand_photo=self._window_photo.subsample(2,2)
+            self._window_small=self._window_photo.subsample(3,3)
+            self.iconphoto(True,self._window_photo,self._window_small)
+            if os.name=="nt":
+                self.iconbitmap(default=str(assets/"studio.ico"))
+        except (tk.TclError,OSError):
+            # Branding is optional for startup; do not prevent deck management.
+            pass
     def secondary_navigation(self,parent):
         bar=self.frame(parent,padding=(4,2));bar.pack(fill="x",side="top")
         for label,target in (("MTG Deck Studio",self.dashboard),("Editor mazzo",self.editor),("Collezione",self.collection_tab),("Ricerca carte",self.research_tab),("Mazzi tipici",self.typical_tab)):
@@ -279,12 +292,12 @@ class Studio(tk.Tk):
         t.sort_col=col;t.sort_reverse=reverse
     def build(self):
         header=self.frame(self,padding=(18,13));header.pack(fill="x",padx=12,pady=(12,7))
-        brand=ttk.Label(header,text=APP,style="Hero.TLabel",cursor="hand2");brand.pack(side="left");brand.bind("<Button-1>",lambda e:self.nav.select(self.dashboard))
+        brand=ttk.Label(header,text=APP,style="Hero.TLabel",cursor="hand2",image=self._brand_photo or "",compound="left");brand.pack(side="left");brand.bind("<Button-1>",lambda e:self.nav.select(self.dashboard))
         ttk.Label(header,text="  •  Gestione mazzi",style="Muted.TLabel").pack(side="left")
         ttk.Label(header,text="v"+VERSION,style="Muted.TLabel").pack(side="right",padx=8)
         self.countlabel=ttk.Label(header,text="",style="Muted.TLabel");self.countlabel.pack(side="right",padx=10)
         self.button(header,"Scarica / aggiorna catalogo",self.sync).pack(side="right")
-        self.button(header,"App Android",lambda:show_android_download(self)).pack(side="right",padx=4)
+        self.button(header,"Scarica APK (QR)",lambda:show_android_download(self)).pack(side="right",padx=4)
         self.loading=LoadingBanner(self,"Nessuna operazione in corso");self.loading.pack(fill="x",padx=12,pady=(0,5))
         self.nav=ttk.Notebook(self);self.nav.pack(fill="both",expand=True,padx=12,pady=4)
         self.dashboard=self.frame(self.nav,padding=18);self.editor=self.frame(self.nav,padding=0)
@@ -422,6 +435,7 @@ class Studio(tk.Tk):
         top=self.frame(self.dashboard);top.pack(fill="x")
         ttk.Label(top,text="I miei mazzi",style="Hero.TLabel").pack(side="left")
         self.button(top,"+ Nuovo mazzo",self.new_deck,True).pack(side="right")
+        self.button(top,"Scarica APK (QR)",lambda:show_android_download(self)).pack(side="right",padx=6)
         metrics=self.frame(self.dashboard);metrics.pack(fill="x",pady=(16,18))
         self.dashboard_metrics=[]
         for title in ("Mazzi totali","Mazzi visualizzati","Carte nei mazzi","Formati presenti"):

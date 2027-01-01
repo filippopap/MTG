@@ -6,16 +6,9 @@ import signal
 import sys
 import tempfile
 import time
-from gestione.release_process import run_logged
+from gestione.release_process import run_logged, configure_utf8_output
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def configure_utf8_output():
-    """Angular emits Unicode progress markers even on Windows CI pipes."""
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 def verify(root=ROOT):

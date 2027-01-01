@@ -5,8 +5,16 @@ import os
 import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
+
+
+def configure_utf8_output():
+    """Preserve Unicode progress markers in redirected Windows logs."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 def _stop_tree(process):

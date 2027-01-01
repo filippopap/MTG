@@ -1,9 +1,11 @@
 import { CommonModule } from '@angular/common';
 import { Component, inject } from '@angular/core';
+import { AndroidDownloadRequest } from '@core/services/android-download-request.service';
 import { Studio } from '@core/services/studio.service';
 @Component({ selector: 'studio-dashboard', standalone: true, imports: [CommonModule], templateUrl: './dashboard.component.html' })
 export class Dashboard {
     ui = inject(Studio);
+    readonly androidDownload = inject(AndroidDownloadRequest);
     get tiles() {
         return [
             { page: 'deck-search', title: 'Ricerca mazzo', icon: '⌕', description: 'Esplora i mazzi pubblici e Community' },

@@ -1,4 +1,4 @@
-<header class="studio-header"><button class="brand brand-link" (click)="ui.navigate('dashboard')" aria-label="MTG Deck Studio · Dashboard"><div class="brand-mark">M</div><div><strong>MTG Deck Studio</strong><small>{{ui.profile()==='server-lite'?'SERVER LITE':ui.profile()==='server-performance'?'SERVER PERFORMANCE':'WEB'}}</small></div></button>@if(compact()){
+<header class="studio-header"><button class="brand brand-link" (click)="ui.navigate('dashboard')" aria-label="MTG Deck Studio · Dashboard"><img class="brand-mark" src="/icons/brand-96.png" alt=""><div><strong>MTG Deck Studio</strong><small>{{ui.profile()==='server-lite'?'SERVER LITE':ui.profile()==='server-performance'?'SERVER PERFORMANCE':'WEB'}}</small></div></button>@if(compact()){
   <button type="button" class="btn btn-secondary header-hamburger" aria-label="Apri menu" aria-controls="header-menu" aria-haspopup="dialog" [attr.aria-expanded]="menuOpen()" (click)="openMenu()">
     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
   </button>
