@@ -138,3 +138,15 @@ test eseguiti e il relativo commit.
 - LifeCounter è una feature standalone lazy-loaded (/life-counter); il servizio
   LifeCounterService mantiene 2–6 giocatori, punti vita, nomi e undo in memoria,
   e persiste la partita nel localStorage del browser (non nel database).
+
+## Life counter 4.50.0
+
+- L'ingresso nella route Life counter attiva la modalità schermo intero dell'app.
+- Le zone laterali invisibili usano Pointer Events per tap (±1), pressione
+  >=500 ms (±10) e swipe >=40 px (danni Commander), senza doppio incremento.
+- LifeCounterService migra la partita locale precedente e registra il danno
+  ricevuto per posizione dell'avversario e nome del comandante (Partner separati).
+  Danno e PV sono aggiornati insieme e annullabili con una singola operazione.
+- Le opzioni centrali selezionano giocatori, mazzi personali via /api/decks,
+  colori e carte via /api/search. Nessuna modifica alle API o al database.
+- Dadi D6/D20 animati, con spareggio fra i soli giocatori a pari merito.
