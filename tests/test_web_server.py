@@ -26,6 +26,23 @@ class WebTests(unittest.TestCase):
         return self.client.request(method,path,headers={"X-MTG-Request":"1"},json=data) if method!="GET" else self.client.get(path)
     def login(self):
         self.assertEqual(self.req("POST","/api/login",{"password":"correct horse battery"}).status_code,200)
+    def test_android_distribution_public_metadata_and_download(self):
+        from gestine.android_release import publish, atomic_json, MARKER
+        from core.android_distribution import latest
+        data=Path(self.temp.name);state=data/"active.json";sha="a"*40;source=data/"fixture.apk"
+        source.write_bytes(b"synthetic APK test")
+        atomic_json(state,{"commit":sha});(data/MARKER).touch()
+        self.assertEqual(self.client.get("/api/android/latest").get_json(),{"available":False})
+        self.assertTrue(publish(data,source,sha,"4.58.0",state,"c"*64))
+        meta=self.client.get("/api/android/latest")
+        self.assertEqual(meta.headers["Cache-Control"],"no-store")
+        self.assertTrue(meta.get_json()["available"])
+        digest=latest(data)["sha256"]
+        result=self.client.get("/api/android/download/"+digest)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.mimetype,"application/vnd.android.package-archive")
+        self.assertEqual(result.data,source.read_bytes());result.close()
+        self.assertEqual(self.client.get("/api/android/download/"+"a"*64).status_code,404)
     def test_spellbook_batch_background_and_account_isolation(self):
         import time,threading
         from services.deck_power import Spellbook

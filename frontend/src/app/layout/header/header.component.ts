@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, inject, signal, TemplateRef, ViewChild } from '@angular/core';
+import { AndroidRelease, apkPath } from '@core/services/android-updates';
 import { PwaService } from '@core/services/pwa.service';
 import { Studio } from '@core/services/studio.service';
 import { CommonModule } from '@angular/common';
@@ -25,6 +26,19 @@ export class StudioHeader {
   backdropClick(event:MouseEvent) {if(event.target===this.drawer?.nativeElement)this.closeMenu();}
   actionClick(event:MouseEvent) {if(event.target instanceof Element&&event.target.closest('button'))this.closeMenu();}
 
+  readonly androidApkPath=apkPath;
+  async showAndroid(template:TemplateRef<any>){
+    this.ui.open('App Android',template,{loading:true});
+    const dialog=this.ui.dialogs().at(-1);
+    try {
+      const response=await fetch('/api/android/latest',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+      if(!response.ok)throw Error('APK non disponibile');
+      const release:AndroidRelease=await response.json();
+      if(dialog&&this.ui.dialogs().includes(dialog))this.ui.dialogs.update(list=>list.map(d=>d===dialog?{...d,data:release}:d));
+    }catch{
+      if(dialog&&this.ui.dialogs().includes(dialog))this.ui.dialogs.update(list=>list.map(d=>d===dialog?{...d,data:{error:true}}:d));
+    }
+  }
   async installApp(template: TemplateRef<any>) {
     if (!await this.pwa.install()) this.ui.open('Installa applicazione', template);
   }

@@ -194,3 +194,8 @@ test eseguiti e il relativo commit.
 - Il bootstrap verifica la piattaforma Capacitor Android e carica soltanto AndroidHome, senza avviare Studio/PwaService. Il Life Counter usa lo stesso componente, servizio di persistenza e contesto locale. NativeStudio è un adapter per apertura sicura del server, feedback e schermo acceso; il comportamento web/PWA resta invariato.
 - `mobile/android/` è uno spazio npm distinto. Il progetto Capacitor nativo si genera su richiesta da asset della release verificata del daemon: CLI/SDK/Gradle non partecipano alla verifica web. Un'Activity WebView separata senza bridge carica l'app online in HTTPS; le sessioni e i dati locali sono separati per origine.
 - Sotto 900 px Header usa un dialog nativo laterale, con le stesse azioni Angular del desktop (un solo template). Focus, Escape e backdrop sono gestiti con il dialog; la X chiude esplicitamente. Il test Chromium Router copre l'apertura/chiusura e l'accesso all'account.
+
+## Distribuzione Android 4.58.0
+
+- L'adapter NativeStudio controlla la release via HTTPS nativo, con timeout, limite dimensione metadati, redirect disabilitati, confronto versionCode e certificato locale; apre il download nel browser soltanto su richiesta. Nessuna intercettazione delle API del server remoto.
+- Il menu condiviso desktop/mobile apre la sezione APK usando soltanto i metadati pubblici senza cache. Il daemon genera l'APK come subprocess opzionale dopo health e rollback web; firma e pubblicazione atomica avvengono fuori dal checkout. Le release Android non sono un requisito di salute della web app.

@@ -44,6 +44,7 @@ from services.deck_improve import suggest as suggest_swaps,swap as improve_swap,
 from core.deck_sections import sections, section_name, rules_zone
 from services.deck_cuts import excess, suggest_cuts
 from core.version import VERSION
+from core.android_distribution import latest as latest_android, apk_path
 from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, proof
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
@@ -228,7 +229,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             con.execute("INSERT INTO web_deck_history(deck_id,actor,action,description) VALUES(?,?,?,?)",(did,actor,action,description))
     @app.before_request
     def guard():
-        if request.path.startswith("/api/") and request.path != "/api/health":
+        if request.path.startswith("/api/") and request.endpoint not in ("api_health","android_latest","android_download"):
             if request.method not in ("GET","HEAD","OPTIONS"):
                 if request.headers.get("X-MTG-Request")!="1":return jsonify(detail="Richiesta non autorizzata."),403
                 if request.content_length is None or request.content_length>MAX_BODY:return jsonify(detail="Richiesta troppo grande o senza lunghezza."),413
@@ -300,6 +301,18 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             if identity:
                 response.headers[PROOF_HEADER] = identity
         return response
+    @app.get("/api/android/latest")
+    def android_latest():
+        # Public distribution metadata, never account data or signing material.
+        release=latest_android(db.path.parent)
+        return jsonify(available=release is not None, **(release or {}))
+    @app.get("/api/android/download/<digest>")
+    def android_download(digest):
+        release=latest_android(db.path.parent)
+        if release is None or digest!=release["sha256"]:
+            raise HTTPException(404,"APK non disponibile.")
+        return send_file(apk_path(db.path.parent,digest),mimetype="application/vnd.android.package-archive",
+                         as_attachment=True,download_name="MTGDeckStudio-"+release["version"]+".apk",conditional=True)
     # Explicit Angular Router deep links. API endpoints and absent assets remain 404.
     @app.get("/")
     @app.get("/dashboard")

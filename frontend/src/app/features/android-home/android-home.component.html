@@ -20,6 +20,15 @@
       <button class="btn btn-secondary" (click)="life()">Apri Life Counter offline</button>
       <small>La partita locale resta salvata nell'app Android, indipendentemente da quella nel browser o sul server.</small>
     </section>
+    <section class="panel">
+      <h2>Aggiornamenti Android</h2>
+      <button class="btn btn-secondary" (click)="checkUpdate()" [disabled]="checking()||!server.trim()">{{checking()?'Controllo…':'Controlla aggiornamenti'}}</button>
+      @if(updateStatus()){<small role="status">{{updateStatus()}}</small>}
+      @if(update();as result){
+        @if(result.updateAvailable&&result.signatureMatches){<button class="btn btn-primary" (click)="downloadUpdate()">Scarica aggiornamento {{result.version}}</button><small>Apri l’APK scaricato e conferma l’installazione su Android.</small>}
+        @if(result.updateAvailable&&!result.signatureMatches){<small class="text-warning">La firma dell’APK disponibile è diversa da quella installata. Non disinstallare l’app senza salvare i dati.</small>}
+      }
+    </section>
     <small>Versione Android {{version}}</small>
   </main>
 }

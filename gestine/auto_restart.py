@@ -153,10 +153,12 @@ def read_state(path):
 def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
     from gestine.release_manager import target_commit, stage, merge_healthy, python_path, version, health, activate, state_write, prune_releases
     from gestine.server_host import load_settings
+    from gestine.android_release import AndroidBuildSupervisor
     cache = data / "auto-restart" / hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
     cache.mkdir(parents=True, exist_ok=True)
     state_path = cache / "active-release.json"
     state = read_state(state_path)
+    android_builder=AndroidBuildSupervisor(data,state_path)
     active = None
     child = None
     failed = None
@@ -226,7 +228,7 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
                             try:merge_healthy(root,commit)
                             except (OSError,RuntimeError,subprocess.SubprocessError):LOG.warning("Release attiva, checkout Git non aggiornato.",exc_info=True)
                             LOG.info("Release %s attiva e sana.",commit)
-                            prune_releases(cache,{active.name,previous.name if previous else ""})
+                            prune_releases(cache,{active.name,previous.name if previous else "",android_builder.retained_commit()})
                             failed=None
                         else:
                             failed=commit
@@ -250,9 +252,14 @@ def supervise(data, mode, root=ROOT, interval=2, git_interval=60):
                         if ok:
                             failed=old.name;retry_at=float("inf");state_write(state_path,{"commit":active.name})
                     if child is None:raise RuntimeError("Release attiva non sana dopo il riavvio.")
+            try:
+                if child is not None and child.poll() is None:android_builder.tick(active)
+            except Exception:
+                LOG.warning("Verifica APK non riuscita; server web invariato.",exc_info=True)
             time.sleep(interval)
     finally:
-        stop_child(child)
+        try:android_builder.close()
+        finally:stop_child(child)
 
 
 def main(argv=None):

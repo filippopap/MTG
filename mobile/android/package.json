@@ -1,6 +1,6 @@
 {
   "name": "mtg-deck-studio-android",
-  "version": "4.57.0",
+  "version": "4.58.0",
   "private": true,
   "scripts": {
     "prepare:android": "node prepare.cjs",

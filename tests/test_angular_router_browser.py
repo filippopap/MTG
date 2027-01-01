@@ -111,6 +111,7 @@ def main():
                     menu_toggle.click()
                     drawer=page.get_by_role("dialog",name="Menu applicazione")
                     expect(drawer).to_be_visible()
+                    expect(drawer.get_by_role("button",name="Scarica app Android")).to_be_visible()
                     expect(page.locator(".header-logout")).to_be_visible()
                     assert page.evaluate("""() => {
                         const buttons = [...document.querySelectorAll('.header-end button')];

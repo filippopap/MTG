@@ -12,7 +12,7 @@
     </div>
   </dialog>
 }
-<ng-template #actionsTpl>@if(!pwa.installed()){<button type="button" class="btn btn-sm btn-secondary" (click)="installApp(installTpl)">Installa applicazione</button>}@if(pwa.availableVersion(); as version){<button type="button" class="btn btn-sm btn-primary" (click)="ui.open('Versione server cambiata', updateTpl, version)">Versione {{version}} disponibile</button>}@if(ui.owner()){<button class="btn btn-sm btn-secondary" (click)="showServer(serverTpl)">Stato server</button>}<span class="catalog-count">@if(ui.auth()){ {{ui.catalog()|number}} carte nel catalogo }@else if(ui.guests()){Scryfall online}</span>@if(ui.owner()){<button class="btn btn-sm btn-secondary catalog-update" (click)="ui.run(ui.updateCatalog.bind(ui))">Aggiorna catalogo</button>}@if(ui.auth()){<button class="btn btn-sm btn-secondary header-account" (click)="ui.accountForm()">Utente · {{ui.user()}} @if(ui.administrator()){· Admin}</button><button class="btn btn-sm btn-secondary header-logout" (click)="ui.logout()">Esci</button>}@else{<span class="small text-secondary">{{ui.guests()?'Ospite':'Server privato'}}</span>@if(ui.page()!=='login'){<button class="btn btn-sm btn-primary" (click)="ui.navigate('login')">Accedi</button>}}</ng-template>
+<ng-template #actionsTpl><button type="button" class="btn btn-sm btn-secondary" (click)="showAndroid(androidTpl)">Scarica app Android</button>@if(!pwa.installed()){<button type="button" class="btn btn-sm btn-secondary" (click)="installApp(installTpl)">Installa applicazione</button>}@if(pwa.availableVersion(); as version){<button type="button" class="btn btn-sm btn-primary" (click)="ui.open('Versione server cambiata', updateTpl, version)">Versione {{version}} disponibile</button>}@if(ui.owner()){<button class="btn btn-sm btn-secondary" (click)="showServer(serverTpl)">Stato server</button>}<span class="catalog-count">@if(ui.auth()){ {{ui.catalog()|number}} carte nel catalogo }@else if(ui.guests()){Scryfall online}</span>@if(ui.owner()){<button class="btn btn-sm btn-secondary catalog-update" (click)="ui.run(ui.updateCatalog.bind(ui))">Aggiorna catalogo</button>}@if(ui.auth()){<button class="btn btn-sm btn-secondary header-account" (click)="ui.accountForm()">Utente · {{ui.user()}} @if(ui.administrator()){· Admin}</button><button class="btn btn-sm btn-secondary header-logout" (click)="ui.logout()">Esci</button>}@else{<span class="small text-secondary">{{ui.guests()?'Ospite':'Server privato'}}</span>@if(ui.page()!=='login'){<button class="btn btn-sm btn-primary" (click)="ui.navigate('login')">Accedi</button>}}</ng-template>
 <ng-template #serverTpl let-s><div class="metric-strip"><div><small>Memoria processo</small><strong>{{s.memory_mb==null?'—':s.memory_mb+' MB'}}</strong></div><div><small>Spazio libero</small><strong>{{s.free_disk_mb|number:'1.0-0'}} MB</strong></div><div><small>Database</small><strong>{{s.database_mb}} MB</strong></div><div><small>Worker HTTP</small><strong>{{s.threads}}</strong></div></div><p>Profilo: {{s.profile}} · {{s.private?'Accesso privato':'Accesso ospite abilitato'}} · {{s.catalog_running?'Catalogo in aggiornamento':'Catalogo inattivo'}}</p><small class="text-secondary">Memoria del processo Python; non include consumi di sistema o eventuale Chromium.</small></ng-template>
 
 <ng-template #installTpl>
@@ -27,4 +27,14 @@
 <ng-template #updateTpl let-version>
   <p>Il server risponde ora con la versione {{version}}. Salva il lavoro in corso prima di ricaricare: lo stato non salvato dell'editor e del tavolo di prova potrebbe andare perso.</p>
   <div class="toolbar"><button type="button" class="btn btn-secondary" (click)="ui.close()">Più tardi</button><button type="button" class="btn btn-primary" (click)="pwa.reload()">Ricarica applicazione</button></div>
+</ng-template>
+
+<ng-template #androidTpl let-release>
+  @if(release.loading){<p role="status">Verifica disponibilità APK…</p>}
+  @else if(androidApkPath(release)){
+    <p>Versione Android {{release.version}} · {{release.size/1048576|number:'1.1-1'}} MB</p>
+    <a class="btn btn-primary" [href]="androidApkPath(release)" download>Scarica APK</a>
+    <p class="small text-secondary mt-2">Apri il file scaricato sul dispositivo Android e conferma l'installazione.</p>
+  }@else if(release.error){<p>Controllo APK non disponibile. Riprova più tardi.</p>}
+  @else{<p>Nessun APK pubblicato. Il daemon lo renderà disponibile dopo la generazione e la verifica della firma, se abilitate.</p>}
 </ng-template>

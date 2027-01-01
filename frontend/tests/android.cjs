@@ -36,3 +36,11 @@ try{
   assert.throws(()=>validateRelease(release));
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 console.log('Android: pinned SDK, secure origin, isolated native bridge, verified release validation passed.');
+
+const updatesCode=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/app/core/services/android-updates.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const updates={};vm.runInNewContext(updatesCode,{exports:updates});
+const release={available:true,appId:'it.mtgdeckstudio.app',sha256:'b'.repeat(64)};
+assert.equal(updates.apkPath(release),'/api/android/download/'+'b'.repeat(64));
+assert.equal(updates.apkPath({...release,sha256:'../signing/password.txt'}),'');
+assert.equal(updates.apkPath({...release,appId:'other'}),'');
+assert.equal(updates.apkPath({available:false}),'');
