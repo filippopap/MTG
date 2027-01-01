@@ -389,13 +389,13 @@ def main():
                 expect(mobile.get_by_text("Turno 1 · Principale 1",exact=False)).to_be_visible()
                 card=mobile.locator(".hand .piece-art").first;card.scroll_into_view_if_needed();box=card.bounding_box()
                 cdp=mobile.context.new_cdp_session(mobile)
-                x=box["x"]+box["width"]/2;y=box["y"]+box["height"]/2
+                x=box["x"]+5;y=box["y"]+box["height"]/2
                 cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":x,"y":y}]})
                 mobile.wait_for_timeout(650)
                 cdp.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
                 expect(mobile.locator(".studio-dialog:visible studio-details")).to_be_visible()
                 mobile.get_by_role("dialog").get_by_role("button",name="Chiudi",exact=True).tap()
-                card.tap()
+                card.tap(position={"x":5,"y":15})
                 mobile.locator(".hand .selection-chip").tap()
                 expect(mobile.get_by_role("menuitem",name="Gioca / risolvi")).to_be_visible()
                 assert mobile.locator(".context-menu").bounding_box()["width"]>=380
@@ -406,7 +406,7 @@ def main():
                 assert mobile.locator(".pile").evaluate_all("els=>els.every(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1 && getComputedStyle(el).overflowY==='hidden')")
                 toolbar=mobile.locator(".practice-toolbar")
                 expanded_height=toolbar.bounding_box()["height"]
-                mobile.locator(".hand .piece-art").first.tap()
+                mobile.locator(".hand .piece-art").first.tap(position={"x":5,"y":15})
                 selected=mobile.locator(".selection-slot .selected-card-panel")
                 expect(selected).to_have_count(1)
                 assert abs(selected.bounding_box()["height"]-toolbar.locator(":scope > .btn").first.bounding_box()["height"])<=1
@@ -419,7 +419,7 @@ def main():
                 before=mobile.locator(".hand .piece").count()
                 start=card.bounding_box()
                 field=mobile.locator(".free-canvas").bounding_box()
-                sx,sy=start["x"]+start["width"]/2,start["y"]+start["height"]/2
+                sx,sy=start["x"]+5,start["y"]+start["height"]/2
                 tx,ty=min(field["x"]+field["width"]*.7, mobile.viewport_size["width"]-15),field["y"]+25
                 cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":sx,"y":sy}]})
                 for step in range(1,9):

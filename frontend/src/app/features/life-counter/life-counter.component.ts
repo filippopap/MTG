@@ -2,6 +2,7 @@ import { Component, HostListener, OnDestroy, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { LIFE_CONTEXT } from '@core/services/life-context';
 import { LIFE_COLORS, LifeCounterService } from '@core/services/life-counter.service';
+import { LifeDeviceService } from '@core/services/life-device.service';
 import { params } from '@shared/utils/http-utils';
 
 type SeatAction = 'minus'|'plus'|'value';
@@ -11,6 +12,7 @@ type Panel = 'options'|'life'|'damage'|null;
   selector:'studio-life-counter',
   standalone:true,
   imports:[FormsModule],
+  providers:[LifeDeviceService],
   templateUrl:'./life-counter.component.html',
   styleUrl:'./life-counter.component.css'
 })
@@ -20,6 +22,9 @@ export class LifeCounter implements OnDestroy {
   artMessage='';
   private artGeneration=0;
   readonly game=inject(LifeCounterService);
+  readonly device=inject(LifeDeviceService);
+  readonly wakeLabels={active:'Attivo',off:'Disattivato',waiting:'In attesa',unavailable:'Non supportato',denied:'Non consentito dal dispositivo'};
+  private withFeedback(action:()=>void, ms=15) {const before=this.game.players();action();if(this.game.players()!==before)this.device.feedback(ms);}
   count=this.game.count();
   startingLife=this.game.startingLife();
   readonly counts=[2,3,4,5,6];
@@ -159,12 +164,12 @@ export class LifeCounter implements OnDestroy {
     if(distance>=40){this.openPanel('damage',g.seat);return;}
     if(distance>15)return;
     if(g.action==='value'){this.openPanel('life',g.seat);return;}
-    this.game.changeLife(g.seat,(g.action==='minus'?-1:1)*(performance.now()-g.at>=500?10:1));
+    this.withFeedback(()=>this.game.changeLife(g.seat,(g.action==='minus'?-1:1)*(performance.now()-g.at>=500?10:1)),performance.now()-g.at>=500?35:15);
   }
   pointerCancel(){this.gesture=undefined;}
   keyboardAction(ev:MouseEvent,index:number,action:SeatAction){
     if(ev.detail!==0||this.rolling||this.panel||this.dice.some(v=>v!=null))return;
-    if(action==='value')this.openPanel('life',index);else this.game.changeLife(index,action==='minus'?-1:1);
+    if(action==='value')this.openPanel('life',index);else this.withFeedback(()=>this.game.changeLife(index,action==='minus'?-1:1));
   }
   modalTouchCancel(){this.modalTouch=undefined;}
   modalTouchStart(ev:TouchEvent){
@@ -180,16 +185,17 @@ export class LifeCounter implements OnDestroy {
     if(start.target instanceof HTMLButtonElement&&!start.target.disabled){ev.preventDefault();start.target.click();}
     else if(start.target instanceof HTMLInputElement&&start.target.type==='number')start.target.focus();
   }
-  applyLife(){if(Number.isSafeInteger(this.lifeValue)&&Math.abs(this.lifeValue)<=9999){this.game.setLife(this.selected,this.lifeValue);this.closePanel();}}
-  damage(key:string,sign:number){if(Number.isSafeInteger(this.damageAmount)&&this.damageAmount>0&&this.damageAmount<=9999)this.game.changeCommanderDamage(this.selected,key,sign*this.damageAmount);}
-  attributeDamage(key:string){this.game.attributeCommanderDamage(this.selected,key,this.damageAmount);}
+  applyLife(){if(Number.isSafeInteger(this.lifeValue)&&Math.abs(this.lifeValue)<=9999){this.withFeedback(()=>this.game.setLife(this.selected,this.lifeValue));this.closePanel();}}
+  damage(key:string,sign:number){if(Number.isSafeInteger(this.damageAmount)&&this.damageAmount>0&&this.damageAmount<=9999)this.withFeedback(()=>this.game.changeCommanderDamage(this.selected,key,sign*this.damageAmount),30);}
+  attributeDamage(key:string){this.withFeedback(()=>this.game.attributeCommanderDamage(this.selected,key,this.damageAmount),30);}
   newGame() {
     if(this.game.players().some(p=>p.life!==this.game.startingLife()||Object.keys(p.damage).length)&&!confirm('Iniziare una nuova partita? Punti vita e danni Commander saranno riportati ai valori iniziali.'))return;
-    this.game.newGame(this.count,this.startingLife);this.dice=[];this.winners=[];this.closePanel();
+    this.withFeedback(()=>this.game.newGame(this.count,this.startingLife),35);this.dice=[];this.winners=[];this.closePanel();
   }
-  undo() {this.game.undo();this.count=this.game.count();this.startingLife=this.game.startingLife();this.selected=Math.min(this.selected,this.game.count()-1);this.syncManualCommanders();}
+  undo() {this.withFeedback(()=>this.game.undo());this.count=this.game.count();this.startingLife=this.game.startingLife();this.selected=Math.min(this.selected,this.game.count()-1);this.syncManualCommanders();}
   roll(tiesOnly=false){
     if(this.rolling)return;
+    this.device.feedback(25);
     const indices=tiesOnly&&this.winners.length>1?this.winners:[...this.game.players().keys()];
     this.dice=this.game.players().map(()=>null);
     this.rollingSeats=indices;this.closePanel();this.rolling=true;this.winners=[];

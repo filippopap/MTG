@@ -153,6 +153,29 @@ def main():
                 page.evaluate("window.originalPractice = document.querySelector('studio-practice')")
                 hand_count = page.locator("studio-practice .hand .piece").count()
                 assert hand_count > 0, hand_count
+                # The hand fits without horizontal scrolling, including the expanded layout.
+                hand = page.locator("studio-practice .hand")
+                for width, height in [(320,640),(390,844),(568,320),(768,1024),(1440,920)]:
+                    page.set_viewport_size({"width":width,"height":height})
+                    assert hand.evaluate("""el => {
+                        const lane=el.querySelector('.lane-cards'), box=lane.getBoundingClientRect();
+                        const cards=[...lane.querySelectorAll('.piece')].map(p=>p.getBoundingClientRect());
+                        return cards.every((p,i)=>p.left>=box.left-1&&p.right<=box.right+1&&(!i||p.left>cards[i-1].left))
+                            && lane.scrollWidth<=lane.clientWidth+1;
+                    }"""), (width, height)
+                hand.locator(".piece-art").first.click(position={"x":5,"y":15})
+                page.get_by_role("button", name="Dettagli e ruling", exact=True).click()
+                details = page.locator(".studio-dialog:visible studio-details")
+                expect(details.locator(".detail-navigation span")).to_have_text(f"1 / {hand_count}")
+                if hand_count > 1:
+                    details.get_by_role("button", name="Carta successiva").click()
+                    expect(details.locator(".detail-navigation span")).to_have_text(f"2 / {hand_count}")
+                    details.get_by_role("button", name="Carta precedente").click()
+                    expect(details.locator(".detail-navigation span")).to_have_text(f"1 / {hand_count}")
+                page.get_by_role("dialog").get_by_role("button", name="Chiudi", exact=True).click()
+                hand.get_by_role("button", name="Sfoglia mano").click()
+                expect(details.locator(".detail-navigation span")).to_have_text(f"1 / {hand_count}")
+                page.get_by_role("dialog").get_by_role("button", name="Chiudi", exact=True).click()
                 page.get_by_role("button", name="Collezione", exact=True).click()
                 expect(page).to_have_url(url + "/collection")
                 expect(page.get_by_role("heading", name="Collezione", exact=True)).to_be_visible()

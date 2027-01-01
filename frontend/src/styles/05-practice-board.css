@@ -127,3 +127,17 @@ studio-practice[hidden]{display:none!important}
 .touch-drag-preview studio-art{height:100%;width:100%}.touch-drag-source{opacity:.45}
 .deck-history{display:grid;gap:6px}
 
+
+/* Keep every hand card in view; overlap only as much as available space requires.
+   A fixed left-to-right paint order keeps the exposed edge of each card tappable. */
+.hand{container-type:inline-size}
+.expanded .hand{container-type:size}
+.hand .lane-cards{
+  --hand-space:max(0px,calc(100cqw - 16px));
+  --hand-card-width:min(var(--card-width),var(--hand-space),max(52px,calc(var(--hand-space) - max(0,var(--hand-count) - 1)*24px)));
+  --hand-step:min(calc(var(--hand-card-width) + 6px),calc((var(--hand-space) - var(--hand-card-width))/max(1,var(--hand-count) - 1)));
+  gap:0;padding-inline:8px;overflow-x:hidden;scrollbar-width:none
+}
+.hand .lane-cards>.piece{width:var(--hand-card-width);max-width:var(--hand-card-width);flex:0 0 var(--hand-card-width);isolation:isolate;z-index:0;background:#17242f}
+.hand .lane-cards>.piece+.piece{margin-inline-start:calc(var(--hand-step) - var(--hand-card-width))}
+.hand .piece:not(:last-child) .selection-chip{left:2px;right:auto;max-width:max(12px,calc(var(--hand-step) - 4px));overflow:hidden;padding:3px 1px;white-space:nowrap}

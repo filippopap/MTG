@@ -64,7 +64,7 @@
               class="btn btn-secondary"
               [disabled]="pending"
               (click)="randomLibrary(true)"
-              title="Metti le carte selezionate in fondo in ordine casuale">Fondo random</button><button class="btn btn-secondary" (click)="selected=[]" aria-label="Deseleziona tutte">×</button></div>}@if(selectedPiece;as p){@if(handSelection.length<=1){<div class="selected-card-panel"><div class="selected-thumbnail"><studio-art [card]="p.card" [pieceUid]="p.uid" [face]="faces[p.uid]||0"></studio-art></div><div class="selected-card-info" [attr.title]="p.card.name+' · '+zone(p)+' · '+p.card.type"><strong>{{p.card.name}}</strong><small>{{zone(p)}} · {{p.card.type}}</small></div><button class="btn btn-sm btn-secondary" (click)="publicDetail(p)">Dettagli e ruling</button><button class="btn btn-sm btn-secondary" (click)="cardMenu($event,p)">Azioni ⋯</button>@if(g.options.show_actions&&g.turn){@if(zone(p)==='Campo'){<button class="btn btn-sm btn-secondary" (click)="act('tap',{uid:p.uid})">TAP / STAP</button>}@else if(zone(p)==='Mano'||zone(p)==='Comando'){<button class="btn btn-sm btn-primary" (click)="quick(p)">Gioca</button>}}<button class="btn btn-sm btn-secondary" (click)="selected=[]" aria-label="Deseleziona carta">×</button></div>}}</div><div class="zoom-tools"><button class="btn btn-secondary" (click)="changeFieldWidth(-10)" aria-label="Riduci carte campo">−</button><button class="btn btn-secondary" (click)="fieldSizeDialog()">Campo: {{battlefieldWidth||'Auto'}} @if(battlefieldWidth){px}</button><button class="btn btn-secondary" (click)="changeFieldWidth(10)" aria-label="Ingrandisci carte campo">+</button><button
+              title="Metti le carte selezionate in fondo in ordine casuale">Fondo random</button><button class="btn btn-secondary" (click)="selected=[]" aria-label="Deseleziona tutte">×</button></div>}@if(selectedPiece;as p){@if(handSelection.length<=1){<div class="selected-card-panel"><div class="selected-thumbnail"><studio-art [card]="p.card" [pieceUid]="p.uid" [face]="faces[p.uid]||0"></studio-art></div><div class="selected-card-info" [attr.title]="p.card.name+' · '+zone(p)+' · '+p.card.type"><strong>{{p.card.name}}</strong><small>{{zone(p)}} · {{p.card.type}}</small></div><button class="btn btn-sm btn-secondary" (click)="publicDetail(p)">Dettagli e ruling</button><button class="btn btn-sm btn-secondary" (click)="cardMenu($event,p)">Azioni ⋯</button>@if(g.options.show_actions&&g.turn){@if(zone(p)==='Campo'){<button class="btn btn-sm btn-secondary" (click)="act('tap',{uid:p.uid})">TAP / STAP</button>}@else if(zone(p)==='Mano'||zone(p)==='Comando'){<button class="btn btn-sm btn-primary" (click)="quick(p)">Gioca</button>}}<button class="btn btn-sm btn-secondary" (click)="selected=[]" aria-label="Deseleziona carta">×</button></div>}}</div><div class="zoom-tools">@if(ui.expanded()&&g.zones.Mano.length){<button class="btn btn-secondary" (click)="publicDetail(g.zones.Mano[0],g.zones.Mano)">Sfoglia mano</button>}<button class="btn btn-secondary" (click)="changeFieldWidth(-10)" aria-label="Riduci carte campo">−</button><button class="btn btn-secondary" (click)="fieldSizeDialog()">Campo: {{battlefieldWidth||'Auto'}} @if(battlefieldWidth){px}</button><button class="btn btn-secondary" (click)="changeFieldWidth(10)" aria-label="Ingrandisci carte campo">+</button><button
               class="btn btn-secondary"
               (click)="act('options',{options:{show_card_names:!g.options.show_card_names}})"
               [attr.aria-pressed]="g.options.show_card_names">Nomi: {{g.options.show_card_names?'Sì':'No'}}</button><button class="btn btn-secondary" (click)="shortcuts()">Tasti</button>@if(!ui.expanded()){<span class="small text-secondary">{{zoom===0?'Auto':zoom+' px'}}</span><button class="btn btn-secondary" (click)="changeZoom(-1)">−</button><button class="btn btn-secondary" (click)="changeZoom(1)">+</button><button class="btn btn-secondary" (click)="zoom=0;saveDisplay()">Adatta</button>}<button class="btn btn-secondary" (click)="options()">Opzioni</button>@if(!ui.expanded()){<button class="btn btn-primary expand-toggle" (click)="toggleExpanded()">Estendi schermo</button>}</div></div>
@@ -138,6 +138,7 @@
  </section>
  <section
             class="battle-lane hand"
+            [style.--hand-count]="g.zones.Mano.length"
             data-drop-zone="Mano"
             (dragover)="allowDrop($event)"
             (drop)="drop($event,'Mano')"><ng-container *ngTemplateOutlet="laneTpl;context:{$implicit:'Mano',items:g.zones.Mano}"></ng-container></section>
@@ -151,9 +152,9 @@
             (click)="publicMenu($event,publicOwner,p,publicZoneName)"
             studioContext
             studioHold
-            (holdAction)="publicDetail(p)"
+            (holdAction)="publicDetail(p,publicItems)"
             (contextAction)="publicMenu($event,publicOwner,p,publicZoneName)"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art><span>{{p.card.name}}</span></button>}@empty{<p>Zona vuota.</p>}</div></ng-template>
- <ng-template #laneTpl let-name let-items="items"><div class="lane-head"><strong>{{name}}</strong><span>{{items.length}}</span></div><div class="lane-cards">@for(p of items;track p.uid){<div
+ <ng-template #laneTpl let-name let-items="items"><div class="lane-head"><strong>{{name}}</strong>@if(!ui.expanded()&&name==='Mano'&&items.length){<button class="btn btn-secondary" (click)="publicDetail(items[0],items)">Sfoglia mano</button>}<span>{{items.length}}</span></div><div class="lane-cards">@for(p of items;track p.uid){<div
             class="piece"
             [attr.data-drag-uid]="p.uid"
             [class.selected]="selected.includes(p.uid)"
@@ -164,8 +165,8 @@
               class="piece-art art-button"
               studioContext
               studioHold
-              (holdAction)="publicDetail(p)"
-              (contextAction)="cardMenu($event,p)"
+              (holdAction)="publicDetail(p,items)"
+              (contextAction)="cardMenu($event,p,items)"
               (click)="select(p,$event)"
               (dblclick)="$event.ctrlKey?null:quick(p)"
               [attr.aria-label]="p.card.name">
@@ -182,9 +183,9 @@
               class="art-button"
               studioContext
               studioHold
-              (holdAction)="publicDetail(p)"
-              (click)="cardMenu($event,p)"
-              (contextAction)="cardMenu($event,p)"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art></button></div>}</div></ng-template>
+              (holdAction)="publicDetail(p,filteredBrowse)"
+              (click)="cardMenu($event,p,filteredBrowse)"
+              (contextAction)="cardMenu($event,p,filteredBrowse)"><studio-art [card]="p.card" [pieceUid]="p.uid"></studio-art></button></div>}</div></ng-template>
  <ng-template #diceTpl><h3>{{game.last_roll||'Scegli un dado'}}</h3><div class="toolbar">@for(s of sides;track s){<button class="btn btn-secondary" (click)="act('roll',{sides:s})">{{s===2?'Testa / Croce':'D'+s}}</button>}</div><div class="toolbar"><label>Facce personalizzate<input type="number" class="form-control" min="2" max="1000000" [(ngModel)]="customSides"></label><button class="btn btn-primary" (click)="act('roll',{sides:customSides})">Lancia</button></div></ng-template>
  <ng-template #tokensTpl><p class="text-secondary">Pedine riconosciute nella carta</p>@for(s of tokenSpecs;track $index){<div class="panel toolbar"><div class="grow"><strong>{{s.name}} {{s.pt}}</strong><small class="d-block">{{s.type}}</small></div><button class="btn btn-primary" (click)="related(s,$index)">Crea</button></div>}@if(!tokenSpecs.length){<p>Nessuna pedina riconosciuta.</p><button class="btn btn-secondary" (click)="token()">Crea manualmente</button>}</ng-template>
  }@else{<div class="page-heading"><h1>Tavolo di prova</h1><button class="btn btn-primary" [disabled]="pending" (click)="showSaves()">Partite salvate</button></div><div class="panel"><h3>Scegli il mazzo da provare</h3><div class="zone-tabs">@if(ui.auth()){<button [class.active]="choice==='personal'" (click)="choice='personal'">I miei mazzi</button>}<button [class.active]="choice==='public'" (click)="choice='public'">Mazzi pubblici</button><button [class.active]="choice==='common'" (click)="choice='common'">Mazzi Community</button><button [class.active]="choice==='typical'" (click)="choice='typical'">Mazzi tipici</button></div>

@@ -140,7 +140,7 @@ export class Practice implements OnInit, OnDestroy {
         throw Error('Indica 0 oppure un valore da 40 a 340.'); this.battlefieldWidth = v.width; this.saveDisplay(); this.ui.close(); }, 'Applica'); }
     changeFieldWidth(delta: number) { this.battlefieldWidth = Math.max(40, Math.min(340, (this.battlefieldWidth || 145) + delta)); this.saveDisplay(); }
     shortcuts() { this.ui.open('Scorciatoie da tastiera', this.shortcutsTpl); }
-    publicMenu(e: any, o: any, p: any, z: string) { const items: MenuItem[] = [{ label: 'Visualizza carta e ruling', run: () => this.publicDetail(p) }]; if (this.game.turn) {
+    publicMenu(e: any, o: any, p: any, z: string) { const items: MenuItem[] = [{ label: 'Visualizza carta e ruling', run: () => this.publicDetail(p, o.zones[z] || []) }]; if (this.game.turn) {
         if (z === 'Campo')
             items.push(...this.controlItems(p, +o.id.slice(1)), ...this.attachmentMenu(p), { label: 'TAP / STAP', run: () => this.act('opponent_tap', { uid: p.uid }) }, this.counterMenu(p, true), { label: 'Distruggi (cimitero)', run: () => this.act('opponent_move', { uid: p.uid, target: 'Cimitero' }) }, { label: 'Raggruppa con…', run: () => this.groupWith(p, o.zones.Campo) }, ...this.separationItems(p, o.zones.Campo));
         items.push({ label: 'Esilia', run: () => this.act('opponent_move', { uid: p.uid, target: 'Esilio' }) }, { label: 'Rimanda in mano', run: () => this.act('opponent_move', { uid: p.uid, target: 'Mano' }) }, this.libraryItems(p, true, o), { label: 'Crea pedina copia…', run: () => this.copyToken(p) });
@@ -160,8 +160,15 @@ export class Practice implements OnInit, OnDestroy {
             this.act('take_control', { uid, ...grid });
         return;
     } this.act(['Mano', 'Comando'].includes(this.zone(p)) ? 'play' : 'move', { uid, target: 'Campo', ...grid, auto_stack: false }); }
-    publicDetail(p: any) { if (!p)
-        return; this.ui.detail({ card: p.card, token: p.token, uid: p.uid }, [{ card: p.card, token: p.token, uid: p.uid }]); }
+    publicDetail(p: any, visible?: any[]) {
+        if (!p) return;
+        const own = Object.values(this.game?.zones || {}) as any[][];
+        const others = (this.game?.opponents || []).flatMap((o: any) =>
+            ['Campo', 'Comando', 'Cimitero', 'Esilio'].map(z => o.zones[z] || []));
+        const rows = visible ?? [...own, ...others].find(list => list.some(q => q.uid === p.uid));
+        const detail = (q: any) => ({ card: q.card, token: q.token, uid: q.uid });
+        this.ui.detail(detail(p), (rows?.some(q => q.uid === p.uid) ? rows : [p]).map(detail));
+    }
     publicZone(o: any, z: string) { this.publicOwner = o; this.publicZoneName = z; this.publicItems = o.zones[z] || []; this.ui.open(o.label + " · " + z, this.publicTpl); }
     get choices() { return this.ui.deckList().filter(d => this.choice === 'common' ? !!d.community : this.choice === 'public' ? !!d.public : !!d.personal); }
     private host = inject(ElementRef<HTMLElement>).nativeElement;
@@ -374,8 +381,8 @@ export class Practice implements OnInit, OnDestroy {
     else if (this.zone(p) === 'Campo')
         this.act('tap', { uid: p.uid }); }
     refreshCatalog() { return this.ui.refreshCards(Object.values(this.game?.zones || {}).flat() as any[]); }
-    cardItems(p: any): MenuItem[] {
-        const z = this.zone(p), uid = p.uid, items: MenuItem[] = [{ label: 'Visualizza carta e ruling', run: () => this.ui.detail({ card: p.card, token: p.token, uid: p.uid }, (this.game.zones[z] || []).map(x => ({ card: x.card, token: x.token, uid: x.uid }))) }];
+    cardItems(p: any, visible?: any[]): MenuItem[] {
+        const z = this.zone(p), uid = p.uid, items: MenuItem[] = [{ label: 'Visualizza carta e ruling', run: () => this.publicDetail(p, visible) }];
         if ((p.card.images?.length || 0) > 1)
             items.push({ label: 'Altra faccia', run: () => this.faces = { ...this.faces, [uid]: ((this.faces[uid] || 0) + 1) % p.card.images.length } });
         items.push(...this.ui.cardLinks({ card: p.card, token: p.token }));
@@ -396,8 +403,8 @@ export class Practice implements OnInit, OnDestroy {
             items.push({ label: 'Ricarica immagine', run: () => this.act('retry_token', { uid }) });
         return items;
     }
-    cardMenu(e: any, p: any) { if (!this.selected.includes(p.uid))
-        this.selected = [p.uid]; this.ui.context(e, p.card.name + (this.isStolen(p) ? ' · Prop. ' + this.ownerLabel(p.owner_index) : ''), this.cardItems(p)); }
+    cardMenu(e: any, p: any, visible?: any[]) { if (!this.selected.includes(p.uid))
+        this.selected = [p.uid]; this.ui.context(e, p.card.name + (this.isStolen(p) ? ' · Prop. ' + this.ownerLabel(p.owner_index) : ''), this.cardItems(p, visible)); }
     libraryMenu(e: any) { this.ui.context(e, 'Biblioteca · ' + this.game.library, [{ label: 'Pesca', run: () => this.act('draw') }, { label: 'Pesca N', run: () => this.number('draw', 'Pesca') }, { label: 'Macina', run: () => this.act('mill') }, { label: 'Macina N', run: () => this.number('mill', 'Macina') }, { label: 'Mescola', run: () => this.act('shuffle') }, { label: 'Apri zona', run: () => this.browse('Biblioteca') }]); }
     pileMenu(e: any, z: string) { const p = this.game.zones[z].at(-1); this.ui.context(e, z, [{ label: 'Apri zona', run: () => this.browse(z) }, ...(p ? this.cardItems(p) : [])]); }
     browse(z: string) { this.ui.run(async () => { this.browseZone = z; this.browseItems = await this.ui.api('/practice/zone' + params({ zone: z })); this.browseQ = ''; this.ui.open(z + ' · consulta carte', this.browseTpl); }); }
