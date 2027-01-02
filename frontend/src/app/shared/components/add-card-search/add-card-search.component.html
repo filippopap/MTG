@@ -1,7 +1,14 @@
 <form class="editor-add-search toolbar m-0" (ngSubmit)="search()">
-  <input class="form-control grow" name="query" [(ngModel)]="query" [disabled]="disabled" aria-label="Aggiungi carta" placeholder="Aggiungi carta · nome o filtro Scryfall">
+  <div class="add-search-input grow" (keydown.escape)="dismiss()" (focusout)="!$any($event.currentTarget).contains($event.relatedTarget)&&dismiss()">
+    <input class="form-control" name="query" [ngModel]="query" (ngModelChange)="updateQuery($event)" [disabled]="disabled" aria-label="Aggiungi carta" placeholder="Aggiungi carta · nome o filtro Scryfall" autocomplete="off">
+    @if(suggesting||suggestions.length||suggestionNote){<div class="add-suggestions" aria-label="Risultati rapidi">
+      @if(suggesting){<small role="status">Ricerca nel catalogo…</small>}
+      @for(e of suggestions;track e.card.id){<div class="add-suggestion"><button type="button" class="btn btn-sm btn-primary" [disabled]="adding" [attr.aria-label]="'Aggiungi '+e.card.name+' al Main'" (click)="addQuick(e)">+</button><button type="button" class="suggestion-name" (click)="ui.detail(e);dismiss()">{{e.card.name}} <small>{{e.card.type}}</small></button><small>{{presence(e)}}</small></div>}
+      @if(suggestionNote){<small role="status">{{suggestionNote}}</small>}
+    </div>}
+  </div>
   <button class="btn btn-primary" aria-label="Cerca carte da aggiungere" [disabled]="disabled||!query.trim()">Cerca</button>
-  <button type="button" class="btn btn-secondary" [disabled]="disabled" (click)="ui.open('Ricerca avanzata carte',advancedTpl)">Ricerca avanzata</button>
+  <button type="button" class="btn btn-secondary" [disabled]="disabled" (click)="dismiss();ui.open('Ricerca avanzata carte',advancedTpl)">Ricerca avanzata</button>
 </form>
 <ng-template #searchTpl let-request><studio-search [mode]="mode" [zone]="zone" [initialRequest]="request" (saved)="saved.emit()"></studio-search></ng-template>
 <ng-template #advancedTpl><studio-advanced-card-search [query]="query" (apply)="open($event,true)"></studio-advanced-card-search></ng-template>

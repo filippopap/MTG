@@ -44,6 +44,8 @@ class WebTests(unittest.TestCase):
         filtered=self.client.get("/api/decks",params={"personal_stats":True,"stats_excluded":str(a)}).get_json()
         self.assertEqual(full["unique"],2)
         self.assertEqual(filtered["statistics"]["unique"],1)
+        self.assertEqual(full["math"]["decks"],2)
+        self.assertEqual(filtered["statistics"]["math"]["decks"],1)
         self.assertIn(a,[d["id"] for d in filtered["decks"]])
         other=self.app.test_client();headers={"X-MTG-Request":"1"}
         self.assertEqual(other.post("/api/register",headers=headers,json={"username":"other-filters","password":"long password 123"}).status_code,201)
@@ -904,6 +906,21 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("PUT",base+"/entries",{"card_id":"g","quantity":0}).status_code,200)
         res=self.client.get("/api/search",params={"deck_id":did,"online":False,"q":"t:creature"}).get_json()
         self.assertEqual([x["card"]["id"] for x in res["cards"]],["g"])
+    def test_search_existing_and_suggestions_preserve_copy_limits(self):
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Search existing","format":"Commander"}).get_json()["id"]
+        self.db.add_many(did,[("cmd","Comandante",1),("g","Mazzo",1)])
+        query={"deck_id":did,"q":"Green","online":False}
+        self.assertEqual(self.client.get("/api/search",params=query).get_json()["cards"],[])
+        result=self.client.get("/api/search",params={**query,"include_existing":True}).get_json()
+        self.assertEqual([x["card"]["id"] for x in result["cards"]],["g"])
+        suggest=self.client.get("/api/search",params={**query,"include_existing":True,"suggest":True}).get_json()
+        self.assertEqual([x["card"]["id"] for x in suggest["cards"]],["g"])
+        self.assertIsNone(suggest["next"])
+        self.assertEqual(self.req("PUT",f"/api/decks/{did}/entries",{"card_id":"g","zone":"Mazzo","quantity":2}).status_code,400)
+        self.api.search.return_value=([self.green],None)
+        self.assertEqual([x["card"]["id"] for x in self.client.get("/api/search",params={**query,"online":True,"include_existing":True}).get_json()["cards"]],["g"])
+
     def test_collection_and_import(self):
         self.login()
         self.assertEqual(self.req("POST","/api/collection",{"card_id":"g","quantity":2}).status_code,200)

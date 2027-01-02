@@ -87,3 +87,11 @@ studio-add-card-search{display:block;flex:1 1 420px;min-width:0}
 .deck-tools-menu .deck-tools-panel{right:0;left:auto;display:grid;gap:5px;width:min(220px,85vw)}
 .deck-tools-panel .btn{text-align:left;white-space:normal}
 @media(max-width:1200px){.deck-tools-menu[open]{flex-basis:100%}.deck-tools-menu .deck-tools-panel{position:static;width:100%;margin-top:5px;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.add-search-input{position:relative;min-width:0}
+.add-suggestions{position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:300;border:1px solid var(--line);border-radius:5px;background:var(--panel);box-shadow:0 6px 16px #0008;max-height:300px;overflow:auto;padding:5px}
+.add-suggestions>small{display:block;padding:7px;color:var(--muted)}
+.add-suggestion{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:4px}
+.add-suggestion:last-child{border:0}.suggestion-name{border:0;background:none;color:var(--ink);text-align:left;flex:1;min-width:0;padding:3px;overflow-wrap:anywhere}
+.suggestion-name small{display:block;color:var(--muted);font-size:10px}.add-suggestion>small{color:var(--accent);font-size:11px;text-align:right}
+@media(max-width:899px){.editor-add-search .add-search-input{flex:1 1 100%}}

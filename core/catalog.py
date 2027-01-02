@@ -132,7 +132,7 @@ class DB:
         if not rows:rows=self.rows("SELECT c.data FROM aliases a JOIN cards c ON c.id=a.card_id WHERE a.key=?",(norm(name),))
         return json.loads(rows[0]["data"]) if len(rows)==1 else None
     def catalog_count(self):return self.rows("SELECT COUNT(*) AS n FROM cards")[0]["n"]
-    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None,collection_scope=None,advanced=False,order="name",direction="asc"):
+    def offline(self,q,offset=0,collection_only=False,predicate=None,legal_format=None,color_identity=None,collection_scope=None,advanced=False,order="name",direction="asc",limit=100):
         # A deliberately limited local syntax; full syntax is delegated to Scryfall.
         tokens=[] if advanced else re.findall(r'(?:[^\s"]|"[^"]*")+',q)
         if advanced:
@@ -197,10 +197,10 @@ class DB:
                     if not predicate(card):continue
                     if skipped<offset:skipped+=1;continue
                     cards.append(card)
-                    if len(cards)==101:break
-            return cards[:100],offset+100 if len(cards)>100 else None
-        rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY {ordering} LIMIT 101 OFFSET ?",(*args,offset))
-        return [json.loads(r["data"]) for r in rows[:100]],offset+100 if len(rows)>100 else None
+                    if len(cards)>limit:break
+            return cards[:limit],offset+limit if len(cards)>limit else None
+        rows=self.rows(f"SELECT data FROM cards WHERE {where} ORDER BY {ordering} LIMIT ? OFFSET ?",(*args,limit+1,offset))
+        return [json.loads(r["data"]) for r in rows[:limit]],offset+limit if len(rows)>limit else None
     def add_many(self,deck,entries):
         with self.connect() as c:
             c.executemany("""INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(deck_id,card_id,zone) DO UPDATE SET qty=qty+excluded.qty""",[(deck,card,zone,qty) for card,zone,qty in entries])

@@ -20,6 +20,12 @@ export class LayoutDialog implements OnInit {
     prefs: any = {};
     visible: Record<string, boolean> = {};
     get allColumns() { return this.typical ? ['Zona', ...COLUMNS] : COLUMNS.map(c => c === 'Possedute' ? 'In collezione' : c); }
+    columnViews(c:string):string {
+        if(c==='Nome'||c==='In collezione')return '';
+        const detailed='Elenco dettagliato, Griglia dettagliata';
+        if(['#0','Q.tà','Possedute','Cardmarket €'].includes(c))return 'solo per ['+detailed+', Elenco compatto]';
+        return 'solo per ['+detailed+']';
+    }
     ngOnInit() { this.prefs = { ...this.layout }; for (const c of this.allColumns)
         this.visible[c] = c === 'Nome' || this.columns.includes(c); }
     save() { this.ui.run(async () => { await this.ui.api(this.typical ? '/typical/layout' : '/layout', 'PUT', { ...this.prefs, columns: this.allColumns.filter(c => this.visible[c]) }); this.ui.close(); this.saved.emit(); }); }

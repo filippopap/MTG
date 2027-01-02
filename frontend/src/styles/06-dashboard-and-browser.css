@@ -66,3 +66,19 @@
 .stats-deck-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:7px;max-height:300px;overflow:auto;padding:8px 0}
 .stats-deck-checks label{overflow-wrap:anywhere;display:flex;align-items:center;gap:5px}
 .stats-deck-checks input{flex-shrink:0}
+
+.deck-color-slot{display:flex;align-items:center;min-width:0;width:105px;flex:0 0 105px;justify-content:flex-start}.deck-color-slot .mana{flex-wrap:nowrap}
+.deck-legality-slot{min-width:0}.compact-external:empty{display:none}
+@media(min-width:1200px){
+.compact-deck-row{display:grid;grid-template-columns:minmax(150px,1fr) 78px 105px 65px 80px minmax(240px,1.3fr) 130px 82px 34px;gap:7px}
+.compact-deck-name{min-width:0;display:block}.compact-deck-rating{white-space:normal;min-width:0;text-align:left}.compact-deck-cards{text-align:right}
+.compact-external:not(:empty){grid-column:1/-1;grid-row:2}.compact-deck-row .visibility-pill{grid-column:8;grid-row:1}.compact-deck-row .action-dots{grid-column:9;grid-row:1}
+.personal-deck-list .deck-item{display:grid;grid-template-columns:minmax(180px,1.4fr) 145px minmax(240px,1.7fr) minmax(210px,1fr) 118px;align-items:center;gap:8px}
+.personal-deck-list .deck-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.personal-deck-list .deck-actions .btn{white-space:normal;padding:5px}.personal-deck-list .deck-local-assessment{display:grid;grid-template-columns:105px minmax(0,1fr);padding:4px;gap:5px}.personal-deck-list .deck-visibility-row{flex-direction:column;align-items:stretch}
+}
+@media(max-width:1199px){.compact-deck-row{flex-wrap:wrap}.compact-deck-name{flex:1 1 100%;white-space:normal}.compact-deck-rating{white-space:normal;text-align:left;flex:1 1 230px}.compact-deck-row .action-dots{margin-left:auto}.personal-deck-list .deck-item{flex-wrap:wrap}.personal-deck-list .deck-local-assessment{flex:1 1 100%}}
+@media(max-width:1199px){
+.compact-deck-row{display:grid;grid-template-columns:78px 105px minmax(0,1fr) minmax(0,1fr);gap:5px}
+.compact-deck-name{grid-column:1/-1}.compact-deck-rating{grid-column:1/-1}.compact-external{grid-column:1/-1}.deck-legality-slot{grid-column:1/3;min-width:0}.compact-deck-row .visibility-pill{grid-column:3;justify-self:end}.compact-deck-row .action-dots{grid-column:4;justify-self:end}.compact-deck-cards{text-align:right}.compact-deck-price{min-width:0}
+}
+@media(max-width:350px){.compact-deck-row{grid-template-columns:62px 92px minmax(0,1fr) minmax(0,1fr)}.deck-color-slot{width:92px}.deck-color-slot .mana{gap:1px}}

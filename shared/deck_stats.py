@@ -1,6 +1,7 @@
 """Deck-local statistics plus cache-first EDHREC comparison, without invented data."""
 from __future__ import annotations
 from collections import Counter
+from core.deck_math import deck_math
 from services.deck_power import land_back,evaluate
 import math,re,time,webbrowser,urllib.parse
 from shared.card_display import enrich_cards,market_total,price_text
@@ -38,7 +39,7 @@ def deck_metrics(entries,owned,scope="Deck"):
         quantities[card["id"]]+=q;names[card["id"]]=card["name"]
     missing=[(names[i],n-owned.get(i,0)) for i,n in quantities.items() if n>owned.get(i,0)]
     total=sum(quantities.values());covered=total-sum(q for _,q in missing)
-    return dict(total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,role_tags=role_tags,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in dict.fromkeys([*LABELS,*(zz for _,zz,_ in entries)])}))
+    return dict(math=deck_math(entries),total=total,distinct=len(quantities),lands=lands,mdfc_lands=mdfc_lands,avg=mv_sum/nonland if nonland else 0,nonland=nonland,curve=curve,role_tags=role_tags,types=types,pips=pips,color_ids=color_ids,rarities=rarities,covered=covered,missing=sorted(missing),zones=Counter({z:sum(q for _,zz,q in entries if z==zz) for z in dict.fromkeys([*LABELS,*(zz for _,zz,_ in entries)])}))
 
 def integer(x):
     try:return int(x)

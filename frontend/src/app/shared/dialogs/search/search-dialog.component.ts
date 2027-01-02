@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { VIEWS } from '@core/config/studio.constants';
+import { VIEWS, ZONES } from '@core/config/studio.constants';
 import { Studio } from '@core/services/studio.service';
 import { CardSearchRequest } from '@shared/utils/card-search-query';
 import { AdvancedCardSearch } from '@shared/components/advanced-card-search/advanced-card-search.component';
@@ -35,11 +35,20 @@ export class SearchDialog {
     next: number | null = null;
     pending = false;
     seq = 0;
+    get quickAdd(){return this.mode==='deck'&&this.zone!=='Comandante'&&!!this.ui.deck()?.editable;}
+    get presence():Record<string,string>{
+        const result:Record<string,string>={};
+        if(this.mode==='deck')for(const e of this.ui.deck()?.entries||[]){
+            const label=((ZONES as Record<string,string>)[e.zone]||e.zone)+' ×'+e.quantity;
+            result[e.card.id]=[result[e.card.id],label].filter(Boolean).join(' · ');
+        }
+        return result;
+    }
     search(append = false) { const seq = ++this.seq; this.pending = true; this.status = this.ui.auth() ? 'Caricamento carte…' : 'Caricamento carte da Scryfall…'; if (!append) {
         this.rows = [];
         this.selected = null;
     } this.ui.run(async () => { try {
-        const r = await this.ui.api('/search' + params({ q: this.query, order:this.order, direction:this.direction, advanced:true, online: this.online, owned: this.owned, page: append ? this.next : 0, ...(this.mode === 'deck' ? { deck_id: this.ui.deck().id, zone: this.zone } : {}) }));
+        const r = await this.ui.api('/search' + params({ q: this.query, order:this.order, direction:this.direction, advanced:true, online: this.online, owned: this.owned, page: append ? this.next : 0, ...(this.mode === 'deck' ? { deck_id: this.ui.deck().id, zone: this.zone, include_existing:true } : {}) }));
         if (seq !== this.seq)
             return;
         this.rows = [...this.rows, ...r.cards];
@@ -54,14 +63,14 @@ export class SearchDialog {
         if (seq === this.seq)
             this.pending = false;
     } }); }
-    add(e: any) { this.ui.run(async () => { if (!Number.isInteger(this.qty) || this.qty < 1)
+    add(e: any, quick=false) { if(this.pending)return; const qty=quick?1:this.qty,zone=quick?'Mazzo':this.zone; this.ui.run(async () => { if (!Number.isInteger(qty) || qty < 1)
         throw Error('Quantità non valida'); this.pending = true; try {
         if (this.mode === 'deck') {
-            const d = this.ui.deck(), old = d.entries.find(x => x.zone === this.zone && x.card.id === e.card.id)?.quantity || 0;
-            this.ui.deck.set(await this.ui.api('/decks/' + d.id + '/entries', 'PUT', { card_id: e.card.id, zone: this.zone, quantity: old + this.qty, collection_only: this.owned }));
+            const d = this.ui.deck(), old = d.entries.find(x => x.zone === zone && x.card.id === e.card.id)?.quantity || 0;
+            this.ui.deck.set(await this.ui.api('/decks/' + d.id + '/entries', 'PUT', { card_id: e.card.id, zone, quantity: old + qty, collection_only: this.owned }));
         }
         else
-            await this.ui.api('/collection', 'POST', { card_id: e.card.id, quantity: this.qty });
+            await this.ui.api('/collection', 'POST', { card_id: e.card.id, quantity: qty });
         this.saved.emit();
         this.ui.toast('Carta aggiunta');
     }

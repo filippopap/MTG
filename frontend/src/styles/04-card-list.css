@@ -66,3 +66,7 @@
 
 .compact-card-row .mana{max-width:48%;justify-content:flex-end;flex-shrink:0}
 
+
+.search-quick-overlay{position:absolute;top:4px;left:4px;z-index:2}.search-quick-add{min-width:30px;min-height:30px;font-size:18px;line-height:1;padding:3px 7px;flex-shrink:0;opacity:1}
+.search-presence-overlay{position:absolute;right:4px;top:40%;max-width:85%;color:#e2fff0;background:#112b25ee;border:1px solid #68b49f;border-radius:4px;padding:4px 5px;text-align:right;font-size:11px;overflow-wrap:anywhere;pointer-events:none}
+.search-presence-inline{color:var(--accent);white-space:normal;max-width:95px}

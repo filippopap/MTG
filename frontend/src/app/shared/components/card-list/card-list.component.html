@@ -2,7 +2,7 @@
  @if(!compactSingle&&(tagOptions.length||tagFilter.labels.length)){<div class="role-filter"><studio-tag-filter [options]="tagOptions" [(value)]="tagFilter" [loadedOnly]="true"></studio-tag-filter></div>}
  @if(rows.length&&!compactSingle&&showRefresh){<div class="text-end mb-2"><button class="btn btn-sm btn-secondary" (click)="ui.refreshCards(rows)">Aggiorna dati carte</button></div>}
  @if(view==='Elenco dettagliato'){
- <div class="table-responsive card-list"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>@for(col of orderedColumns;track col){<th>{{col==='#0'?'Mana':col}}</th>}@if(contextEnabled){<th></th>}@if(swapPreview){<th>Scambio</th>}</tr></thead><tbody>
+ <div class="table-responsive card-list"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>@for(col of orderedColumns;track col){<th>{{col==='#0'?'Mana':col}}</th>}@if(quickAdd){<th>Nel mazzo</th><th>Main</th>}@if(contextEnabled){<th></th>}@if(swapPreview){<th>Scambio</th>}</tr></thead><tbody>
  @for(e of visibleRows;track key(e)){<tr
               [studioPrice]="e.partners?.length?e.partners:[e.card]"
               tabindex="0"
@@ -22,6 +22,7 @@
               (mouseenter)="hover($event,e)"
               (mouseleave)="ui.preview.set(null)">
  @for(col of orderedColumns;track col){<td [class.card-name]="col==='Nome'">@if(col==='#0'){<studio-mana [value]="ui.currentCard(e.card)?.mana"></studio-mana>}@else if(col==='Identità'){<studio-mana [value]="ui.currentCard(e.card)?.colors" [identity]="true"></studio-mana>}@else if(col==='In collezione'){<studio-ownership [owned]="e.owned"></studio-ownership>}@else{ {{cell(e,col)}} @if(col==='Nome'){<studio-tag-dots [card]="e.card"></studio-tag-dots>} @if(col==='Nome'&&e.swap_kind){<span class="swap-mark">{{e.swap_kind==='add'?'+1':'−1'}}</span>} @if(col==='Nome'&&ui.currentCard(e.card)?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>} }</td>}
+ @if(quickAdd){<td>{{deckPresence[e.card.id]||"—"}}</td><td><ng-container *ngTemplateOutlet="quickButton;context:{$implicit:e}"></ng-container></td>}
  @if(contextEnabled){<td class="text-end"><button
               class="btn btn-sm action-dots"
               type="button"
@@ -50,12 +51,14 @@
           (mouseenter)="hover($event,e)"
           (mouseleave)="ui.preview.set(null)"
           [attr.title]="cell(e,'Nome')">
+ @if(quickAdd){<ng-container *ngTemplateOutlet="quickButton;context:{$implicit:e}"></ng-container>}
  @if(columns.includes('Q.tà')){<span class="compact-qty">{{e.quantity??'—'}}</span>}
  <span class="compact-name-block"><span class="compact-name">{{shortName(e)}} @if(e.swap_kind){<span class="swap-mark">{{e.swap_kind==='add'?'+1':'−1'}}</span>}</span><studio-tag-dots [card]="e.card"></studio-tag-dots></span><span class="compact-flags"> @if(e.card?.name?.includes(' // ')&&!e.partners?.length){<span title="Carta a più facce">↻</span>} @if(ui.currentCard(e.card)?.game_changer===true){<span class="gc-inline" title="Game Changer" aria-label="Game Changer">⚡</span>}</span>
  @if(columns.includes('#0')){<studio-mana [value]="ui.currentCard(e.card)?.mana"></studio-mana>}
  @if(columns.includes('Identità')){<studio-mana [value]="ui.currentCard(e.card)?.colors" [identity]="true"></studio-mana>}
  @for(col of compactFields;track col){@if(col==='In collezione'){<studio-ownership [owned]="e.owned"></studio-ownership>}@else{<span class="compact-meta" [attr.title]="col+': '+cell(e,col)">{{cell(e,col)}}</span>}}
  @if(columns.includes('Cardmarket €')){<span class="compact-price">{{price(ui.currentCard(e.card))}}</span>}
+ @if(quickAdd&&deckPresence[e.card.id]){<small class="search-presence-inline">{{deckPresence[e.card.id]}}</small>}
  @if(contextEnabled){<button
               class="btn action-dots compact-more"
               type="button"
@@ -86,8 +89,9 @@
  @if(e.partners?.length){<div class="partner-mini">@for(p of e.partners;track p.id){<studio-art [card]="p"></studio-art>}</div>}@else{<studio-art [card]="e.card||{name:e.name,unresolved:true}" [quantity]="showQuantityBadge?(e.quantity??1):1"></studio-art>}
  @if(view==='Griglia'&&columns.includes('In collezione')&&e.owned!=null){<span class="ownership-overlay"><studio-ownership [owned]="e.owned"></studio-ownership></span>}
  @if(view==='Griglia dettagliata'){<div class="art-caption"><strong>{{cell(e,'Nome')}} <studio-tag-dots [card]="e.card"></studio-tag-dots></strong>@for(col of columns;track col){@if(col!=='Nome'){@if(col==='#0'){<span class="caption-line"><studio-mana [value]="ui.currentCard(e.card)?.mana"></studio-mana></span>}@else if(col==='Identità'){<span class="caption-line"><studio-mana [value]="ui.currentCard(e.card)?.colors" [identity]="true"></studio-mana></span>}@else if(col==='In collezione'){<studio-ownership [owned]="e.owned"></studio-ownership>}@else{<small [title]="col+': '+cell(e,col)">{{col}}: {{cell(e,col)}}</small>}}}</div>}</button>
- @if(contextEnabled){<button class="btn btn-sm tile-more" aria-label="Azioni carta" (click)="openMenu($event,e)">⋯</button>}@if(e.swap_kind){<div class="swap-tile-label">{{e.swap_kind==='add'?'+1 Aggiunta':'−1 Taglio'}}</div>}@if(swapPreview){<ng-container *ngTemplateOutlet="swapActions;context:{$implicit:e}"></ng-container>}</div>}</div>
+ @if(quickAdd){<div class="search-quick-overlay"><ng-container *ngTemplateOutlet="quickButton;context:{$implicit:e}"></ng-container></div>@if(deckPresence[e.card.id]){<span class="search-presence-overlay">{{deckPresence[e.card.id]}}</span>}}@if(contextEnabled){<button class="btn btn-sm tile-more" aria-label="Azioni carta" (click)="openMenu($event,e)">⋯</button>}@if(e.swap_kind){<div class="swap-tile-label">{{e.swap_kind==='add'?'+1 Aggiunta':'−1 Taglio'}}</div>}@if(swapPreview){<ng-container *ngTemplateOutlet="swapActions;context:{$implicit:e}"></ng-container>}</div>}</div>
  }
+ <ng-template #quickButton let-e><button type="button" class="btn btn-sm btn-primary search-quick-add" [disabled]="quickBusy" [attr.aria-label]="'Aggiungi '+e.card.name+' al Main'" title="Aggiungi 1 al Main" (click)="$event.stopPropagation();quickPick.emit(e)">+</button></ng-template>
  <ng-template #swapActions let-e><span class="swap-row-actions" [class.swap-empty-actions]="!e.swap_kind">@if(e.swap_kind){<button
           type="button"
           class="btn btn-sm swap-accept"

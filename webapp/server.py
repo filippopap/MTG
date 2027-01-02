@@ -12,6 +12,7 @@ from webapp.deck_filters import DeckAdvancedFilter, MyDeckPreferences, match_dec
 from core.deck_folders import DeckFolders
 from core.deck_legality import validate_deck
 from core import deck_revisions as revisions
+from core.deck_math import deck_math, aggregate_deck_math
 from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
@@ -652,7 +653,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if stats_format:check_fmt(stats_format)
         if stats_folder not in ("all","none") and not stats_folder.isdigit():raise ValueError("Cartella non valida.")
         mapping=folders.mapping()
-        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];provisional_powers=[];analyzed_powers=[];synergies=[];saltnesses=[];power_distribution=Counter();provisional_distribution=Counter();analyzed_distribution=Counter();synergy_distribution=Counter();salt_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0
+        rows=[];unique=set();color_counts=Counter();identities=Counter();brackets=Counter();powers=[];provisional_powers=[];analyzed_powers=[];synergies=[];saltnesses=[];power_distribution=Counter();provisional_distribution=Counter();analyzed_distribution=Counter();synergy_distribution=Counter();salt_distribution=Counter();public_count=private_count=illegal_count=0;distributions={k:Counter() for k in ("estimated","suggested","declared")};review_count=0;math_items=[];math_entries=[]
         for row in db.rows("SELECT d.id FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id WHERE COALESCE(w.scope,'owner') IN (?,'common') OR EXISTS(SELECT 1 FROM web_deck_public p WHERE p.deck_id=d.id) ORDER BY d.name COLLATE NOCASE",(scope(),)):
             d=deck(row["id"])
             e=db.deck_entries(d["id"]);chosen=[(c,z,q) for c,z,q in e if z in ("Mazzo","Comandante")]
@@ -667,6 +668,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 ident=colors or ("C" if chosen else "?")
                 item["legality"]=legality=validate_deck(e,d["format"])
                 if included:
+                    math_items.append(deck_math(chosen));math_entries.append(chosen)
                     unique.update(c["id"] for c,z,q in chosen)
                     identities[ident]+=1
                     for symbol in colors or ident:color_counts[symbol]+=1
@@ -697,7 +699,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             rows.append(item)
         visible=folders.list(scope(),g.session_key);allowed={f["id"] for f in visible}
         for d in rows:d["folder_id"]=mapping.get(d["id"]) if mapping.get(d["id"]) in allowed else None
-        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"power_provisional_count":len(provisional_powers),"power_analyzed_count":len(analyzed_powers),"power_provisional_distribution":dict(provisional_distribution),"power_analyzed_distribution":dict(analyzed_distribution),"average_power_analyzed":round(sum(analyzed_powers)/len(analyzed_powers),2) if analyzed_powers else None,"average_power_provisional":round(sum(provisional_powers)/len(provisional_powers),2) if provisional_powers else None,"average_synergy":round(sum(synergies)/len(synergies),2) if synergies else None,"average_saltness":round(sum(saltnesses)/len(saltnesses),2) if saltnesses else None,"synergy_distribution":dict(synergy_distribution),"salt_distribution":dict(salt_distribution),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
+        return {"decks":rows,"folders":visible,"catalog":db.catalog_count() if g.account else None,"statistics":{"math":aggregate_deck_math(math_items,math_entries),"public":public_count,"private":private_count,"unique":len(unique),"illegal":illegal_count,"colors":dict(color_counts),"identities":dict(identities),"brackets":dict(brackets),"bracket_distributions":{k:dict(v) for k,v in distributions.items()},"bracket_review_count":review_count,"power_distribution":dict(power_distribution),"power_count":len(powers),"power_provisional_count":len(provisional_powers),"power_analyzed_count":len(analyzed_powers),"power_provisional_distribution":dict(provisional_distribution),"power_analyzed_distribution":dict(analyzed_distribution),"average_power_analyzed":round(sum(analyzed_powers)/len(analyzed_powers),2) if analyzed_powers else None,"average_power_provisional":round(sum(provisional_powers)/len(provisional_powers),2) if provisional_powers else None,"average_synergy":round(sum(synergies)/len(synergies),2) if synergies else None,"average_saltness":round(sum(saltnesses)/len(saltnesses),2) if saltnesses else None,"synergy_distribution":dict(synergy_distribution),"salt_distribution":dict(salt_distribution),"average_power":round(sum(powers)/len(powers),2) if powers else None} if g.account and personal_stats else None}
     @register(app,"POST","/api/decks/filter")
     def advanced_deck_filter(data:DeckAdvancedFilter):
         ids=[]
@@ -1113,15 +1115,16 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         rows=db.rows("SELECT DISTINCT json_extract(data,'$.set') code, json_extract(data,'$.set_name') name FROM cards WHERE json_extract(data,'$.set')<>'' ORDER BY name,code")
         return {"sets":[{"code":r["code"],"name":r["name"] or r["code"]} for r in rows]}
     @register(app,"GET","/api/search")
-    def search(q:str=Query("",max_length=1000),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name",direction:str="asc",advanced:bool=False):
+    def search(q:str=Query("",max_length=1000),deck_id:int|None=None,zone:str="Mazzo",owned:bool=False,online:bool=True,page:int=Query(0,ge=0,le=1000),order:str="name",direction:str="asc",advanced:bool=False,include_existing:bool=False,suggest:bool=False):
+        if suggest and not q.strip():return {"cards":[],"next":None}
         if order not in ("name","edhrec","cmc","eur","released") or direction not in ("asc","desc"):raise ValueError("Ordinamento non valido.")
-        check_zone(zone,deck_id);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None
+        check_zone(zone,deck_id);online=online or not g.account;owned=owned and bool(g.account);counts=store().counts();ctx=None;fmt=None;colors=None;present=set()
         if deck_id is not None:
-            d=deck(deck_id);ctx=context_for(db.deck_entries(deck_id),d["format"],rules_zone(zone),counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
+            d=deck(deck_id);entries=db.deck_entries(deck_id);present={c["id"] for c,z,n in entries if n>0};ctx=context_for(entries,d["format"],rules_zone(zone),counts if owned else None);fmt=FORMAT_KEYS.get(d["format"])
             if d["format"]=="Commander" and zone!="Comandante":
                 if not commander_group_valid(ctx["commanders"]):raise ValueError("Imposta prima un comandante valido.")
                 colors=identity(ctx["commanders"])
-        pred=lambda c:not ctx or not candidate_error(c,ctx)
+        pred=lambda c:not ctx or (include_existing and c["id"] in present and (not owned or counts.get(c["id"],0)>0)) or not candidate_error(c,ctx)
         if online and not owned:
             base=(f"({q}) " if q.strip() else "")+"game:paper"
             if fmt:base+=" f:"+fmt
@@ -1131,8 +1134,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             url=API+"/cards/search?"+urllib.parse.urlencode({"q":base,"unique":"cards","order":order,"dir":direction,"page":page+1})
             items,nxt=api.search(base,url);items=[c for c in items if pred(c)];db.upsert(items);next_page=page+1 if nxt else None
         else:
-            items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors,advanced=advanced,order=order,direction=direction)
+            items,nxt=db.offline(q,page*100,collection_only=owned and scope()=="owner",collection_scope=scope() if owned and scope()!="owner" else None,predicate=pred if ctx else None,legal_format=fmt,color_identity=colors,advanced=advanced,order=order,direction=direction,limit=8 if suggest else 100)
             next_page=page+1 if nxt is not None else None
+        if suggest:items=items[:8];next_page=None
         return {"cards":[{"card":c,"owned":counts.get(c["id"],0) if g.account else None} for c in items],"next":next_page}
     visible_prices=VisiblePriceUpdater(db,api)
     refresh_lock=threading.Lock()

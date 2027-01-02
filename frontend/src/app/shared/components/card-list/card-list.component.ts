@@ -38,6 +38,10 @@ export class Cards {
     showRefresh = true;
     @Input()
     showQuantityBadge = false;
+    @Input() quickAdd = false;
+    @Input() quickBusy = false;
+    @Input() deckPresence: Record<string,string> = {};
+    @Output() quickPick = new EventEmitter<any>();
     @Input()
     swapPreview = false;
     @Input()

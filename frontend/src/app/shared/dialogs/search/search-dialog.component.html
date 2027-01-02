@@ -11,6 +11,7 @@
  <div class="toolbar"><span class="text-secondary">{{status}}</span>@if(selected){<strong>{{selected.card.name}}</strong><input class="form-control qty" type="number" min="1" max="9999" [(ngModel)]="qty"><button class="btn btn-primary" [disabled]="pending" (click)="add(selected)">+ Aggiungi</button><button class="btn btn-secondary" (click)="ui.detail(selected)">Dettagli</button>}</div>
  <studio-cards
   [rows]="rows"
+  [quickAdd]="quickAdd" [quickBusy]="pending" [deckPresence]="presence" (quickPick)="add($event,true)"
   [view]="view"
   [columns]="columns"
   [selected]="selected?.card?.id||''"
