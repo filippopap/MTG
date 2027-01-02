@@ -15,7 +15,7 @@ export class ActivityService {
   readonly requests = signal<RequestTask[]>([]);
   readonly server = signal<ActivityTask[]>([]);
   readonly unavailable = signal(false);
-  readonly tasks = computed(() => [...this.server(), ...this.requests()]);
+  readonly tasks = computed(() => [...this.server(), ...this.requests().filter(t=>t.label!=='Simulazione mana' || !this.server().some(s=>s.key==='mana-simulation'))]);
   readonly count = computed(() => this.tasks().reduce((n,t) => n+t.count,0));
 
   start(path: string, method: string, background: boolean): () => void {
@@ -36,6 +36,7 @@ export class ActivityService {
     if (path.endsWith('/printings')) return 'Stampe e illustrazioni';
     if (path.endsWith('/combo-collection')) return 'Verifica combo nella collezione';
     if (path.includes('/combo-')) return 'Dati carte delle combo';
+    if (path.endsWith('/mana-simulation')) return 'Simulazione mana';
     if (path.endsWith('/analysis')) return 'Analisi combo e bracket';
     if (path.endsWith('/power')) return 'Calcolo power esterno';
     if (path.includes('/spellbook/')) return 'Avvio elaborazione Spellbook';

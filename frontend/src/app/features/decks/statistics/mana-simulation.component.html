@@ -1,0 +1,49 @@
+<section class="panel mb-3">
+  <h3>Affidabilità del mana effettivo</h3>
+  <p class="small text-secondary">Simulazione delle partenze: terre e fetch, MDFC, acceleratori, Treasure e riduttori riconosciuti. Gioca solo risorse di mana, non le altre magie. Stima indicativa, non probabilità di vittoria.</p>
+  <div class="toolbar">
+    <label><input class="form-check-input" type="checkbox" [(ngModel)]="firstDraw" (ngModelChange)="changeDraw()" [disabled]="loading"> Pesco al primo turno</label>
+    <button class="btn btn-primary" [disabled]="loading" (click)="run()">{{loading?'Simulazione in corso…':'Calcola mana effettivo'}}</button>
+  </div>
+  @if(loading){<p role="status">{{progress||'Preparazione simulazione…'}} · puoi continuare a utilizzare l'applicazione.</p>}
+  @if(error){<p role="alert" class="text-warning">{{error}}</p>}
+  @if(result;as r){
+    <div class="metric-strip">
+      <div><small>Affidabilità effettiva</small><strong>{{r.score==null?'—':r.score+' /100'}}</strong></div>
+      <div><small>Solo terre + fetch (simulato)</small><strong>{{r.paired_baseline==null?'—':r.paired_baseline+' /100'}}</strong></div>
+      <div><small>Beneficio ramp e MDFC</small><strong>{{r.benefit==null?'—':(r.benefit>0?'+':'')+r.benefit+' pp'}}</strong></div>
+      <div><small>Mana screw · in curva</small><strong>{{r.mana_screw==null?'—':r.mana_screw+'%'}}</strong></div>
+      <div><small>Color screw · in curva</small><strong>{{r.color_screw==null?'—':r.color_screw+'%'}}</strong></div>
+      <div><small>Copie Main valutate</small><strong>{{r.covered}} / {{r.total}}</strong></div>
+    </div>
+    <p class="small text-secondary">{{r.trials}} partite simulate fino al turno {{r.horizon}} · modello {{r.model}} @if(r.cached){· risultato in cache}. I due modelli simulati usano gli stessi mescolamenti. Il riferimento esatto «solo terre» è nella sezione precedente.</p>
+    <div class="stats-grid">
+      <div>
+        <h4>Risorse riconosciute</h4>
+        @for(item of r.recognized|keyvalue;track item.key){<div class="stat-line"><span>{{labels[item.key]||item.key}}</span><b>{{item.value}}</b></div>}
+        @empty{<p class="text-secondary">Nessun acceleratore riconosciuto.</p>}
+        <h4 class="mt-3">Utilizzi medi per partita entro T12</h4>
+        @for(item of r.activations|keyvalue;track item.key){<div class="stat-line"><span>{{labels[item.key]||item.key}}</span><b>{{item.value}}</b></div>}
+        @if(r.unsupported.length){<details><summary>Risorse o effetti non modellati ({{r.unsupported.length}})</summary><ul class="small">@for(n of r.unsupported;track n){<li>{{n}}</li>}</ul></details>}
+      </div>
+      <div>
+        <h4>Eccedenza terre in mano (proxy mana flood)</h4>
+        <p class="small text-secondary">Probabilità di avere almeno due terre non MDFC rimaste in mano dopo la giocata del turno.</p>
+        <div class="table-responsive"><table class="table table-sm"><thead><tr>@for(t of turns;track t){<th>T{{t}}</th>}</tr></thead><tbody><tr>@for(p of r.flood;track $index){<td>{{p}}%</td>}</tr></tbody></table></div>
+        @for(c of r.commanders;track $index){
+          <h4 class="mt-3">{{c.name}}</h4>
+          <p>Turno medio: <b>{{c.mean_turn??'—'}}</b> · pagabile entro T12 nel {{c.by_horizon}}% delle simulazioni.</p>
+          <p class="small text-secondary">Media condizionata alle simulazioni riuscite entro T12, senza tassa Commander.</p>
+          <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Turno</th>@for(t of turns;track t){<th>T{{t}}</th>}</tr></thead><tbody><tr><th>Terre + fetch</th>@for(p of c.baseline_turns;track $index){<td>{{p}}%</td>}</tr><tr><th>Effettivo</th>@for(p of c.turns;track $index){<td>{{p}}%</td>}</tr></tbody></table></div>
+        }
+      </div>
+    </div>
+    <h4>Probabilità delle singole magie</h4>
+    <div class="toolbar"><label>Entro il turno<select class="form-select" [(ngModel)]="turn"><option [ngValue]="0">In curva</option>@for(t of turns;track t){<option [ngValue]="t">{{t}}</option>}</select></label></div>
+    <div class="table-responsive" style="max-height:420px;overflow:auto"><table class="table table-sm">
+      <thead><tr><th>Carta</th><th>Turno</th><th>Terre + fetch</th><th>Effettivo</th><th>IC 95%</th><th>Mana screw</th><th>Color screw</th></tr></thead>
+      <tbody>@for(c of rows;track $index){@let v=values(c);<tr><td>{{c.name}} @if(c.zone==='Comandante'){· Commander}</td><td>{{turn||c.turn}}</td><td>{{v.baseline}}%</td><td><b>{{v.probability}}%</b></td><td>{{v.interval[0]}}–{{v.interval[1]}}%</td><td>{{v.mana_screw}}%</td><td>{{v.color_screw}}%</td></tr>}</tbody>
+    </table></div>
+    <p class="small text-secondary">IC Wilson 95%: incertezza del campionamento, non degli errori del modello. Mana screw = risorse totali insufficienti; color screw = quantità sufficiente ma colori non pagabili. Sono test di costo virtuale, non di presenza della magia in mano. Nessun mulligan, avversari, tasse, pescata extra, motori condizionali complessi o ottimizzazione perfetta della sequenza. Sono assunti pagabili costi vita; la fretta delle creature mana è ignorata conservativamente.</p>
+  }
+</section>

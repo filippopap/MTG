@@ -5,8 +5,9 @@ from functools import lru_cache
 from collections import Counter,defaultdict
 import re,math
 
-VERSION="4.3"
+VERSION="4.4"
 from core.mana_probability import parse_cost, probability, source_groups, source_mask, mask, COLORS
+from core.mana_simulation import projected_land_coverage
 from services.combo_model import assess_combos,wincons,wincon_coverage
 THEMES={
  "STAP / abilità attivate":(r"\{t\}[^:\n]*:|\{q\}[^:\n]*:",r"untap (?:up to |any number of |all |each |another |target |[a-z]+)[^.\n]*(?:creature|permanent|artifact|land)|untap [^.\n]*you control|untap [^.\n]*during each other player",""),
@@ -289,12 +290,15 @@ def measure(entries,remote=None):
     avg=mv_sum/max(1,spells);target=max(32,min(42,36+(avg-3)*1.8-min(3,role["ramp"]*.18)))
     land_fit=max(0,1-abs(lands-target)/max(target,18))
     known=bool(lands and known_sources>=lands*.5)
-    need_total=sum(demand.values());available_total=sum(sources.get(k,0) for k in demand)
-    if known and need_total and available_total:
-        color_fit=sum(min(demand[k]/need_total,sources.get(k,0)/available_total) for k in demand)
+    projected,extra_known=projected_land_coverage(entries)
+    coverage_sources=sources+projected
+    coverage_known=bool(lands and known_sources+extra_known>=lands*.5)
+    need_total=sum(demand.values());available_total=sum(coverage_sources.get(k,0) for k in demand)
+    if coverage_known and need_total and available_total:
+        color_fit=sum(min(demand[k]/need_total,coverage_sources.get(k,0)/available_total) for k in demand)
         # Absolute coverage matters too; proportional mix alone can overrate too few sources.
-        color_fit*=sum(demand[k]*capped(sources.get(k,0),max(3,lands*.32)) for k in demand)/need_total
-    elif known and need_total:color_fit=0.
+        color_fit*=sum(demand[k]*capped(coverage_sources.get(k,0),max(3,lands*.32)) for k in demand)/need_total
+    elif coverage_known and need_total:color_fit=0.
     else:color_fit=1.
     land_count=round(lands)
     groups=source_groups(entries)
@@ -344,4 +348,4 @@ def measure(entries,remote=None):
     saltness=round(10*(1-math.exp(-sum(salt.values())/14)),2)
     return {"value":value,"combo_evaluation":{"score":round(combo_score*10,2),"complete":complete,"near":near},"wincons":wins,"wincon_evaluation":wincon_evaluation,"components":parts,"counts":{k:counts[k] for k in ("ramp","draw","interaction","tutors","protection","resilience","win")},
             "synergy":synergy,"saltness":saltness,"themes":themes[:12],"affinity":affinity,"salt_reasons":[{"label":k,"weight":round(v,2)} for k,v in salt.most_common()],
-            "model_version":VERSION,"pillars":parts,"score_factors":{"balance":round(balance,3),"commander_factor":round(commander_factor,3),"effective_speed":round(speed*10,2),"early_ramp":round(early_ramp,2),"fast_mana_contribution":round(fast_bonus*10,2),"uncapped":round(uncapped,2),"fast_mana":fast_mana,"competitive_readiness":round(competitive*100,1),"efficient_tutors":efficient_tutors,"cheap_interaction":cheap_interaction},"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if known else None,"on_time":round(100*ontime,1),"commander_availability":round(100*commander_availability,1) if commander_availability is not None else None,"land_quality":round(land_quality*100,1),"tapped_lands":round(tapped,1)}}
+            "model_version":VERSION,"pillars":parts,"score_factors":{"balance":round(balance,3),"commander_factor":round(commander_factor,3),"effective_speed":round(speed*10,2),"early_ramp":round(early_ramp,2),"fast_mana_contribution":round(fast_bonus*10,2),"uncapped":round(uncapped,2),"fast_mana":fast_mana,"competitive_readiness":round(competitive*100,1),"efficient_tutors":efficient_tutors,"cheap_interaction":cheap_interaction},"mana":{"lands":round(lands,1),"target":round(target,1),"color_coverage":round(color_fit*100,1) if coverage_known else None,"projected_sources":{k:round(v,2) for k,v in projected.items() if v>0},"on_time":round(100*ontime,1),"commander_availability":round(100*commander_availability,1) if commander_availability is not None else None,"land_quality":round(land_quality*100,1),"tapped_lands":round(tapped,1)}}

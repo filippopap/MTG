@@ -1,7 +1,7 @@
 """Account-aware web companion sharing the desktop SQLite catalog and owner data."""
 from __future__ import annotations
 import re, argparse, dataclasses, getpass, hashlib, hmac, json, os, secrets, socket, threading, time, urllib.parse
-from collections import defaultdict, deque, Counter
+from collections import defaultdict, deque, Counter, OrderedDict
 import atexit,sys,shutil,tempfile
 from io import BytesIO
 from pathlib import Path
@@ -14,6 +14,7 @@ from core.deck_legality import validate_deck
 from core import deck_revisions as revisions
 from core.deck_math import deck_math, aggregate_deck_math
 from core.mana_probability import mana_analysis
+from core.mana_simulation import simulate as simulate_mana, cache_key as mana_cache_key, MAX_LIBRARY, TRIALS as MANA_TRIALS
 from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
@@ -654,6 +655,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return {**d,"zones":zones,"revision":revision,"excess":excess(entries,d["format"]),"undo_state":undo_state,"legality":validate_deck(entries,d["format"]),"groups":grouped,"entries":[{"card":c,"zone":z,"quantity":q,**editor_ownership(c["id"],owned,columns),"deck_id":did,"art_editable":d["editable"]} for c,z,q in entries],"metrics":deck_metrics(entries,owned),"analysis":deck_analysis(did,entries,d["format"],spellbook.cached(entries)),"value":priced([(c,z,q) for c,z,q in entries if z in ("Mazzo","Comandante")]),"layout":settings,"columns":columns}
     catalog_lock=threading.Lock();heavy_lock=threading.Lock()
     catalog_job={"running":False,"message":"Catalogo pronto","error":None}
+    mana_lock=threading.Lock();mana_state_lock=threading.Lock();mana_cache=OrderedDict();mana_jobs={}
     @register(app,"GET","/api/activity")
     def activity_status():
         tasks=[]
@@ -673,6 +675,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             try:d=deck(did)
             except HTTPException:continue
             add(f"auto-{did}-{state}","Analisi automatica combo e bracket",state,d["name"])
+        with mana_state_lock:mana_job=mana_jobs.get(g.session_key)
+        if mana_job:
+            try:deck(mana_job["did"])
+            except HTTPException:pass
+            else:add("mana-simulation","Simulazione mana",detail=f'{mana_job["done"]}/{mana_job["total"]} simulazioni')
         with image_activity_lock:images=image_activity.get(g.session_key,0)
         if images:add("images","Immagini carte",count=images)
         return {"tasks":tasks}
@@ -1338,6 +1345,36 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     def mana_probabilities(did:int,turn:int|None=Query(None,ge=1,le=12),exclude_tapped:bool=False,first_draw:bool=True):
         deck(did)
         return mana_analysis(db.deck_entries(did),turn,exclude_tapped,first_draw)
+    @register(app,"GET","/api/decks/{did}/mana-simulation")
+    def mana_simulation(did:int,first_draw:bool=True):
+        deck(did);entries=db.deck_entries(did)
+        count=sum(q for _,z,q in entries if z=="Mazzo")
+        if not 1<=count<=MAX_LIBRARY:raise HTTPException(400,f"Simulazione disponibile per biblioteche da 1 a {MAX_LIBRARY} carte.")
+        key=mana_cache_key(entries,first_draw)
+        with mana_state_lock:
+            if key in mana_cache:
+                mana_cache.move_to_end(key)
+                return {**mana_cache[key],"cached":True}
+        if not mana_lock.acquire(blocking=False):raise HTTPException(409,"Un'altra simulazione mana è in corso. Riprova tra poco.")
+        session=g.session_key
+        heavy=False
+        try:
+            if profile.bulk_batch:
+                heavy=heavy_lock.acquire(blocking=False)
+                if not heavy:raise HTTPException(409,"Server impegnato in un calcolo pesante. Riprova.")
+            def progress(done,total):
+                with mana_state_lock:mana_jobs[session]={"did":did,"done":done,"total":total}
+            progress(0,MANA_TRIALS)
+            result=simulate_mana(json.loads(key[0]),first_draw,progress=progress,deadline=time.monotonic()+30)
+            with mana_state_lock:
+                mana_cache[key]=result
+                mana_cache.move_to_end(key)
+                while len(mana_cache)>16:mana_cache.popitem(last=False)
+            return {**result,"cached":False}
+        finally:
+            with mana_state_lock:mana_jobs.pop(session,None)
+            if heavy:heavy_lock.release()
+            mana_lock.release()
     @register(app,"GET","/api/decks/{did}/statistics")
     def statistics(did:int,scope:str="Deck"):
         d=deck(did);entries=db.deck_entries(did)

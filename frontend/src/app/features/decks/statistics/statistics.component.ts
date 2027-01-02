@@ -3,12 +3,13 @@ import { Component, Input, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TYPES, VIEWS, ZONES } from '@core/config/studio.constants';
 import { Studio } from '@core/services/studio.service';
+import { ManaSimulation } from './mana-simulation.component';
 import { Cards } from '@shared/components/card-list/card-list.component';
 import { ChartBars } from '@shared/components/chart-bars/chart-bars.component';
 import { typeMatch } from '@shared/utils/card-utils';
 import { chartRows } from '@shared/utils/chart-utils';
 import { params } from '@shared/utils/http-utils';
-@Component({ selector: 'studio-statistics', standalone: true, imports: [CommonModule, FormsModule, Cards, ChartBars], templateUrl: './statistics.component.html' })
+@Component({ selector: 'studio-statistics', standalone: true, imports: [CommonModule, FormsModule, Cards, ChartBars, ManaSimulation], templateUrl: './statistics.component.html' })
 export class Statistics implements OnInit {
     @Input() section: "local"|"history"|"edhrec" = "local";
     ngOnInit(){if(this.section==="history")this.openChanges();else if(this.section==="edhrec")this.tab("comparison");else this.loadMana();}

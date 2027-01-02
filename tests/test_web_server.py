@@ -772,6 +772,27 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/decks/{did}/mana-probabilities",params={"turn":13}).status_code,422)
         self.assertEqual(self.app.test_client().get(f"/api/decks/{did}/mana-probabilities").status_code,404)
 
+    def test_mana_simulation_endpoint_cache_and_scope(self):
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Simulated mana","format":"Casual"}).get_json()["id"]
+        self.assertEqual(self.client.get(f"/api/decks/{did}/mana-simulation").status_code,400)
+        self.db.upsert([legal("forest","Test Forest","Basic Land — Forest","G"),
+                        legal("ring","Test Ring","Artifact","","{T}: Add {C}{C}.",mana="{1}",cmc=1),
+                        legal("cost","Test Cost","Sorcery","",mana="{3}",cmc=3)])
+        self.db.add_many(did,[("forest","Mazzo",1),("ring","Mazzo",1),("cost","Mazzo",1)])
+        url=f"/api/decks/{did}/mana-simulation"
+        r=self.client.get(url)
+        self.assertEqual(r.status_code,200)
+        result=r.get_json()
+        self.assertFalse(result["cached"])
+        self.assertEqual(result["trials"],1000)
+        self.assertEqual(next(c for c in result["cards"] if c["name"]=="Test Cost")["turns"][:2],[0,100])
+        self.assertTrue(self.client.get(url).get_json()["cached"])
+        self.assertFalse(self.client.get(url,params={"first_draw":False}).get_json()["cached"])
+        self.assertEqual(self.app.test_client().get(url).status_code,404)
+        self.db.add_many(did,[("forest","Mazzo",1)])
+        self.assertFalse(self.client.get(url).get_json()["cached"])
+
     def test_persistent_session_restart_logout_and_private_profile(self):
         from webapp.server import COOKIE, REMEMBER_TTL
         from hashlib import sha256
