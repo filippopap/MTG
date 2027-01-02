@@ -1,0 +1,22 @@
+@if(profile;as p){
+  <div class="metric-strip">
+    <div><small>Mazzi personali</small><strong>{{p.decks}}</strong></div>
+    <div><small>Pubblici</small><strong>{{p.public_decks}}</strong></div>
+    <div><small>Privati</small><strong>{{p.private_decks}}</strong></div>
+    <div><small>Carte diverse in collezione</small><strong>{{p.collection_unique}}</strong></div>
+    <div><small>Copie in collezione</small><strong>{{p.collection_copies}}</strong></div>
+  </div>
+  <div class="stat-line"><span>Nome utente</span><b>{{p.username}}</b></div>
+  <div class="stat-line"><span>Ruolo</span><b>{{p.role}}</b></div>
+  <div class="stat-line"><span>Account creato</span><b>{{p.created||'Non disponibile'}}</b></div>
+  <div class="stat-line"><span>Accesso persistente</span><b>{{p.remembered?'Attivo su questo dispositivo':'Non attivo'}}</b></div>
+  <form class="form-stack mt-3" (ngSubmit)="save()">
+    <div class="row g-2">
+      <label class="col-sm-6">Nome<input class="form-control" name="first_name" autocomplete="given-name" maxlength="80" [(ngModel)]="p.first_name"></label>
+      <label class="col-sm-6">Cognome<input class="form-control" name="last_name" autocomplete="family-name" maxlength="80" [(ngModel)]="p.last_name"></label>
+      <label class="col-12">Email (facoltativa)<input class="form-control" type="email" name="email" autocomplete="email" maxlength="254" [(ngModel)]="p.email"></label>
+    </div>
+    <small class="text-secondary">Dati privati, non mostrati agli altri utenti. Il numero di mazzi indica quelli attualmente presenti nel tuo account.</small>
+    <div class="toolbar"><button class="btn btn-primary" [disabled]="loading">Salva profilo</button><button type="button" class="btn btn-secondary" (click)="ui.accountForm()">Cambia password</button></div>
+  </form>
+}@else if(loading){<p role="status">Caricamento profilo…</p>}@else{<p class="text-warning">{{error}}</p><button class="btn btn-secondary" (click)="load()">Riprova</button>}

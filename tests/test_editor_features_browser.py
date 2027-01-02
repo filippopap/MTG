@@ -36,7 +36,7 @@ def main():
                 page.on("dialog",lambda d:d.accept())
                 page.route("**/api/decks/*/edhrec?**",lambda route:route.fulfill(json={"comparison":[],"suggestions":[],"source":"Test","total":0,"tags":[]}))
                 page.goto(url+"/login")
-                page.get_by_label("Password",exact=True).fill("correct horse battery")
+                page.get_by_label("Nome utente",exact=True).fill("admin");page.get_by_label("Password",exact=True).fill("correct horse battery")
                 page.get_by_role("button",name="Accedi",exact=True).click()
                 expect(page).to_have_url(url+"/dashboard")
                 page.goto(url+f"/decks/{did}/editor")

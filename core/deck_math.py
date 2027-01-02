@@ -1,6 +1,7 @@
 """Deterministic deck composition and exact random-draw analytics."""
 from collections import Counter
 from math import comb, sqrt
+from core.mana_probability import mana_analysis, source_mask, mask
 
 COLORS="WUBRGC"
 BASIC={"plains":"W","island":"U","swamp":"B","mountain":"R","forest":"G"}
@@ -36,12 +37,10 @@ def deck_math(entries):
         front=_front(c)
         if "Land" in front:
             lands+=q
-            tokens=set(c.get("produced_mana") or ())
-            subtypes=c.get("type","").split(" // ")[0].partition(" — ")[2].lower().split()
-            tokens.update(BASIC[t] for t in subtypes if t in BASIC)
-            if not tokens:unknown+=q
+            source=source_mask(c)
+            if not source:unknown+=q
             for color in COLORS:
-                if color in tokens:sources[color]+=q
+                if source&mask(color):sources[color]+=q
         else:
             if land_back(c):modal+=q
             mana[max(0,float(c.get("cmc") or 0))]+=q
@@ -60,7 +59,7 @@ def deck_math(entries):
     deviation=sqrt(sum((v-mean)**2*q for v,q in mana.items())/m) if m else None
     rounds=lambda v:round(v,2) if v is not None else None
     opening=distribution(n,lands,7)
-    return dict(library=n,lands=lands,modal_lands=modal,unknown_land_sources=unknown,
+    return dict(mana=mana_analysis(entries,details=False),library=n,lands=lands,modal_lands=modal,unknown_land_sources=unknown,
         land_share=round(100*lands/n,2) if n else None,expected_opening_lands=round(min(7,n)*lands/n,2) if n else None,
         opening_lands=[round(p,2) for p in opening],opening_2_4=round(sum(opening[2:5]),2) if opening else None,
         land_at_least_3_by_9=at_least(n,lands,9,3),land_at_least_4_by_10=at_least(n,lands,10,4),
@@ -76,6 +75,8 @@ def aggregate_deck_math(items, entries):
     for key in keys:
         values=[x[key] for x in items if x[key] is not None]
         averages[key]=round(sum(values)/len(values),2) if values else None
+    scores=[x["mana"]["score"] for x in items if x["mana"]["score"] is not None]
+    averages["mana_score"]=round(sum(scores)/len(scores),2) if scores else None
     prevalence=Counter(); names={}
     for deck in entries:
         found=set()
@@ -84,5 +85,5 @@ def aggregate_deck_math(items, entries):
             found.add(c["id"]);names[c["id"]]=c["name"]
         prevalence.update(found)
     ranked=sorted(prevalence,key=lambda k:(-prevalence[k],names[k].casefold(),k))[:12]
-    return dict(decks=len(items),nonempty=sum(x["library"]>0 for x in items),averages=averages,
+    return dict(mana_scored=len(scores),decks=len(items),nonempty=sum(x["library"]>0 for x in items),averages=averages,
         common_cards=[{"name":names[k],"decks":prevalence[k],"percent":round(100*prevalence[k]/len(items),2)} for k in ranked])

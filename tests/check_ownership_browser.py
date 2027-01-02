@@ -24,7 +24,7 @@ def main():
                 page=browser.new_page(viewport={"width":1440,"height":920})
                 page.goto(f"http://127.0.0.1:{server.server_port}")
                 page.get_by_role("button",name="Accedi",exact=True).click()
-                page.get_by_label("Password",exact=True).fill("correct horse battery")
+                page.get_by_label("Nome utente",exact=True).fill("admin");page.get_by_label("Password",exact=True).fill("correct horse battery")
                 page.get_by_role("button",name="Accedi",exact=True).click()
                 expect(page.get_by_role("heading",name="Dashboard",exact=True)).to_be_visible()
                 assert page.request.post(f"http://127.0.0.1:{server.server_port}/api/collection",headers={"X-MTG-Request":"1"},data={"card_id":"bridge","quantity":20}).ok

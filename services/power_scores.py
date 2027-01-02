@@ -3,6 +3,8 @@ import hashlib,json,math,os,re,time,urllib.parse,urllib.request,threading
 from urllib.error import HTTPError
 from core.collection_data import norm
 from services.deck_power import deck_payload,land_back
+from core.card_tags import effective
+from core.mana_probability import mana_analysis
 
 EDH_POWER="https://edhpowerlevel.com/"
 SCRYCHECK="https://scrycheck.com/"
@@ -25,17 +27,27 @@ def hypergeom(n,k,d,low,high):
     return sum(math.comb(k,i)*math.comb(n-k,d-i) for i in range(low,high+1) if 0<=i<=k and 0<=d-i<=n-k)/math.comb(n,d)
 def consistency(entries):
     """Opening-hand/early-game readiness; not a claim about winning."""
-    n=lands=ramp=plays=0
+    n=lands=modal=ramp=plays=0
     for c,z,q in entries:
         if z!="Mazzo":continue
-        n+=q;head=c.get("type","").split(" // ")[0].split(" — ")[0];oracle=(c.get("oracle") or "").lower();mv=float(c.get("cmc") or 0)
-        if "Land" in head or land_back(c):lands+=q
-        if "Land" in head:continue
-        if mv<=2 and re.search(r"add \{|search your library for [^.]*land|create [^.]*treasure token|costs? [^.]*less to cast",oracle):ramp+=q
+        n+=q;head=c.get("type","").split(" // ")[0].split(" — ")[0];mv=float(c.get("cmc") or 0)
+        if "Land" in head:lands+=q;continue
+        if land_back(c):modal+=q
+        if mv<=2 and "Ramp" in effective(c):ramp+=q
         if mv<=2:plays+=q
     a=hypergeom(n,lands,7,2,4);b=hypergeom(n,ramp,9,1,9);c=hypergeom(n,plays,9,1,9)
-    score=round(10*(.5*a+.3*b+.2*c),1) if n in (98,99) and None not in (a,b,c) else None
-    return {"value":score,"opening_lands":round(a*100,1) if a is not None else None,"early_ramp":round(b*100,1) if b is not None else None,"early_play":round(c*100,1) if c is not None else None,"lands":lands,"ramp":ramp,"plays":plays,"method":"Probabilità ipergeometrica senza mulligan: 50% mano con 2–4 terre (MDFC incluse), 30% almeno un ramp MV ≤2 nelle prime 9 carte, 20% almeno una non terra MV ≤2. Indice di avvio, non probabilità di vittoria; non verifica colori o costi effettivi."}
+    # Calculate cost readiness using the complete library but only cheap spells
+    # as score targets. Draw availability and mana readiness are different events.
+    exact=mana_analysis(entries,turn=2,details=True)
+    early_names={card.get("name") for card,z,q in entries if z=="Mazzo" and "Land" not in card.get("type","").split(" // ")[0].split(" — ")[0] and float(card.get("cmc") or 0)<=2}
+    early=[row for row in exact["cards"] if row["zone"]=="Mazzo" and row["name"] in early_names and row["probability"] is not None]
+    covered=sum(r["quantity"] for r in early)
+    readiness=sum(r["quantity"]*r["probability"] for r in early)/covered/100 if covered and covered>=plays*.5 else None
+    score=None
+    if n in (98,99) and None not in (a,b,c):
+        score=round(10*(.4*a+.2*b+.15*c+.25*readiness if readiness is not None else .5*a+.3*b+.2*c),1)
+    return {"value":score,"opening_lands":round(a*100,1) if a is not None else None,"early_ramp":round(b*100,1) if b is not None else None,"early_play":round(c*100,1) if c is not None else None,"mana_readiness":round(readiness*100,1) if readiness is not None else None,"mana_coverage":covered,"lands":lands,"modal_lands":modal,"ramp":ramp,"plays":plays,"method":"Indice iniziale: 40% mano con 2–4 terre effettive, 20% presenza ramp MV ≤2, 15% presenza non terra MV ≤2, 25% disponibilità mana per costi economici al turno 2 (se almeno metà dei costi è valutabile; altrimenti pesi precedenti 50/30/20). MDFC opzionali separate. Non è probabilità di vittoria né di pescare e lanciare una magia congiuntamente."}
+
 def number(value,lo=0,hi=10):
     if isinstance(value,bool):raise ValueError("Valore numerico non valido.")
     try:v=float(value)

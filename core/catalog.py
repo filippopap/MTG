@@ -52,6 +52,10 @@ class DB:
             CREATE TABLE IF NOT EXISTS card_printings(card_id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,data TEXT NOT NULL,updated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS deck_art(deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE,card_id TEXT REFERENCES cards(id) ON DELETE CASCADE,data TEXT NOT NULL,PRIMARY KEY(deck_id,card_id));
             CREATE TABLE IF NOT EXISTS web_users(username TEXT PRIMARY KEY,salt TEXT NOT NULL,hash TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS web_device_sessions(token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, expires REAL NOT NULL, credential_stamp TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS web_device_sessions_user ON web_device_sessions(username,expires);
+            CREATE TABLE IF NOT EXISTS web_profiles(username TEXT PRIMARY KEY, first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', created TEXT);
+
             CREATE TABLE IF NOT EXISTS web_deck_owner(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE,scope TEXT NOT NULL,editor_key TEXT);
             CREATE TABLE IF NOT EXISTS web_deck_public(deck_id INTEGER PRIMARY KEY REFERENCES decks(id) ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS web_deck_history(id INTEGER PRIMARY KEY,deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,actor TEXT NOT NULL,action TEXT NOT NULL,description TEXT NOT NULL,created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));

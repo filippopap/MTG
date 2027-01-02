@@ -30,7 +30,7 @@ def main():
                 errors=[];p.on("pageerror",lambda e:errors.append(str(e)))
                 p.goto(f"http://127.0.0.1:{server.server_port}")
                 p.get_by_role("button",name="Accedi",exact=True).click()
-                p.get_by_label("Password",exact=True).fill("correct horse battery")
+                p.get_by_label("Nome utente",exact=True).fill("admin");p.get_by_label("Password",exact=True).fill("correct horse battery")
                 p.get_by_role("button",name="Accedi",exact=True).click()
                 p.get_by_role("button",name="I Miei Mazzi",exact=True).click()
                 p.locator("article.deck-item").filter(has_text="Swap preview").get_by_role("button",name="Apri",exact=True).click()

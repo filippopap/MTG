@@ -10,12 +10,13 @@ import { FormsModule } from '@angular/forms';
 })
 export class Login {
   readonly ui = inject(Studio);
-  username = 'admin';
+  username = '';
+  remember = false;
   password = '';
   register = false;
   login() {
     this.ui.run(async () => {
-      await this.ui.login(this.username, this.password, this.register);
+      await this.ui.login(this.username, this.password, this.register, this.remember);
       this.password = '';
     });
   }

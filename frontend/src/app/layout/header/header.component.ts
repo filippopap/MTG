@@ -4,11 +4,12 @@ import { AndroidDownloadRequest } from '@core/services/android-download-request.
 import { AndroidRelease, apkPath } from '@core/services/android-updates';
 import { PwaService } from '@core/services/pwa.service';
 import { Studio } from '@core/services/studio.service';
+import { AccountProfile } from '@features/auth/profile/profile.component';
 import { CommonModule } from '@angular/common';
 @Component({
   selector: 'studio-header-shell',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, AccountProfile],
   templateUrl: './header.component.html',
   styles: [':host { display: contents; }']
 })

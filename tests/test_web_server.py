@@ -760,6 +760,68 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.req("DELETE",f"/api/decks/{did}",{}).status_code,200)
         self.assertEqual(other.get(f"/api/decks/{did}").status_code,404)
         self.assertEqual(reopened.rows("SELECT id FROM web_deck_history WHERE deck_id=?",(did,)),[])
+    def test_mana_probability_endpoint_and_scope(self):
+        self.login()
+        did=self.req("POST","/api/decks",{"name":"Mana test","format":"Casual"}).get_json()["id"]
+        self.db.upsert([legal("dual","Test dual","Land","WU",produced_mana=["W","U"]),legal("wu","WU spell","Instant","WU",mana="{W}{U}",cmc=2)])
+        self.db.add_many(did,[("dual","Mazzo",2),("wu","Mazzo",1)])
+        r=self.client.get(f"/api/decks/{did}/mana-probabilities",params={"turn":2})
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.get_json()["score"],100)
+        self.assertEqual(self.client.get(f"/api/decks/{did}/mana-probabilities",params={"turn":1}).get_json()["score"],0)
+        self.assertEqual(self.client.get(f"/api/decks/{did}/mana-probabilities",params={"turn":13}).status_code,422)
+        self.assertEqual(self.app.test_client().get(f"/api/decks/{did}/mana-probabilities").status_code,404)
+
+    def test_persistent_session_restart_logout_and_private_profile(self):
+        from webapp.server import COOKIE, REMEMBER_TTL
+        from hashlib import sha256
+        headers={"X-MTG-Request":"1"}
+        response=self.req("POST","/api/register",{"username":"device-user","password":"long password 123","remember":True})
+        self.assertEqual(response.status_code,201)
+        self.assertIn("HttpOnly",response.headers["Set-Cookie"])
+        self.assertIn("Max-Age="+str(REMEMBER_TTL),response.headers["Set-Cookie"])
+        token=self.client.get_cookie(COOKIE).value
+        row=self.db.rows("SELECT token_hash FROM web_device_sessions WHERE username='device-user'")[0]
+        self.assertEqual(row["token_hash"],sha256(token.encode()).hexdigest())
+        self.req("POST","/api/decks",{"name":"Private deck","format":"Commander"})
+        update=self.req("PUT","/api/account/profile",{"first_name":"Ada","last_name":"Example","email":"private@example.test"})
+        self.assertEqual(update.status_code,200)
+        self.assertEqual(update.get_json()["decks"],1)
+        self.assertEqual(update.get_json()["email"],"private@example.test")
+        app=create_app(self.db,credential("correct horse battery"),auto_bracket=False,api=self.api)
+        app.test_client_class=TestClient
+        try:
+            client=app.test_client()
+            client.set_cookie(COOKIE,token)
+            self.assertTrue(client.get("/api/session").get_json()["authenticated"])
+            self.assertEqual(client.get("/api/account/profile").get_json()["first_name"],"Ada")
+            other=app.test_client()
+            self.assertEqual(other.get("/api/account/profile").status_code,403)
+            client.post("/api/logout",json={},headers=headers)
+            self.assertFalse(client.get("/api/session").get_json()["authenticated"])
+            self.assertFalse(self.db.rows("SELECT token_hash FROM web_device_sessions WHERE username='device-user'"))
+            self.assertFalse(self.client.get("/api/session").get_json()["authenticated"])
+            # A replay after logout cannot restore the stored session.
+            other.set_cookie(COOKIE,token)
+            self.assertFalse(other.get("/api/session").get_json()["authenticated"])
+        finally:
+            for k in ("studio_preview","studio_auto_bracket","studio_batch_spellbook"):app.extensions[k].shutdown()
+
+    def test_remembered_password_change_revokes_other_devices(self):
+        from webapp.server import COOKIE
+        headers={"X-MTG-Request":"1"}
+        old="long password 123"
+        self.req("POST","/api/register",{"username":"remember-user","password":old,"remember":True})
+        other=self.app.test_client()
+        self.assertEqual(other.post("/api/login",json={"username":"remember-user","password":old,"remember":True},headers=headers).status_code,200)
+        token=other.get_cookie(COOKIE).value
+        self.assertEqual(self.req("PUT","/api/account/password",{"current_password":old,"new_password":"long password 456"}).status_code,200)
+        self.assertTrue(self.client.get("/api/session").get_json()["remembered"])
+        self.assertFalse(other.get("/api/session").get_json()["authenticated"])
+        self.assertEqual(len(self.db.rows("SELECT token_hash FROM web_device_sessions WHERE username='remember-user'")),1)
+        other.set_cookie(COOKIE,token)
+        self.assertFalse(other.get("/api/session").get_json()["authenticated"])
+
     def test_account_password_change_and_session_revocation(self):
         headers={"X-MTG-Request":"1"}
         old="long password 123";new="replacement password 456"

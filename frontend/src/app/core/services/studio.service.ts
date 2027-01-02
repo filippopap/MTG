@@ -205,9 +205,9 @@ export class Studio {
         }
         return this.initPromise;
     }
-    async login(username: string, password: string, register = false) {
+    async login(username: string, password: string, register = false, remember = false) {
         const requested = this.router.parseUrl(this.router.url).queryParamMap.get('returnUrl');
-        this.session(await this.api(register ? '/register' : '/login', 'POST', { username, password }));
+        this.session(await this.api(register ? '/register' : '/login', 'POST', { username, password, remember }));
         this.resetAccountState();
         await this.router.navigateByUrl(validReturnUrl(requested) ? requested : PAGE_PATHS.dashboard, { replaceUrl: true });
         await this.loadDecks();

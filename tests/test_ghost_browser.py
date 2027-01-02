@@ -28,7 +28,7 @@ def main():
                     page.on("pageerror",lambda e:errors.append(str(e)))
                     page.goto(f"http://127.0.0.1:{server.server_port}")
                     page.get_by_role("button",name="Accedi",exact=True).click()
-                    page.get_by_label("Password",exact=True).fill("correct horse battery")
+                    page.get_by_label("Nome utente",exact=True).fill("admin");page.get_by_label("Password",exact=True).fill("correct horse battery")
                     page.get_by_role("button",name="Accedi",exact=True).click()
                     page.get_by_role("button",name="Tavolo di prova",exact=True).click()
                     page.locator(".panel.toolbar,.toolbar.panel").filter(has_text="Main Deck").get_by_role("button",name="Prova",exact=True).click()

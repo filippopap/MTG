@@ -13,6 +13,7 @@ from core.deck_folders import DeckFolders
 from core.deck_legality import validate_deck
 from core import deck_revisions as revisions
 from core.deck_math import deck_math, aggregate_deck_math
+from core.mana_probability import mana_analysis
 from core.collection_data import export_manabox
 from core.local_query import compile_query
 from webapp.http import register, HTTPException, Query
@@ -52,7 +53,7 @@ from core.health_identity import TOKEN_ENV, CHALLENGE_HEADER, PROOF_HEADER, proo
 from core.runtime import STANDARD,RASPBERRY_PI,WEB_PROFILES,data_dir,process_memory_mb,allowed_hosts as configured_hosts
 
 ASSETS=Path(os.environ["MTG_WEB_DIST"]).resolve() if os.environ.get("MTG_WEB_DIST") else Path(__file__).resolve().parents[1]/"web_dist"
-COOKIE="mtg_session"; PRACTICE_COOKIE="mtg_practice_guest"; TTL=12*3600; MAX_BODY=6*1024*1024
+COOKIE="mtg_session"; PRACTICE_COOKIE="mtg_practice_guest"; TTL=12*3600; REMEMBER_TTL=30*24*3600; MAX_BODY=6*1024*1024
 def credential(password):
     salt=secrets.token_hex(16)
     return {"salt":salt,"hash":hash_password(password,salt)}
@@ -70,6 +71,11 @@ class PowerForm(BaseModel):
 class Login(BaseModel):
     username:str=Field("admin",max_length=32)
     password:str=Field(max_length=256)
+    remember:bool=False
+class ProfileForm(BaseModel):
+    first_name:str=Field("",max_length=80)
+    last_name:str=Field("",max_length=80)
+    email:str=Field("",max_length=254)
 class PasswordForm(BaseModel):
     current_password:str=Field(max_length=256)
     new_password:str=Field(min_length=12,max_length=256)
@@ -183,27 +189,55 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
     app.extensions["studio_preview"]=preview
     lock=threading.RLock();auth_lock=threading.Lock();credential_lock=threading.Lock()
     auth_file=Path(auth_file) if auth_file is not None else db.path.parent/"web_auth.json"
-    owner_name=config.get("username","admin");sessions={};guest_prefs={};attempts=defaultdict(deque);global_attempts=deque();games={}
+    owner_name=config.get("username","admin");sessions={};remembered=set();guest_prefs={};attempts=defaultdict(deque);global_attempts=deque();games={}
     # Optional owner alias configured directly in SQLite by the PC owner.
     # An unregistered name can never gain owner privileges by registering later.
     linked=db.rows("SELECT u.username FROM meta m JOIN web_users u ON u.username=m.value WHERE m.key='web_desktop_account'")
     linked_owner=linked[0]["username"] if linked else None
     app.extensions["studio_db"]=db
     revisions.init(db)
+    def forget_memory(key):
+        sessions.pop(key,None);remembered.discard(key);games.pop(key,None);guest_prefs.pop(key,None)
     def clean(now):
         for token,(expires,_) in list(sessions.items()):
-            if expires<now:sessions.pop(token,None);games.pop(token,None);guest_prefs.pop(token,None)
+            if expires<now:forget_memory(token)
         for ip,queue in list(attempts.items()):
             while queue and queue[0]<now-300:queue.popleft()
             if not queue:attempts.pop(ip,None)
     def session_key(request):return g.session_key
-    def new_session(account=None):
-        token=secrets.token_urlsafe(32);key=hashlib.sha256(token.encode()).hexdigest()
+    def credential_stamp(account):
+        rows=db.rows("SELECT salt,hash FROM web_users WHERE username=?",(account,)) if account!=owner_name else []
+        cred=config if account==owner_name else dict(rows[0]) if rows else None
+        return hashlib.sha256((cred["salt"]+":"+cred["hash"]).encode()).hexdigest() if cred else None
+    def remember_device(key,account):
+        now=time.time();stamp=credential_stamp(account)
+        with db.connect() as con:
+            con.execute("DELETE FROM web_device_sessions WHERE expires<=?",(now,))
+            con.execute("INSERT INTO web_device_sessions VALUES(?,?,?,?)",(key,account,now+REMEMBER_TTL,stamp))
+            # Bounds persistent tokens per account. Keep the 20 most recent.
+            stale=con.execute("SELECT token_hash FROM web_device_sessions WHERE username=? ORDER BY expires DESC, token_hash LIMIT -1 OFFSET 20",(account,)).fetchall()
+            for row in stale:
+                con.execute("DELETE FROM web_device_sessions WHERE token_hash=?",(row[0],));forget_memory(row[0])
+        remembered.add(key)
+    def admit(key,account,ttl):
         if len(sessions)>=profile.sessions:
             old=min(sessions,key=lambda k:(sessions[k][1] is not None,sessions[k][0]))
-            sessions.pop(old,None);games.pop(old,None);guest_prefs.pop(old,None)
-        sessions[key]=(time.monotonic()+TTL,account)
-        g.session_key=key;g.account=account;g.new_token=token
+            forget_memory(old)
+        sessions[key]=(time.monotonic()+ttl,account)
+    def new_session(account=None,remember=False):
+        token=secrets.token_urlsafe(32);key=hashlib.sha256(token.encode()).hexdigest()
+        remember=bool(account and remember)
+        admit(key,account,REMEMBER_TTL if remember else TTL)
+        if remember:remember_device(key,account)
+        g.session_key=key;g.account=account;g.new_token=token;g.remember=remember
+    def restore_device(key):
+        rows=db.rows("SELECT username,expires,credential_stamp FROM web_device_sessions WHERE token_hash=?",(key,))
+        if not rows:return False
+        row=rows[0];ttl=row["expires"]-time.time();stamp=credential_stamp(row["username"])
+        if ttl<=0 or not stamp or not hmac.compare_digest(stamp,row["credential_stamp"]):
+            db.write("DELETE FROM web_device_sessions WHERE token_hash=?",(key,));return False
+        admit(key,row["username"],ttl);remembered.add(key)
+        return True
     def scope():return "owner" if g.account and g.account in (owner_name,linked_owner) else "user:"+g.account if g.account else "common"
     def administrator():return bool(g.account and g.account==owner_name)
     def save_owner():
@@ -240,7 +274,12 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 clean(time.monotonic())
                 token=request.cookies.get(COOKIE,"");key=hashlib.sha256(token.encode()).hexdigest()
                 g.new_token=None
-                if key in sessions:g.session_key=key;g.account=sessions[key][1]
+                # Persistent sessions are revocable across processes/releases.
+                if key in remembered:
+                    rows=db.rows("SELECT 1 FROM web_device_sessions WHERE token_hash=? AND expires>?",(key,time.time()))
+                    if not rows:forget_memory(key)
+                if key in sessions or (re.fullmatch(r"[A-Za-z0-9_-]{43}",token) and restore_device(key)):
+                    g.session_key=key;g.account=sessions[key][1];g.remember=key in remembered
                 else:new_session()
             if request.path=="/api/register" and not allow_registration:return jsonify(detail="Registrazione disabilitata."),403
             if not allow_guests and not g.account and request.path not in ("/api/session","/api/login","/api/register","/api/bug-report"):
@@ -274,7 +313,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if secure:response.headers["Strict-Transport-Security"]="max-age=31536000"
         if path=="/healthz":response.headers["Cache-Control"]="no-store"
         if path.startswith(("/main-","/styles-","/polyfills-")) and response.status_code==200:response.headers["Cache-Control"]="public, max-age=31536000, immutable"
-        if getattr(g,"new_token",None):response.set_cookie(COOKIE,g.new_token,max_age=TTL,httponly=True,secure=secure,samesite="strict",path="/")
+        if getattr(g,"new_token",None):response.set_cookie(COOKIE,g.new_token,max_age=REMEMBER_TTL if getattr(g,"remember",False) else TTL,httponly=True,secure=secure,samesite="strict",path="/")
         if getattr(g,"new_practice_token",None):response.set_cookie(PRACTICE_COOKIE,g.new_practice_token,max_age=365*24*3600,httponly=True,secure=secure,samesite="strict",path="/")
         return response
     @app.errorhandler(WerkzeugHTTPException)
@@ -403,7 +442,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         return send_from_directory(ASSETS,asset)
     @register(app,"GET","/api/session")
     def session(request:Request):
-        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","administrator":administrator(),"version":VERSION,"profile":profile.name,"guests":allow_guests,"registration":allow_registration}
+        return {"authenticated":bool(g.account),"username":g.account,"owner":scope()=="owner","administrator":administrator(),"version":VERSION,"profile":profile.name,"guests":allow_guests,"registration":allow_registration,"remembered":bool(getattr(g,"remember",False))}
     def rate_limit():
         now=time.monotonic();ip=request.remote_addr or "unknown"
         with auth_lock:
@@ -411,9 +450,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             while global_attempts and global_attempts[0]<now-60:global_attempts.popleft()
             if len(a)>=8 or len(global_attempts)>=30:raise HTTPException(429,"Troppi tentativi. Riprova tra qualche minuto.")
             a.append(now);global_attempts.append(now)
-    def rotate(account):
+    def rotate(account,remember=False):
         with auth_lock:
-            old=g.session_key;sessions.pop(old,None);games.pop(old,None);guest_prefs.pop(old,None);new_session(account)
+            old=g.session_key
+            if old in remembered:db.write("DELETE FROM web_device_sessions WHERE token_hash=?",(old,))
+            forget_memory(old);new_session(account,remember)
         return session(request)
     @register(app,"POST","/api/login")
     def login(data:Login,request:Request):
@@ -422,7 +463,7 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
             rows=db.rows("SELECT salt,hash FROM web_users WHERE username=?",(name,))
             cred=config if name==owner_name else dict(rows[0]) if rows else None
             if not password_ok(data.password,cred or config) or not cred:raise HTTPException(401,"Nome utente o password errati.")
-            return rotate(name)
+            return rotate(name,data.remember)
     @register(app,"PUT","/api/account/password")
     def change_password(data:PasswordForm):
         if not g.account:raise HTTPException(403,"Accedi per modificare la password.")
@@ -449,10 +490,11 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 else:
                     db.write("UPDATE web_users SET salt=?,hash=? WHERE username=?",(fresh["salt"],fresh["hash"],name))
                 # Revoke all older sessions while preserving this browser's active game.
-                active=games.get(g.session_key)
+                active=games.get(g.session_key);keep=bool(getattr(g,"remember",False))
+                db.write("DELETE FROM web_device_sessions WHERE username=?",(name,))
                 for key,(_,account) in list(sessions.items()):
-                    if account==name:sessions.pop(key,None);games.pop(key,None);guest_prefs.pop(key,None)
-                new_session(name)
+                    if account==name:forget_memory(key)
+                new_session(name,keep)
                 if active is not None:games[g.session_key]=active
         return {"ok":True}
     @register(app,"POST","/api/register",status=201)
@@ -464,7 +506,24 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         cred=credential(data.password)
         try:db.write("INSERT INTO web_users VALUES(?,?,?)",(name,cred["salt"],cred["hash"]))
         except sqlite3.IntegrityError:raise ValueError("Nome utente già utilizzato.")
-        return rotate(name)
+        db.write("INSERT OR IGNORE INTO web_profiles(username,created) VALUES(?,CURRENT_TIMESTAMP)",(name,))
+        return rotate(name,data.remember)
+    @register(app,"GET","/api/account/profile")
+    def account_profile():
+        require_account()
+        rows=db.rows("SELECT first_name,last_name,email,created FROM web_profiles WHERE username=?",(g.account,))
+        fields=dict(rows[0]) if rows else {"first_name":"","last_name":"","email":"","created":None}
+        counts=db.rows("SELECT COUNT(*) total,COALESCE(SUM(p.deck_id IS NOT NULL),0) public FROM decks d LEFT JOIN web_deck_owner w ON w.deck_id=d.id LEFT JOIN web_deck_public p ON p.deck_id=d.id WHERE COALESCE(w.scope,'owner')=?",(scope(),))[0]
+        unique,copies,lots=store().stats()
+        return {**fields,"username":g.account,"role":"Amministratore" if administrator() else "Utente","decks":counts["total"],"public_decks":counts["public"],"private_decks":counts["total"]-counts["public"],"collection_unique":unique,"collection_copies":copies,"remembered":bool(getattr(g,"remember",False))}
+    @register(app,"PUT","/api/account/profile")
+    def edit_account_profile(data:ProfileForm):
+        require_account()
+        first,last,email=(data.first_name.strip(),data.last_name.strip(),data.email.strip())
+        if any(ord(c)<32 for c in first+last+email):raise ValueError("Dati profilo non validi.")
+        if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):raise ValueError("Indirizzo email non valido.")
+        db.write("INSERT INTO web_profiles(username,first_name,last_name,email) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,email=excluded.email",(g.account,first,last,email))
+        return account_profile()
     @register(app,"POST","/api/logout")
     def logout(request:Request):return rotate(None)
     def deck(did,write=False):
@@ -667,8 +726,9 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
                 item["colors"]=colors;item["color_known"]=bool(chosen)
                 ident=colors or ("C" if chosen else "?")
                 item["legality"]=legality=validate_deck(e,d["format"])
+                math_data=deck_math(chosen);item["mana_score"]=math_data["mana"]["score"]
                 if included:
-                    math_items.append(deck_math(chosen));math_entries.append(chosen)
+                    math_items.append(math_data);math_entries.append(chosen)
                     unique.update(c["id"] for c,z,q in chosen)
                     identities[ident]+=1
                     for symbol in colors or ident:color_counts[symbol]+=1
@@ -1274,6 +1334,10 @@ def create_app(db:DB, config, api=None, secure=False, allowed_hosts=None,profile
         if data.mode not in edhrec_columns or not set(data.columns)<=set(edhrec_columns[data.mode]):raise ValueError("Colonna non valida.")
         save_columns(prefs(),"edhrec_compare" if data.mode=="comparison" else "edhrec_suggestions",list(dict.fromkeys(["Nome",*data.columns])))
         return edh_columns(data.mode)
+    @register(app,"GET","/api/decks/{did}/mana-probabilities")
+    def mana_probabilities(did:int,turn:int|None=Query(None,ge=1,le=12),exclude_tapped:bool=False,first_draw:bool=True):
+        deck(did)
+        return mana_analysis(db.deck_entries(did),turn,exclude_tapped,first_draw)
     @register(app,"GET","/api/decks/{did}/statistics")
     def statistics(did:int,scope:str="Deck"):
         d=deck(did);entries=db.deck_entries(did)

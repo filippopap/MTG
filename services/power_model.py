@@ -5,7 +5,8 @@ from functools import lru_cache
 from collections import Counter,defaultdict
 import re,math
 
-VERSION="4.2"
+VERSION="4.3"
+from core.mana_probability import parse_cost, probability, source_groups, source_mask, mask, COLORS
 from services.combo_model import assess_combos,wincons,wincon_coverage
 THEMES={
  "STAP / abilità attivate":(r"\{t\}[^:\n]*:|\{q\}[^:\n]*:",r"untap (?:up to |any number of |all |each |another |target |[a-z]+)[^.\n]*(?:creature|permanent|artifact|land)|untap [^.\n]*you control|untap [^.\n]*during each other player",""),
@@ -235,10 +236,10 @@ def measure(entries,remote=None):
             main_count+=q;fast_mana+=fast*q
             if land:tapped+=tapcost*q
             else:
-                costs[(min(12,max(0,int(mv))),tuple(sorted(pips.items())))]+=q
+                costs[(min(12,max(0,int(mv))),tuple(sorted(pips.items())),parse_cost(c.get("mana")))]+=q
                 for color,n in pips.items():demand[color]+=n*q
         elif z=="Comandante" and not land:
-            commander_costs.append((min(12,max(0,int(mv))),pips))
+            commander_costs.append((min(12,max(0,int(mv))),pips,parse_cost(c.get("mana"))))
             for color,n in pips.items():demand[color]+=n*q
         if not land:
             raw_roles=role_quality(roles,mv,signals)
@@ -250,8 +251,10 @@ def measure(entries,remote=None):
         if z=="Comandante":commander_en.update(a);commander_pay.update(b);colors.update(c.get("colors") or "")
         if land and z=="Mazzo":
             lands+=q;impact+=q*high
-            if p:known_sources+=q
-            for color in p:sources[color]+=q
+            actual=source_mask(c)
+            if actual:known_sources+=q
+            for color in COLORS:
+                if actual&mask(color):sources[color]+=q
         if not land:
             if z=="Mazzo":spells+=q;mv_sum+=q*mv;early+=q*early_card;impact+=q*high;lands+=q*.65 if back else 0
             for k,v in roles.items():role[k]+=v*q*(1.15 if z=="Comandante" else 1);counts[k]+=q
@@ -294,8 +297,14 @@ def measure(entries,remote=None):
     elif known and need_total:color_fit=0.
     else:color_fit=1.
     land_count=round(lands)
-    ontime=sum(q*mana_chance(main_count,land_count,sources,known,dict(pips),mv,min(8,max(1,mv))) for (mv,pips),q in costs.items())/max(1,spells) if main_count else 0.
-    commander_availability=min((mana_chance(main_count,land_count,sources,known,pips,mv,min(9,max(1,mv+1))) for mv,pips in commander_costs),default=None)
+    groups=source_groups(entries)
+    def availability(mv,pips,cost,delay=0):
+        t=max(1,(cost[0]+len(cost[1]) if cost is not None else mv)+delay)
+        # Exact fixed costs when production metadata is sufficiently complete.
+        exact=probability(main_count,groups,cost,t,7+t) if known and cost is not None else None
+        return exact/100 if exact is not None else mana_chance(main_count,land_count,sources,known,pips,mv,min(9 if delay else 8,t))
+    ontime=sum(q*availability(mv,dict(pips),cost) for (mv,pips,cost),q in costs.items())/max(1,spells) if main_count else 0.
+    commander_availability=min((availability(mv,pips,cost,1) for mv,pips,cost in commander_costs),default=None)
     land_quality=max(0.,1-max(0,tapped-4)*.025)
     curve=(.55*capped(early,12)+.45*max(0,min(1,(5.5-avg)/3.2))) if spells else 0
     flow=.72*dscore(role["draw"],10)+.20*dscore(role["tutors"],4)+.08*dscore(role["resilience"],5)

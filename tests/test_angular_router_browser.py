@@ -79,7 +79,7 @@ def main():
                 page.unroute("**/api/bug-report")
                 page.goto(url + "/decks/mine")
                 expect(page).to_have_url(url + "/login?returnUrl=%2Fdecks%2Fmine")
-                page.get_by_label("Password", exact=True).fill(password)
+                page.get_by_label("Nome utente",exact=True).fill("admin");page.get_by_label("Password",exact=True).fill(password)
                 page.get_by_role("button", name="Accedi", exact=True).click()
                 expect(page).to_have_url(url + "/decks/mine")
                 expect(page.get_by_role("heading", name="I Miei Mazzi", exact=True)).to_be_visible()

@@ -11,7 +11,7 @@ import { params } from '@shared/utils/http-utils';
 @Component({ selector: 'studio-statistics', standalone: true, imports: [CommonModule, FormsModule, Cards, ChartBars], templateUrl: './statistics.component.html' })
 export class Statistics implements OnInit {
     @Input() section: "local"|"history"|"edhrec" = "local";
-    ngOnInit(){if(this.section==="history")this.openChanges();else if(this.section==="edhrec")this.tab("comparison");}
+    ngOnInit(){if(this.section==="history")this.openChanges();else if(this.section==="edhrec")this.tab("comparison");else this.loadMana();}
     @Input()
     deck: any;
     ui = inject(Studio);
@@ -49,6 +49,23 @@ export class Statistics implements OnInit {
         if (seq === this.changeSeq)
             this.changesLoading = false;
     } }); }
+    manaTurn:number|null=null;
+    manaTapped=false;
+    manaFirstDraw=true;
+    manaLoading=false;
+    manaError='';
+    manaResult:any=null;
+    private manaSeq=0;
+    async loadMana(){
+        const seq=++this.manaSeq;this.manaLoading=true;this.manaError='';this.manaResult=null;
+        try{
+            const data=await this.ui.api('/decks/'+this.deck.id+'/mana-probabilities'+params({
+                turn:this.manaTurn,exclude_tapped:this.manaTapped,first_draw:this.manaFirstDraw}));
+            if(seq===this.manaSeq)this.manaResult=data;
+        }catch(e:any){if(seq===this.manaSeq)this.manaError=e.message;}
+        finally{if(seq===this.manaSeq)this.manaLoading=false;}
+    }
+    readonly manaTurns=Array.from({length:12},(_,i)=>i+1);
     scope = 'Deck';
     scopes = ['Deck', 'Tutte le zone', ...Object.keys(ZONES)];
     zoneNames: any = ZONES;

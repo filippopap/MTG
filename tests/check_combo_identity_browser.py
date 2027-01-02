@@ -38,7 +38,7 @@ def main():
                     page=browser.new_page(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500)
                     errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                     page.goto(f"http://127.0.0.1:{server.server_port}")
-                    page.get_by_role("button",name="Accedi",exact=True).click();page.get_by_label("Password",exact=True).fill("correct horse battery");page.get_by_role("button",name="Accedi",exact=True).click()
+                    page.get_by_role("button",name="Accedi",exact=True).click();page.get_by_label("Nome utente",exact=True).fill("admin");page.get_by_label("Password",exact=True).fill("correct horse battery");page.get_by_role("button",name="Accedi",exact=True).click()
                     assert page.request.post(f"http://127.0.0.1:{server.server_port}/api/collection",headers={"X-MTG-Request":"1"},data={"card_id":"missing","quantity":1}).ok
                     page.get_by_role("button",name="Mazzi tipici",exact=True).click()
                     page.locator(".identity-trigger").click()
